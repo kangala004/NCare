@@ -5,6 +5,7 @@ import {
   Camera,
   Egg,
   Home,
+  Mic,
   Wallet,
 } from 'lucide-react';
 import { AIDoctorHome } from './components/ncare/AIDoctorHome';
@@ -16,10 +17,13 @@ import { EggRecordScreen } from './components/ncare/EggRecordScreen';
 import { NCareFeedCalculator } from './components/ncare/FeedCalculatorScreen';
 import { HomeDashboard } from './components/ncare/HomeDashboard';
 import { MoneyScreen } from './components/ncare/MoneyScreen';
+import { MortalityRecordScreen } from './components/ncare/MortalityRecordScreen';
 import { OfflineDiseaseCheckScreen } from './components/ncare/OfflineDiseaseCheckScreen';
 import { RoosterLogo } from './components/ncare/RoosterLogo';
 import { SettingsScreen } from './components/ncare/SettingsScreen';
+import { TeluguVoiceModal } from './components/ncare/TeluguVoiceModal';
 import { VaccinationScreen } from './components/ncare/VaccinationScreen';
+import { WeightTrackingScreen } from './components/ncare/WeightTrackingScreen';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import {
   createInitialNCareStore,
@@ -37,6 +41,7 @@ import type {
   ScreenId,
 } from './types';
 import { addDaysISO, daysDiffFromToday, getTodayISO, readStorage, writeStorage } from './utils/storage';
+import type { ParsedVoiceCommand } from './utils/teluguVoiceParser';
 
 function loadStore(): NCareStore {
   const existing = readStorage<NCareStore | null>(NCARE_STORAGE_KEY, null);
@@ -52,6 +57,8 @@ export default function App() {
   const [store, setStore] = useState<NCareStore>(loadStore);
   const [screen, setScreen] = useState<ScreenId>('settings');
   const [showAlerts, setShowAlerts] = useState(false);
+  const [showVoice, setShowVoice] = useState(false);
+  const [voiceToast, setVoiceToast] = useState('');
   const [selectedBatchId, setSelectedBatchId] = useState<string>(
     store.batches[0]?.id || ''
   );
@@ -107,42 +114,108 @@ export default function App() {
     setStore((prev) => ({ ...prev, batches: [batch, ...prev.batches] }));
   };
 
-  const handleLogDeath = (batchId: string, count: number, reason: string) => {
+  const handleLogDeath = (
+    batchId: string,
+    count: number,
+    reason: string,
+    date?: string
+  ) => {
     setStore((prev) => ({
       ...prev,
-      batches: prev.batches.map((b) =>
-        b.id !== batchId
-          ? b
-          : {
-              ...b,
-              aliveCount: Math.max(0, b.aliveCount - count),
-              deathLogs: [
-                { id: `d-${Date.now()}`, date: getTodayISO(), count, reason },
-                ...b.deathLogs,
-              ],
-            }
-      ),
+      batches: prev.batches.map((b) => {
+        if (b.id !== batchId) return b;
+        const safeCount = Math.min(b.aliveCount, Math.max(1, count));
+        if (safeCount <= 0) return b;
+        return {
+          ...b,
+          aliveCount: Math.max(0, b.aliveCount - safeCount),
+          deathLogs: [
+            { id: `d-${Date.now()}`, date: date || getTodayISO(), count: safeCount, reason },
+            ...b.deathLogs,
+          ],
+        };
+      }),
     }));
   };
 
-  const handleLogWeight = (batchId: string, avgGrams: number) => {
+  const handleDeleteDeathLog = (batchId: string, logId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.map((b) => {
+        if (b.id !== batchId) return b;
+        const removed = b.deathLogs.find((d) => d.id === logId);
+        if (!removed) return b;
+        return {
+          ...b,
+          aliveCount: Math.min(b.initialCount, b.aliveCount + removed.count),
+          deathLogs: b.deathLogs.filter((d) => d.id !== logId),
+        };
+      }),
+    }));
+  };
+
+  const handleLogWeight = (
+    batchId: string,
+    avgGrams: number,
+    week?: number,
+    date?: string
+  ) => {
     setStore((prev) => ({
       ...prev,
       batches: prev.batches.map((b) => {
         if (b.id !== batchId) return b;
         const nextWeek =
-          b.weightLogs.length > 0
-            ? Math.max(...b.weightLogs.map((w) => w.week)) + 1
-            : 1;
+          week && week > 0
+            ? week
+            : b.weightLogs.length > 0
+              ? Math.max(...b.weightLogs.map((w) => w.week)) + 1
+              : 1;
         return {
           ...b,
           weightLogs: [
             ...b.weightLogs,
-            { id: `w-${Date.now()}`, week: nextWeek, date: getTodayISO(), avgGrams },
+            {
+              id: `w-${Date.now()}`,
+              week: nextWeek,
+              date: date || getTodayISO(),
+              avgGrams,
+            },
           ],
         };
       }),
     }));
+  };
+
+  const handleDeleteWeightLog = (batchId: string, logId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.map((b) =>
+        b.id !== batchId
+          ? b
+          : { ...b, weightLogs: b.weightLogs.filter((w) => w.id !== logId) }
+      ),
+    }));
+  };
+
+  const handleExecuteVoiceCommand = (cmd: ParsedVoiceCommand) => {
+    if (cmd.kind === 'eggs') {
+      handleSaveEggs(cmd.date, cmd.count);
+    } else if (cmd.kind === 'death') {
+      handleLogDeath(cmd.batchId, cmd.count, cmd.reason, cmd.date);
+    } else if (cmd.kind === 'weight') {
+      handleLogWeight(cmd.batchId, cmd.avgGrams, undefined, cmd.date);
+    } else if (cmd.kind === 'money') {
+      handleAddMoney({
+        id: `m-${Date.now()}`,
+        date: cmd.date,
+        type: cmd.entryType,
+        category: cmd.category,
+        amount: cmd.amount,
+        note: cmd.note,
+      });
+    }
+    setVoiceToast(te ? cmd.summaryTe : cmd.summaryEn);
+    window.setTimeout(() => setVoiceToast(''), 3200);
   };
 
   const handleDeleteBatch = (batchId: string) => {
@@ -249,7 +322,11 @@ export default function App() {
 
   const isHomeActive = screen === 'home' || screen === 'feed' || screen === 'settings';
   const isBatchActive =
-    screen === 'batches' || screen === 'batch-detail' || screen === 'vaccines';
+    screen === 'batches' ||
+    screen === 'batch-detail' ||
+    screen === 'vaccines' ||
+    screen === 'mortality' ||
+    screen === 'weight';
   const isAIActive =
     screen === 'ai-doctor' ||
     screen === 'ai-scan-camera' ||
@@ -284,6 +361,14 @@ export default function App() {
             </button>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowVoice(true)}
+                aria-label={te ? 'తెలుగు వాయిస్ ఎంట్రీ' : 'Telugu Voice Entry'}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FF7A00] text-white shadow-xs"
+              >
+                <Mic className="h-4.5 w-4.5" />
+              </button>
               <button
                 type="button"
                 onClick={toggleLanguage}
@@ -380,6 +465,7 @@ export default function App() {
               store={store}
               language={language}
               onNavigate={navigate}
+              onOpenVoice={() => setShowVoice(true)}
               onToggleTask={handleToggleTask}
             />
           )}
@@ -407,8 +493,32 @@ export default function App() {
               }}
               onNavigate={navigate}
               onLogDeath={handleLogDeath}
+              onDeleteDeathLog={handleDeleteDeathLog}
               onLogWeight={handleLogWeight}
               onDeleteBatch={handleDeleteBatch}
+            />
+          )}
+
+          {screen === 'mortality' && (
+            <MortalityRecordScreen
+              batches={store.batches}
+              language={language}
+              initialBatchId={selectedBatchId}
+              onBack={() => navigate('home')}
+              onLogDeath={handleLogDeath}
+              onDeleteDeathLog={handleDeleteDeathLog}
+            />
+          )}
+
+          {screen === 'weight' && (
+            <WeightTrackingScreen
+              batches={store.batches}
+              initialBatchId={selectedBatchId}
+              language={language}
+              onBack={() => navigate('home')}
+              onOpenVoice={() => setShowVoice(true)}
+              onLogWeight={handleLogWeight}
+              onDeleteWeightLog={handleDeleteWeightLog}
             />
           )}
 
@@ -493,6 +603,7 @@ export default function App() {
               eggPriceEach={store.settings.eggPriceEach}
               language={language}
               onSaveEggs={handleSaveEggs}
+              onOpenVoice={() => setShowVoice(true)}
             />
           )}
 
@@ -586,6 +697,23 @@ export default function App() {
             </button>
           </div>
         </nav>
+        )}
+
+        {/* Voice Entry Modal */}
+        {showVoice && (
+          <TeluguVoiceModal
+            batches={store.batches}
+            language={language}
+            onClose={() => setShowVoice(false)}
+            onExecute={handleExecuteVoiceCommand}
+          />
+        )}
+
+        {/* Voice Saved Toast */}
+        {voiceToast && (
+          <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#14532D] px-4 py-2 text-xs font-extrabold text-white shadow-lg">
+            ✅ {voiceToast}
+          </div>
         )}
       </div>
     </div>

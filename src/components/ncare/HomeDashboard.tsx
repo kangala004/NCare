@@ -26,6 +26,7 @@ interface HomeDashboardProps {
   store: NCareStore;
   language: Language;
   onNavigate: (screen: ScreenId) => void;
+  onOpenVoice: () => void;
   onToggleTask: (task: 'feedDone' | 'waterDone' | 'eggsDone') => void;
 }
 
@@ -35,6 +36,7 @@ export function HomeDashboard({
   store,
   language,
   onNavigate,
+  onOpenVoice,
   onToggleTask,
 }: HomeDashboardProps) {
   const te = language === 'te';
@@ -150,7 +152,7 @@ export function HomeDashboard({
       <div className="flex items-center justify-between gap-3 pt-1">
         <div className="min-w-0">
           <h1 className="text-[22px] font-bold leading-tight text-[#14532D]">
-            {te ? 'నమస్కారం, రాజు గారు!' : 'Namaskaram, Raju Garu!'}
+            {te ? 'నమస్కారం, రాజు గారు! 🙏' : 'Namaskaram, Raju Garu! 🙏'}
           </h1>
           <p className="mt-0.5 text-xs font-semibold text-[#4B5C50]">
             {te ? 'తెలంగాణ · వరంగల్' : 'Telangana · Warangal'}
@@ -211,8 +213,8 @@ export function HomeDashboard({
           onClick={() => onNavigate('batches')}
           className="ncare-card flex flex-col items-center px-2 py-3 text-center transition-transform active:scale-[0.98]"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFF3E0] text-[#FF7A00]">
-            <Bird className="h-5 w-5" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#FFF3E0] text-xl">
+            <span aria-hidden="true">🐓</span>
           </div>
           <p className="mt-1.5 text-[11px] font-bold leading-tight text-[#14532D]">
             {te ? 'మొత్తం కోళ్లు' : 'Total Birds'}
@@ -230,8 +232,8 @@ export function HomeDashboard({
           onClick={() => onNavigate('eggs')}
           className="ncare-card flex flex-col items-center px-2 py-3 text-center transition-transform active:scale-[0.98]"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFF8E1] text-[#D97706]">
-            <Egg className="h-5 w-5" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#FFF8E1] text-xl">
+            <span aria-hidden="true">🥚</span>
           </div>
           <p className="mt-1.5 text-[11px] font-bold leading-tight text-[#14532D]">
             {te ? 'ఈ రోజు గుడ్లు' : "Today's Eggs"}
@@ -249,8 +251,8 @@ export function HomeDashboard({
           onClick={() => onNavigate('vaccines')}
           className="ncare-card flex flex-col items-center px-2 py-3 text-center transition-transform active:scale-[0.98]"
         >
-          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#E8F5E9] text-[#14532D]">
-            <Syringe className="h-5 w-5" />
+          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E8F5E9] text-xl">
+            <span aria-hidden="true">💉</span>
           </div>
           <p className="mt-1.5 text-[11px] font-bold leading-tight text-[#14532D]">
             {te ? 'తదుపరి టీకా' : 'Next Vaccine'}
@@ -405,7 +407,7 @@ export function HomeDashboard({
         {/* 3 Compact Result Tiles */}
         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
           <div className="rounded-xl bg-[#FFF8E1] p-2">
-            <Wheat className="mx-auto h-4 w-4 text-[#D97706]" />
+            <span className="text-lg leading-none" aria-hidden="true">🌾</span>
             <p className="mt-1 text-[10px] font-bold text-[#4B5C50]">
               {te ? 'గింజలు' : 'Grains'}
             </p>
@@ -414,7 +416,7 @@ export function HomeDashboard({
             </p>
           </div>
           <div className="rounded-xl bg-[#DCFCE7] p-2">
-            <Leaf className="mx-auto h-4 w-4 text-[#14532D]" />
+            <span className="text-lg leading-none" aria-hidden="true">🥬</span>
             <p className="mt-1 text-[10px] font-bold text-[#4B5C50]">
               {te ? 'ఆకుకూరలు' : 'Greens'}
             </p>
@@ -427,7 +429,7 @@ export function HomeDashboard({
             onClick={() => onNavigate('feed')}
             className="rounded-xl bg-[#FFF3E0] p-2 transition-colors hover:bg-[#FFE8C2]"
           >
-            <TrendingUp className="mx-auto h-4 w-4 text-[#FF7A00]" />
+            <span className="text-lg leading-none" aria-hidden="true">💰</span>
             <p className="mt-1 text-[10px] font-bold text-[#4B5C50]">
               {te ? 'రోజు ఖర్చు' : 'Daily Cost'}
             </p>
@@ -445,8 +447,8 @@ export function HomeDashboard({
         className="ncare-card flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:border-[#FF7A00]"
       >
         <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFF3E0] text-[#FF7A00]">
-            <AlertTriangle className="h-6 w-6" />
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFF3E0] text-2xl">
+            <span aria-hidden="true">🐔</span>
           </div>
           <div className="min-w-0">
             <p className="text-[16px] font-bold text-[#14532D]">
@@ -461,6 +463,65 @@ export function HomeDashboard({
         </div>
         <ChevronRight className="h-5 w-5 shrink-0 text-[#4B5C50]" />
       </button>
+
+      {/* Mortality Record Shortcut */}
+      <button
+        type="button"
+        onClick={() => onNavigate('mortality')}
+        className="ncare-card flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:border-[#DC2626]"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FEE2E2] text-2xl">
+            <span aria-hidden="true">💀</span>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[16px] font-bold text-[#14532D]">
+              {te ? 'మరణాల రికార్డు' : 'Mortality Record'}
+            </p>
+            <p className="text-xs font-semibold text-[#4B5C50]">
+              {te
+                ? `మొత్తం మరణాలు: ${store.batches.reduce((s, b) => s + Math.max(0, b.initialCount - b.aliveCount), 0)} · కారణాలు & CSV`
+                : `Total deaths: ${store.batches.reduce((s, b) => s + Math.max(0, b.initialCount - b.aliveCount), 0)} · Causes & CSV`}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-5 w-5 shrink-0 text-[#4B5C50]" />
+      </button>
+
+      {/* Weight Tracking & Telugu Voice Entry Quick Grid */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => onNavigate('weight')}
+          className="ncare-card flex flex-col items-start gap-1.5 p-3.5 text-left transition-colors hover:border-[#14532D]"
+        >
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F5E9] text-xl" aria-hidden="true">
+            ⚖️
+          </span>
+          <p className="text-[14px] font-extrabold leading-tight text-[#14532D]">
+            {te ? 'బరువు ట్రాకింగ్' : 'Weight Tracking'}
+          </p>
+          <p className="text-[10.5px] font-semibold text-[#4B5C50]">
+            {te ? 'వారం వారం గ్రాఫ్' : 'Weekly growth curve'}
+          </p>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenVoice}
+          className="ncare-card flex flex-col items-start gap-1.5 border-[#FF7A00]/35 bg-[#FFF8EB] p-3.5 text-left transition-colors hover:border-[#FF7A00]"
+        >
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FF7A00] text-xl text-white shadow-xs" aria-hidden="true">
+            🎤
+          </span>
+          <p className="text-[14px] font-extrabold leading-tight text-[#14532D]">
+            {te ? 'తెలుగు వాయిస్' : 'Telugu Voice'}
+          </p>
+          <p className="text-[10.5px] font-semibold text-[#92400E]">
+            {te ? '“ఈ రోజు 45 గుడ్లు”' : 'Say “45 eggs” to save'}
+          </p>
+        </button>
+      </div>
 
       {/* Monthly Profit Strip */}
       <button

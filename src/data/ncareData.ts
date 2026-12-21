@@ -17,14 +17,46 @@ export const ASSETS = {
   farmerAvatar: '/src/assets/images/farmer_avatar_ts_1797847424728.jpg',
   farmEggsHarvest: '/src/assets/images/farm_eggs_harvest_1797847423800.jpg',
   henEyeCloseup: '/src/assets/images/hen_eye_closeup_1797847425313.jpg',
+  breedAseel: '/src/assets/images/breed_aseel_1797850832193.jpg',
+  breedKadaknath: '/src/assets/images/breed_kadaknath_1797850833368.jpg',
+  breedSonali: '/src/assets/images/breed_sonali_1797850831860.jpg',
+  breedNaatuHen: '/src/assets/images/breed_naatu_hen_1797850833544.jpg',
+  breedChicks: '/src/assets/images/breed_chicks_1797850833044.jpg',
+  droppingsScan: '/src/assets/images/droppings_scan_clean_1797850857901.jpg',
 };
 
-export const BREED_LABELS: Record<BreedKey, { te: string; en: string }> = {
-  aseel: { te: 'అసీల్', en: 'Aseel' },
-  kadaknath: { te: 'కడక్‌నాథ్', en: 'Kadaknath' },
-  sonali: { te: 'సోనాలి', en: 'Sonali' },
-  local: { te: 'లోకల్ నాటు', en: 'Local Naatu' },
+export const BREED_LABELS: Record<BreedKey, { te: string; en: string; emoji: string }> = {
+  aseel: { te: 'అసీల్', en: 'Aseel', emoji: '🐓' },
+  kadaknath: { te: 'కడక్‌నాథ్', en: 'Kadaknath', emoji: '🖤' },
+  sonali: { te: 'సోనాలి', en: 'Sonali', emoji: '🐔' },
+  local: { te: 'లోకల్ (నాటు కోడి)', en: 'Local Naatu Kodi', emoji: '🐓' },
+  'naatu-hen': { te: 'నాటు కోడి పెట్ట', en: 'Naatu Hen', emoji: '🐔' },
+  chicks: { te: 'కోడిపిల్లలు', en: 'Chicks', emoji: '🐥' },
 };
+
+export const BREED_IMAGES: Record<BreedKey, string> = {
+  aseel: ASSETS.breedAseel,
+  kadaknath: ASSETS.breedKadaknath,
+  sonali: ASSETS.breedSonali,
+  local: ASSETS.rooster,
+  'naatu-hen': ASSETS.breedNaatuHen,
+  chicks: ASSETS.breedChicks,
+};
+
+export const BREED_OPTIONS: Array<{
+  key: BreedKey;
+  te: string;
+  en: string;
+  image: string;
+  emoji: string;
+}> = [
+  { key: 'aseel', te: 'అసీల్', en: 'Aseel', image: ASSETS.breedAseel, emoji: '🐓' },
+  { key: 'kadaknath', te: 'కడక్‌నాథ్', en: 'Kadaknath', image: ASSETS.breedKadaknath, emoji: '🖤' },
+  { key: 'sonali', te: 'సోనాలి', en: 'Sonali', image: ASSETS.breedSonali, emoji: '🐔' },
+  { key: 'local', te: 'లోకల్ (నాటు కోడి)', en: 'Local Naatu Kodi', image: ASSETS.rooster, emoji: '🐓' },
+  { key: 'naatu-hen', te: 'నాటు కోడి పెట్ట', en: 'Naatu Hen', image: ASSETS.breedNaatuHen, emoji: '🐔' },
+  { key: 'chicks', te: 'కోడిపిల్లలు', en: 'Chicks', image: ASSETS.breedChicks, emoji: '🐥' },
+];
 
 export interface VaccinePlanItem {
   day: number;

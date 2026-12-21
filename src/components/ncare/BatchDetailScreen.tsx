@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import {
   ASSETS,
+  BREED_IMAGES,
   BREED_LABELS,
   getBatchAgeDays,
   NCARE_VACCINE_PLAN,
@@ -30,7 +31,8 @@ interface BatchDetailScreenProps {
   onBack: () => void;
   onOpenVaccines: (batchId: string) => void;
   onNavigate: (screen: ScreenId) => void;
-  onLogDeath: (batchId: string, count: number, reason: string) => void;
+  onLogDeath: (batchId: string, count: number, reason: string, date?: string) => void;
+  onDeleteDeathLog: (batchId: string, logId: string) => void;
   onLogWeight: (batchId: string, avgGrams: number) => void;
   onDeleteBatch: (batchId: string) => void;
 }
@@ -42,6 +44,7 @@ export function BatchDetailScreen({
   onOpenVaccines,
   onNavigate,
   onLogDeath,
+  onDeleteDeathLog,
   onLogWeight,
   onDeleteBatch,
 }: BatchDetailScreenProps) {
@@ -50,6 +53,7 @@ export function BatchDetailScreen({
   const [panel, setPanel] = useState<'none' | 'death' | 'weight'>('none');
   const [deathCount, setDeathCount] = useState('1');
   const [deathReason, setDeathReason] = useState('');
+  const [deathDate, setDeathDate] = useState(getTodayISO());
   const [weightGrams, setWeightGrams] = useState('');
 
   const ageDays = getBatchAgeDays(batch.startDate);
@@ -66,19 +70,20 @@ export function BatchDetailScreen({
   const totalVaccines = NCARE_VACCINE_PLAN.length;
   const vaccinePct = Math.round((doneVaccines / totalVaccines) * 100);
 
-  const bannerPhoto =
-    batch.breed === 'kadaknath'
-      ? ASSETS.rooster
-      : batch.breed === 'local'
-        ? ASSETS.chickCare
-        : ASSETS.hero;
+  const bannerPhoto = BREED_IMAGES[batch.breed] || ASSETS.hero;
 
   const handleDeathSubmit = (e: FormEvent) => {
     e.preventDefault();
     const num = Math.max(1, Number(deathCount) || 0);
-    onLogDeath(batch.id, num, deathReason.trim() || (te ? 'కారణం తెలియదు' : 'Unknown'));
+    onLogDeath(
+      batch.id,
+      num,
+      deathReason.trim() || (te ? 'కారణం తెలియదు' : 'Unknown'),
+      deathDate || getTodayISO()
+    );
     setDeathCount('1');
     setDeathReason('');
+    setDeathDate(getTodayISO());
     setPanel('none');
   };
 
@@ -154,8 +159,8 @@ export function BatchDetailScreen({
       {/* 4 Stats in a Single Row matching Phone 3 */}
       <section className="ncare-card grid grid-cols-4 divide-x divide-[#F2E9D2] px-1 py-3.5 text-center">
         <div className="px-1">
-          <Bird className="mx-auto h-5 w-5 text-[#14532D]" />
-          <p className="mt-1 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
+          <span className="block text-[20px] leading-none" aria-hidden="true">🐓</span>
+          <p className="mt-1.5 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
             {batch.aliveCount}
           </p>
           <p className="text-[10px] font-bold text-[#4B5C50]">
@@ -164,8 +169,8 @@ export function BatchDetailScreen({
         </div>
 
         <div className="px-1">
-          <CalendarDays className="mx-auto h-5 w-5 text-[#FF7A00]" />
-          <p className="mt-1 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
+          <span className="block text-[20px] leading-none" aria-hidden="true">📅</span>
+          <p className="mt-1.5 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
             {ageWeeks} {te ? 'వా.' : 'w'}
           </p>
           <p className="text-[10px] font-bold text-[#4B5C50]">
@@ -174,8 +179,8 @@ export function BatchDetailScreen({
         </div>
 
         <div className="px-1">
-          <Egg className="mx-auto h-5 w-5 text-[#D97706]" />
-          <p className="mt-1 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
+          <span className="block text-[20px] leading-none" aria-hidden="true">🥚</span>
+          <p className="mt-1.5 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
             {estEggsPerDay}
           </p>
           <p className="text-[10px] font-bold text-[#4B5C50]">
@@ -184,8 +189,8 @@ export function BatchDetailScreen({
         </div>
 
         <div className="px-1">
-          <HeartPulse className="mx-auto h-5 w-5 text-[#14532D]" />
-          <p className="mt-1 text-[17px] font-extrabold text-[#14532D] tabular-nums">
+          <span className="block text-[20px] leading-none" aria-hidden="true">💚</span>
+          <p className="mt-1.5 text-[17px] font-extrabold text-[#14532D] tabular-nums">
             {healthPct}%
           </p>
           <p className="text-[10px] font-bold text-[#4B5C50]">
@@ -227,15 +232,20 @@ export function BatchDetailScreen({
               {te ? 'ఇంటి మేత + గింజలు' : 'Home feed + grains'}
             </span>
           </div>
-          <div className="flex items-center justify-between py-2.5">
+          <button
+            type="button"
+            onClick={() => onNavigate('mortality')}
+            className="flex w-full items-center justify-between py-2.5 text-left"
+          >
             <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
               <Skull className="h-4 w-4 text-[#C62828]" />
               {te ? 'చనిపోయినవి' : 'Mortality'}
             </span>
-            <span className="font-bold text-[#C62828] tabular-nums">
+            <span className="flex items-center gap-1 font-bold text-[#C62828] tabular-nums">
               {deadCount} ({batch.initialCount} {te ? 'మొత్తం' : 'total'})
+              <ChevronRight className="h-4 w-4 text-[#C62828]" />
             </span>
-          </div>
+          </button>
         </div>
       </section>
 
@@ -335,20 +345,45 @@ export function BatchDetailScreen({
 
       {panel === 'death' && (
         <form onSubmit={handleDeathSubmit} className="ncare-card space-y-3 border-[#FCA5A5] bg-[#FEF2F2] p-4">
-          <input
-            type="number"
-            min={1}
-            max={batch.aliveCount}
-            value={deathCount}
-            onChange={(e) => setDeathCount(e.target.value)}
-            className="min-h-[48px] w-full rounded-xl border border-[#FCA5A5] bg-white px-3 text-base font-bold tabular-nums"
-            placeholder={te ? 'సంఖ్య' : 'Count'}
-          />
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              type="date"
+              value={deathDate}
+              max={getTodayISO()}
+              onChange={(e) => setDeathDate(e.target.value)}
+              className="min-h-[46px] w-full rounded-xl border border-[#FCA5A5] bg-white px-2.5 text-xs font-bold"
+            />
+            <input
+              type="number"
+              min={1}
+              max={batch.aliveCount}
+              value={deathCount}
+              onChange={(e) => setDeathCount(e.target.value)}
+              className="min-h-[46px] w-full rounded-xl border border-[#FCA5A5] bg-white px-3 text-base font-bold tabular-nums"
+              placeholder={te ? 'సంఖ్య' : 'Count'}
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {['రాణికెట్', 'చలిగాలి', 'బలహీనత', 'వర్షం/తడి', 'నీళ్ల విరేచనాలు'].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => setDeathReason(chip)}
+                className={`min-h-[32px] rounded-xl px-2.5 text-[11px] font-bold ${
+                  deathReason === chip
+                    ? 'bg-[#C62828] text-white'
+                    : 'border border-[#FCA5A5] bg-white text-[#991B1B]'
+                }`}
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
           <input
             type="text"
             value={deathReason}
             onChange={(e) => setDeathReason(e.target.value)}
-            className="min-h-[48px] w-full rounded-xl border border-[#FCA5A5] bg-white px-3 text-sm"
+            className="min-h-[46px] w-full rounded-xl border border-[#FCA5A5] bg-white px-3 text-sm"
             placeholder={te ? 'కారణం (ఐచ్ఛికం)' : 'Reason'}
           />
           <button type="submit" className="min-h-[48px] w-full rounded-xl bg-[#C62828] font-bold text-white">
@@ -377,9 +412,19 @@ export function BatchDetailScreen({
 
       {/* Weekly Weight Chart */}
       <section className="ncare-card p-4">
-        <h2 className="text-sm font-bold text-[#14532D]">
-          {te ? 'వారపు బరువు గ్రాఫ్ (గ్రాములు)' : 'Weekly Weight Chart (grams)'}
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-[#14532D]">
+            {te ? '⚖️ వారపు బరువు గ్రాఫ్ (గ్రాములు)' : '⚖️ Weekly Weight Chart (grams)'}
+          </h2>
+          <button
+            type="button"
+            onClick={() => onNavigate('weight')}
+            className="inline-flex items-center gap-0.5 rounded-xl bg-[#E8F5E9] px-2.5 py-1 text-[11px] font-extrabold text-[#14532D]"
+          >
+            <span>{te ? 'పూర్తి గ్రాఫ్' : 'Full Graph'}</span>
+            <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
         {sortedWeights.length === 0 ? (
           <p className="mt-3 text-xs text-[#4B5C50]">
             {te ? 'ఇంకా బరువు నమోదు కాలేదు.' : 'No weight entries yet.'}
@@ -447,6 +492,62 @@ export function BatchDetailScreen({
           />
         </div>
       </button>
+
+      {/* Inline Mortality Record Card */}
+      <section className="ncare-card p-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-1.5 text-[15px] font-bold text-[#14532D]">
+            <span aria-hidden="true">💀</span>
+            {te ? 'మరణాల రికార్డు' : 'Mortality Record'}
+          </h2>
+          <span className="rounded-xl bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#B91C1C] tabular-nums">
+            {batch.initialCount > 0
+              ? `${((deadCount / batch.initialCount) * 100).toFixed(1)}%`
+              : '0.0%'}
+          </span>
+        </div>
+
+        {batch.deathLogs.length === 0 ? (
+          <p className="text-xs font-semibold text-[#14532D]">
+            {te ? 'ఈ బ్యాచ్‌లో మరణాలు నమోదు కాలేదు.' : 'No deaths recorded in this batch.'}
+          </p>
+        ) : (
+          <ul className="divide-y divide-[#F2E9D2]">
+            {batch.deathLogs.slice(0, 3).map((log) => (
+              <li key={log.id} className="flex items-center justify-between gap-2 py-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#1A1F1C]">
+                    {formatShortDate(log.date, language)} ·{' '}
+                    <span className="text-[#92400E]">{log.reason}</span>
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="rounded-lg bg-[#FEE2E2] px-2 py-0.5 text-xs font-extrabold text-[#DC2626] tabular-nums">
+                    -{log.count}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteDeathLog(batch.id, log.id)}
+                    aria-label={te ? 'తొలగించు' : 'Undo entry'}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#EAE0C8] text-[#6B7280] hover:text-[#DC2626]"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <button
+          type="button"
+          onClick={() => onNavigate('mortality')}
+          className="mt-2.5 flex min-h-[44px] w-full items-center justify-between rounded-xl bg-[#FEF2F2] px-3.5 text-xs font-extrabold text-[#B91C1C]"
+        >
+          <span>{te ? 'పూర్తి రికార్డు చూడండి' : 'View Full Mortality Record'}</span>
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </section>
     </div>
   );
 }

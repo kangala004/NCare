@@ -11,11 +11,11 @@ interface MoneyScreenProps {
 }
 
 const CATEGORIES: Record<MoneyEntry['category'], { te: string; en: string }> = {
-  'egg-sale': { te: 'గుడ్లు అమ్మకం', en: 'Egg Sale' },
-  'bird-sale': { te: 'కోడి అమ్మకం', en: 'Chicken Sale' },
-  feed: { te: 'మేత కొనుగోలు', en: 'Feed Purchase' },
-  vaccine: { te: 'మందులు / టీకా', en: 'Medicines' },
-  other: { te: 'ఇతర', en: 'Other' },
+  'egg-sale': { te: '🥚 గుడ్లు అమ్మకం', en: '🥚 Egg Sale' },
+  'bird-sale': { te: '🐓 కోడి అమ్మకం', en: '🐓 Chicken Sale' },
+  feed: { te: '🌾 మేత కొనుగోలు', en: '🌾 Feed Purchase' },
+  vaccine: { te: '💊 మందులు / టీకా', en: '💊 Medicines' },
+  other: { te: '📋 ఇతర', en: '📋 Other' },
 };
 
 export function MoneyScreen({

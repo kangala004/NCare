@@ -12,9 +12,17 @@ export type ScreenId =
   | 'offline-check'
   | 'eggs'
   | 'money'
+  | 'mortality'
+  | 'weight'
   | 'settings';
 
-export type BreedKey = 'aseel' | 'kadaknath' | 'sonali' | 'local';
+export type BreedKey =
+  | 'aseel'
+  | 'kadaknath'
+  | 'sonali'
+  | 'local'
+  | 'naatu-hen'
+  | 'chicks';
 
 export type ScanType = 'chicken' | 'eye-nose' | 'droppings';
 

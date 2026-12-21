@@ -109,7 +109,7 @@ export function VaccinationScreen({
       {nextVaccine && (
         <section className="ncare-card overflow-hidden">
           <div className="flex items-center gap-2 bg-[#14532D] px-4 py-2.5 text-sm font-bold text-white">
-            <CalendarDays className="h-4 w-4 text-[#FFE082]" />
+            <span aria-hidden="true">📅</span>
             <span>{te ? 'తదుపరి టీకా' : 'Next Vaccine'}</span>
           </div>
           <div className="flex items-center justify-between gap-3 p-4">
@@ -142,8 +142,8 @@ export function VaccinationScreen({
                 </button>
               </div>
             </div>
-            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#E8F5E9] text-[#14532D]">
-              <Syringe className="h-9 w-9 -rotate-45" />
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#E8F5E9] text-3xl">
+              <span aria-hidden="true">💉</span>
             </div>
           </div>
         </section>

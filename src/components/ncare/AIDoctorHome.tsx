@@ -31,24 +31,24 @@ export function AIDoctorHome({
   }> = [
     {
       type: 'chicken',
-      titleTe: 'కోడి స్కాన్',
+      titleTe: '🐔 కోడి స్కాన్',
       titleEn: 'Chicken Scan',
       descTe: 'మొత్తం శరీరం',
       photo: ASSETS.hero,
     },
     {
       type: 'eye-nose',
-      titleTe: 'కన్ను స్కాన్',
+      titleTe: '👁️ కన్ను స్కాన్',
       titleEn: 'Eye Scan',
       descTe: 'దగ్గరి ఫోటో',
       photo: ASSETS.henEyeCloseup,
     },
     {
       type: 'droppings',
-      titleTe: 'మలం స్కాన్',
+      titleTe: '🔍 మలం స్కాన్',
       titleEn: 'Droppings Scan',
       descTe: 'వ్యాధి లక్షణాలు',
-      photo: ASSETS.feedGrains,
+      photo: ASSETS.droppingsScan,
     },
   ];
 

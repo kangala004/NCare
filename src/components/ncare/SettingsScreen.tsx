@@ -22,6 +22,12 @@ import {
 } from 'lucide-react';
 import { ASSETS } from '../../data/ncareData';
 import type { Language, NCareSettings, RiskLevel, ScreenId } from '../../types';
+import { readStorage } from '../../utils/storage';
+import {
+  LIVE_MARKET_CACHE_KEY,
+  LiveMarketSheet,
+  type LiveMarketSnapshot,
+} from './LiveMarketSheet';
 
 interface SettingsScreenProps {
   settings: NCareSettings;
@@ -31,7 +37,7 @@ interface SettingsScreenProps {
   onClearAll: () => void;
 }
 
-type ModalId = 'none' | 'buyers' | 'settings' | 'help' | 'about' | 'profile' | 'rate';
+type ModalId = 'none' | 'settings' | 'help' | 'about' | 'profile';
 
 interface RateItem {
   id: string;
@@ -104,8 +110,15 @@ export function SettingsScreen({
   const te = settings.language === 'te';
   const [selectedRisk, setSelectedRisk] = useState<RiskLevel>('medium');
   const [activeModal, setActiveModal] = useState<ModalId>('none');
-  const [selectedRate, setSelectedRate] = useState<RateItem | null>(null);
+  const [liveSheetTab, setLiveSheetTab] = useState<'none' | 'table' | 'buyers'>('none');
+  const [liveSnapshot, setLiveSnapshot] = useState<LiveMarketSnapshot | null>(() =>
+    readStorage<LiveMarketSnapshot | null>(LIVE_MARKET_CACHE_KEY, null)
+  );
   const [confirmClear, setConfirmClear] = useState(false);
+
+  const warangalLive = liveSnapshot?.markets.find(
+    (m) => m.cityEn.toLowerCase().includes('warangal') || m.state === 'TS'
+  );
 
   const marketPrices: RateItem[] = [
     {
@@ -113,32 +126,32 @@ export function SettingsScreen({
       titleTe: 'వరంగల్ మార్కెట్',
       titleEn: '(Warangal Market)',
       inlineEn: true,
-      price: 96,
-      delta: '▲ ₹6',
-      up: true,
+      price: warangalLive?.eggTray12 || 96,
+      delta: warangalLive?.eggDelta
+        ? `${warangalLive.eggDelta.startsWith('-') ? '▼' : '▲'} ${warangalLive.eggDelta.replace(/^[+-]/, '')}`
+        : '▲ ₹6',
+      up: warangalLive?.eggDelta ? !warangalLive.eggDelta.startsWith('-') : true,
     },
     {
       id: 'chicken',
       titleTe: 'నాటు కోడి (కిలో)',
       titleEn: 'Native chicken (kg)',
-      price: 320,
-      delta: '▲ ₹20',
-      up: true,
+      price: warangalLive?.naatuKodiPerKg || 320,
+      delta: warangalLive?.chickenDelta
+        ? `${warangalLive.chickenDelta.startsWith('-') ? '▼' : '▲'} ${warangalLive.chickenDelta.replace(/^[+-]/, '')}`
+        : '▲ ₹20',
+      up: warangalLive?.chickenDelta ? !warangalLive.chickenDelta.startsWith('-') : true,
     },
     {
       id: 'feed',
       titleTe: 'మేత (కిలో)',
       titleEn: 'Feed (kg)',
-      price: settings.feedPricePerKg || 38,
-      delta: '▼ ₹2',
-      up: false,
+      price: warangalLive?.feedPerKg || settings.feedPricePerKg || 38,
+      delta: warangalLive?.feedDelta
+        ? `${warangalLive.feedDelta.startsWith('-') ? '▼' : '▲'} ${warangalLive.feedDelta.replace(/^[+-]/, '')}`
+        : '▼ ₹2',
+      up: warangalLive?.feedDelta ? warangalLive.feedDelta.startsWith('-') : false,
     },
-  ];
-
-  const buyersList = [
-    { name: te ? 'శ్రీనివాస్ పౌల్ట్రీ ట్రేడర్స్' : 'Srinivas Poultry Traders', area: te ? 'వరంగల్' : 'Warangal', phone: '98480 11223', rate: '₹320/kg' },
-    { name: te ? 'లక్ష్మి నాటు కోళ్ల మార్కెట్' : 'Lakshmi Naatu Kodi Market', area: te ? 'హనుమకొండ' : 'Hanamkonda', phone: '94401 44556', rate: '₹96/tray' },
-    { name: te ? 'రామకృష్ణ ఫార్మ్ బయర్స్' : 'Ramakrishna Farm Buyers', area: te ? 'ఖాజీపేట' : 'Kazipet', phone: '90005 77889', rate: '₹315/kg' },
   ];
 
   const trafficRows: Array<{
@@ -257,7 +270,11 @@ export function SettingsScreen({
         <section className="bg-white px-4 pb-3 pt-4 shadow-[0_2px_10px_rgba(20,83,45,0.04)]">
           {/* Header Row */}
           <div className="mb-2 flex items-start justify-between gap-2">
-            <div className="flex items-start gap-2.5">
+            <button
+              type="button"
+              onClick={() => setLiveSheetTab('table')}
+              className="flex items-start gap-2.5 text-left"
+            >
               <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF3E0]">
                 <AlertTriangle className="h-5 w-5 fill-[#FF7A00] text-white" strokeWidth={1.8} />
               </div>
@@ -269,11 +286,11 @@ export function SettingsScreen({
                   Market Prices
                 </p>
               </div>
-            </div>
+            </button>
 
             <button
               type="button"
-              onClick={() => setActiveModal('buyers')}
+              onClick={() => setLiveSheetTab('buyers')}
               className="mt-0.5 inline-flex items-center gap-0.5 rounded-full bg-[#F3F4F6] px-3 py-1.5 text-[12px] font-semibold text-[#374151] transition-colors hover:bg-[#E5E7EB]"
             >
               <span>Buyers</span>
@@ -287,10 +304,7 @@ export function SettingsScreen({
               <button
                 key={row.id}
                 type="button"
-                onClick={() => {
-                  setSelectedRate(row);
-                  setActiveModal('rate');
-                }}
+                onClick={() => setLiveSheetTab('table')}
                 className="flex w-full items-center justify-between gap-2 py-2.5 text-left transition-colors active:bg-[#FFFBF0]"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -522,6 +536,16 @@ export function SettingsScreen({
         </div>
       </nav>
 
+      {/* Live Market Table & Buyers Sheet (tablet + mobile friendly) */}
+      {liveSheetTab !== 'none' && (
+        <LiveMarketSheet
+          language={settings.language}
+          initialTab={liveSheetTab}
+          onClose={() => setLiveSheetTab('none')}
+          onRatesUpdated={(snap) => setLiveSnapshot(snap)}
+        />
+      )}
+
       {/* Interactive Modals (only open on click so Screen 12 stays exact & clean) */}
       {activeModal !== 'none' && (
         <div
@@ -537,17 +561,13 @@ export function SettingsScreen({
           >
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-lg font-bold text-[#14532D]">
-                {activeModal === 'buyers'
-                  ? te ? 'స్థానిక కొనుగోలుదారులు (Buyers)' : 'Local Buyers'
-                  : activeModal === 'settings'
-                    ? te ? 'సెట్టింగ్స్ (Settings)' : 'Settings'
-                    : activeModal === 'help'
-                      ? te ? 'సహాయం (Help)' : 'Help & Support'
-                      : activeModal === 'about'
-                        ? te ? 'గురించి (About)' : 'About NCare'
-                        : activeModal === 'profile'
-                          ? te ? 'రైతు ప్రొఫైల్' : 'Farmer Profile'
-                          : selectedRate?.titleTe}
+                {activeModal === 'settings'
+                  ? te ? 'సెట్టింగ్స్ (Settings)' : 'Settings'
+                  : activeModal === 'help'
+                    ? te ? 'సహాయం (Help)' : 'Help & Support'
+                    : activeModal === 'about'
+                      ? te ? 'గురించి (About)' : 'About NCare'
+                      : te ? 'రైతు ప్రొఫైల్' : 'Farmer Profile'}
               </h2>
               <button
                 type="button"
@@ -561,64 +581,6 @@ export function SettingsScreen({
                 <X className="h-4 w-4" />
               </button>
             </div>
-
-            {activeModal === 'buyers' && (
-              <div className="space-y-2.5">
-                {buyersList.map((b) => (
-                  <a
-                    key={b.phone}
-                    href={`tel:${b.phone.replace(/\s+/g, '')}`}
-                    className="flex items-center justify-between rounded-2xl bg-white p-3.5 shadow-xs"
-                  >
-                    <div>
-                      <p className="text-sm font-bold text-[#1A1F1C]">{b.name}</p>
-                      <p className="text-xs text-[#6B7280]">
-                        {b.area} · {b.rate}
-                      </p>
-                    </div>
-                    <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#DCFCE7] text-[#14532D]">
-                      <PhoneCall className="h-4 w-4" />
-                    </span>
-                  </a>
-                ))}
-              </div>
-            )}
-
-            {activeModal === 'rate' && selectedRate && (
-              <div className="space-y-3 rounded-2xl bg-white p-4">
-                <div className="flex items-baseline justify-between">
-                  <span className="text-sm font-semibold text-[#6B7280]">
-                    {selectedRate.titleEn.replace('(', '')}
-                  </span>
-                  <span className="text-2xl font-extrabold text-[#111827] tabular-nums">
-                    ₹{selectedRate.price}
-                  </span>
-                </div>
-                <p className={`text-sm font-bold ${selectedRate.up ? 'text-[#16A34A]' : 'text-[#DC2626]'}`}>
-                  {selectedRate.delta} ({te ? 'ఈరోజు మార్పు' : 'today'})
-                </p>
-                {selectedRate.id === 'feed' && (
-                  <div className="pt-2 border-t border-[#EFECE4]">
-                    <label className="block text-xs font-bold text-[#14532D]">
-                      {te ? 'మీ ఊరి మేత ధర మార్చండి (₹/kg)' : 'Update local feed price (₹/kg)'}
-                    </label>
-                    <input
-                      type="number"
-                      min={10}
-                      max={150}
-                      value={settings.feedPricePerKg}
-                      onChange={(e) =>
-                        onChangeSettings({
-                          ...settings,
-                          feedPricePerKg: Math.max(1, Number(e.target.value) || 38),
-                        })
-                      }
-                      className="mt-1.5 h-11 w-full rounded-xl border border-[#EAE0C8] bg-[#FFFBF0] px-3 text-base font-bold tabular-nums"
-                    />
-                  </div>
-                )}
-              </div>
-            )}
 
             {activeModal === 'settings' && (
               <div className="space-y-3">
@@ -757,6 +719,8 @@ export function SettingsScreen({
                     { id: 'eggs' as ScreenId, label: te ? 'గుడ్లు' : 'Eggs' },
                     { id: 'money' as ScreenId, label: te ? 'డబ్బు' : 'Money' },
                     { id: 'vaccines' as ScreenId, label: te ? 'టీకాలు' : 'Vaccines' },
+                    { id: 'mortality' as ScreenId, label: te ? '💀 మరణాల రికార్డు' : '💀 Mortality' },
+                    { id: 'weight' as ScreenId, label: te ? '⚖️ బరువు ట్రాకింగ్' : '⚖️ Weight' },
                   ].map((item) => (
                     <button
                       key={item.id}

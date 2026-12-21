@@ -116,6 +116,152 @@ app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
+const LIVE_MARKET_SCHEMA = {
+  type: 'object',
+  properties: {
+    summaryTe: {
+      type: 'string',
+      description: '1 short Telugu sentence explaining typical regional poultry market rates in Telangana/AP.',
+    },
+    summaryEn: {
+      type: 'string',
+      description: '1 short English sentence explaining typical regional poultry market rates in Telangana/AP.',
+    },
+    markets: {
+      type: 'array',
+      description: 'List of 5 to 6 Telangana and Andhra Pradesh poultry market benchmark rows.',
+      items: {
+        type: 'object',
+        properties: {
+          cityTe: { type: 'string' },
+          cityEn: { type: 'string' },
+          state: { type: 'string', description: 'Either TS or AP.' },
+          eggPer100: { type: 'number' },
+          eggTray12: { type: 'number' },
+          naatuKodiPerKg: { type: 'number' },
+          broilerPerKg: { type: 'number' },
+          feedPerKg: { type: 'number' },
+          eggDelta: { type: 'string' },
+          chickenDelta: { type: 'string' },
+          feedDelta: { type: 'string' },
+          trend: { type: 'string', description: 'Either up or down.' },
+        },
+        required: [
+          'cityTe',
+          'cityEn',
+          'state',
+          'eggPer100',
+          'eggTray12',
+          'naatuKodiPerKg',
+          'broilerPerKg',
+          'feedPerKg',
+          'eggDelta',
+          'chickenDelta',
+          'feedDelta',
+          'trend',
+        ],
+      },
+    },
+  },
+  required: ['summaryTe', 'summaryEn', 'markets'],
+};
+
+app.get('/api/live-market', async (req, res) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: 'AI మార్కెట్ సేవకు API కీ అందుబాటులో లేదు. Settings > Secrets తనిఖీ చేయండి.',
+      });
+      return;
+    }
+
+    const regionParam = typeof req.query.region === 'string' ? req.query.region : 'all';
+    const regionLabel =
+      regionParam === 'ts'
+        ? 'Telangana (Warangal, Hyderabad, Karimnagar, Khammam, Nizamabad)'
+        : regionParam === 'ap'
+          ? 'Andhra Pradesh (Vijayawada, Guntur, Visakhapatnam, Kurnool, Nellore)'
+          : 'Telangana & Andhra Pradesh (Warangal, Hyderabad, Karimnagar, Khammam, Vijayawada, Guntur)';
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: `Provide typical regional benchmark poultry market rates (in INR) for ${regionLabel}.
+Include for each city:
+- cityTe (Telugu name) and cityEn (English name)
+- state ("TS" or "AP")
+- eggPer100 (typical NECC wholesale rate per 100 eggs)
+- eggTray12 (typical retail/local pack of 12 eggs, around ₹85–₹105)
+- naatuKodiPerKg (typical live native country chicken / నాటు కోడి rate per kg, around ₹290–₹360)
+- broilerPerKg (typical broiler chicken per kg, around ₹180–₹240)
+- feedPerKg (typical poultry feed per kg, around ₹34–₹44)
+- eggDelta, chickenDelta, feedDelta (short strings like "+₹6", "+₹20", "-₹2")
+- trend ("up" or "down")
+Clearly note in summaryTe and summaryEn that these are indicative regional benchmarks, not live exchange quotes.`,
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: LIVE_MARKET_SCHEMA,
+      },
+      store: false,
+    });
+
+    const rawText = interaction.output_text?.trim() || '';
+    if (!rawText) {
+      throw new Error('Empty response received from market benchmark service');
+    }
+
+    const parsed = JSON.parse(rawText) as {
+      summaryTe?: string;
+      summaryEn?: string;
+      markets?: Array<Record<string, unknown>>;
+    };
+
+    const markets = Array.isArray(parsed.markets)
+      ? parsed.markets
+          .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
+          .map((m) => ({
+            cityTe: typeof m.cityTe === 'string' ? m.cityTe : String(m.cityEn ?? 'మార్కెట్'),
+            cityEn: typeof m.cityEn === 'string' ? m.cityEn : String(m.cityTe ?? 'Market'),
+            state: m.state === 'AP' ? 'AP' : 'TS',
+            eggPer100: Number(m.eggPer100) || 0,
+            eggTray12: Number(m.eggTray12) || 0,
+            naatuKodiPerKg: Number(m.naatuKodiPerKg) || 0,
+            broilerPerKg: Number(m.broilerPerKg) || 0,
+            feedPerKg: Number(m.feedPerKg) || 0,
+            eggDelta: typeof m.eggDelta === 'string' ? m.eggDelta : '',
+            chickenDelta: typeof m.chickenDelta === 'string' ? m.chickenDelta : '',
+            feedDelta: typeof m.feedDelta === 'string' ? m.feedDelta : '',
+            trend: m.trend === 'down' ? 'down' : 'up',
+          }))
+      : [];
+
+    res.json({
+      updatedAt: new Date().toISOString(),
+      region: regionParam,
+      isEstimate: true,
+      summaryTe: typeof parsed.summaryTe === 'string' ? parsed.summaryTe : '',
+      summaryEn: typeof parsed.summaryEn === 'string' ? parsed.summaryEn : '',
+      markets,
+      sources: [],
+    });
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('Live market fetch error:', message);
+    const isRateLimit = message.includes('429') || message.includes('RESOURCE_EXHAUSTED');
+    const isAuthError = message.includes('401') || message.includes('403') || message.includes('API_KEY_INVALID');
+
+    res.status(isRateLimit ? 429 : isAuthError ? 403 : 500).json({
+      error: isRateLimit
+        ? 'ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. కొద్దిసేపు ఆగి మళ్లీ ప్రయత్నించండి.'
+        : isAuthError
+          ? 'API కీ సమస్య ఉంది. Settings > Secrets లో API కీని తనిఖీ చేయండి.'
+          : 'మార్కెట్ ధరలు పొందలేకపోయాము. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.',
+      details: message,
+    });
+  }
+});
+
 app.post('/api/symptom-check', async (req, res) => {
   try {
     const body = req.body ?? {};
@@ -234,8 +380,8 @@ Additional strict rules:
       disclaimerEn: 'This is guidance only. Please consult a licensed veterinary doctor.',
     });
   } catch (err: unknown) {
-    console.error('Symptom check error:', err);
-    const message = err instanceof Error ? err.message : 'Unexpected server error';
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('Symptom check error:', message);
     const isRateLimit = message.includes('429') || message.includes('RESOURCE_EXHAUSTED');
     const isAuthError = message.includes('401') || message.includes('403') || message.includes('API_KEY_INVALID');
 
@@ -369,8 +515,8 @@ STRICT RULES:
       isDemo: false,
     });
   } catch (err: unknown) {
-    console.error('AI scan error:', err);
-    const message = err instanceof Error ? err.message : 'Unexpected server error';
+    const message = err instanceof Error ? err.message : String(err);
+    console.error('AI scan error:', message);
     res.status(500).json({ error: message });
   }
 });
