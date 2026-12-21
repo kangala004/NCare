@@ -7,21 +7,18 @@ import {
   ChevronRight,
   Globe,
   Headphones,
-  Home,
   Info,
-  LayoutGrid,
   MapPin,
   PhoneCall,
   RotateCcw,
   Settings,
   Signal,
   Trash2,
-  User,
   Wifi,
   X,
 } from 'lucide-react';
-import { ASSETS } from '../../data/ncareData';
-import type { Language, NCareSettings, RiskLevel, ScreenId } from '../../types';
+import { ASSETS, NAV_ICONS } from '../../data/ncareData';
+import type { FarmerProfile, Language, NCareSettings, RiskLevel, ScreenId } from '../../types';
 import { readStorage } from '../../utils/storage';
 import {
   LIVE_MARKET_CACHE_KEY,
@@ -31,10 +28,14 @@ import {
 
 interface SettingsScreenProps {
   settings: NCareSettings;
+  farmerProfile?: FarmerProfile;
   onChangeSettings: (next: NCareSettings) => void;
   onNavigate: (screen: ScreenId) => void;
   onResetSample: () => void;
   onClearAll: () => void;
+  onOpenLogin: () => void;
+  onReplaySplash: () => void;
+  onLogout: () => void;
 }
 
 type ModalId = 'none' | 'settings' | 'help' | 'about' | 'profile';
@@ -102,10 +103,14 @@ function FeedBagIcon() {
 
 export function SettingsScreen({
   settings,
+  farmerProfile,
   onChangeSettings,
   onNavigate,
   onResetSample,
   onClearAll,
+  onOpenLogin,
+  onReplaySplash,
+  onLogout,
 }: SettingsScreenProps) {
   const te = settings.language === 'te';
   const [selectedRisk, setSelectedRisk] = useState<RiskLevel>('medium');
@@ -496,22 +501,30 @@ export function SettingsScreen({
         aria-label="Screen 12 Navigation"
         className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EFECE4] bg-white pb-safe shadow-[0_-4px_14px_rgba(20,83,45,0.06)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
       >
-        <div className="grid h-[64px] grid-cols-4 items-center px-2">
+        <div className="grid h-[70px] grid-cols-4 items-center px-2">
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="flex flex-col items-center justify-center gap-1 text-[#6B7280]"
+            className="flex flex-col items-center justify-center gap-0.5 text-[#6B7280]"
           >
-            <Home className="h-5 w-5 fill-[#9CA3AF] text-[#9CA3AF]" strokeWidth={1.8} />
+            <img
+              src={NAV_ICONS.home}
+              alt=""
+              className="h-7 w-7 object-contain opacity-85"
+            />
             <span className="text-[11px] font-semibold">Home</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModal('none')}
-            className="relative flex h-full flex-col items-center justify-center gap-1 text-[#14532D]"
+            className="relative flex h-full flex-col items-center justify-center gap-0.5 text-[#14532D]"
           >
-            <LayoutGrid className="h-5 w-5 fill-[#15803D] text-[#15803D]" strokeWidth={1.6} />
+            <img
+              src={NAV_ICONS.market}
+              alt=""
+              className="h-7 w-7 scale-110 object-contain drop-shadow-xs"
+            />
             <span className="text-[11px] font-bold text-[#14532D]">Market</span>
             <span className="absolute bottom-0.5 h-[3px] w-12 rounded-full bg-[#15803D]" />
           </button>
@@ -519,18 +532,26 @@ export function SettingsScreen({
           <button
             type="button"
             onClick={() => setActiveModal('settings')}
-            className="flex flex-col items-center justify-center gap-1 text-[#6B7280]"
+            className="flex flex-col items-center justify-center gap-0.5 text-[#6B7280]"
           >
-            <Settings className="h-5 w-5 text-[#6B7280]" strokeWidth={2} />
+            <img
+              src={NAV_ICONS.settings}
+              alt=""
+              className="h-7 w-7 object-contain opacity-85"
+            />
             <span className="text-[11px] font-semibold">Settings</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModal('profile')}
-            className="flex flex-col items-center justify-center gap-1 text-[#6B7280]"
+            className="flex flex-col items-center justify-center gap-0.5 text-[#6B7280]"
           >
-            <User className="h-5 w-5 text-[#6B7280]" strokeWidth={2} />
+            <img
+              src={NAV_ICONS.profile}
+              alt=""
+              className="h-7 w-7 rounded-full object-cover ring-1 ring-[#14532D]/25"
+            />
             <span className="text-[11px] font-semibold">Profile</span>
           </button>
         </div>
@@ -677,6 +698,19 @@ export function SettingsScreen({
                   </div>
                   <PhoneCall className="h-6 w-6 text-[#FFE082]" />
                 </a>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveModal('none');
+                    onNavigate('vet-locator');
+                  }}
+                  className="flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-[#14532D]/20 bg-white px-4 text-sm font-extrabold text-[#14532D]"
+                >
+                  <span>
+                    {te ? '🏥 వెట్ · మెడికల్ · హ్యాచరీ (GPS)' : '🏥 Vet, Medical & Hatchery (GPS)'}
+                  </span>
+                  <ChevronRight className="h-4 w-4" />
+                </button>
                 <p className="rounded-2xl bg-white p-3.5 text-xs font-semibold text-[#4B5C50]">
                   ఇది సూచన మాత్రమే. ఖచ్చితమైన చికిత్స కోసం స్థానిక వెటర్నరీ డాక్టర్‌ను సంప్రదించండి.
                 </p>
@@ -696,21 +730,38 @@ export function SettingsScreen({
 
             {activeModal === 'profile' && (
               <div className="space-y-3">
-                <div className="flex items-center gap-3 rounded-2xl bg-white p-3.5">
-                  <img
-                    src={ASSETS.farmerAvatar}
-                    alt="Raju Garu"
-                    className="h-14 w-14 rounded-full border-2 border-[#14532D] object-cover object-top"
-                  />
-                  <div>
-                    <p className="text-base font-bold text-[#14532D]">
-                      {te ? 'రాజు గారు' : 'Raju Garu'}
-                    </p>
-                    <p className="text-xs font-semibold text-[#6B7280]">
-                      {te ? 'వరంగల్, తెలంగాణ' : 'Warangal, Telangana'}
-                    </p>
+                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white p-3.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <img
+                      src={ASSETS.farmerAvatar}
+                      alt={farmerProfile?.name || 'Raju Garu'}
+                      className="h-14 w-14 shrink-0 rounded-full border-2 border-[#14532D] object-cover object-top"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-base font-bold text-[#14532D]">
+                        {farmerProfile?.name || (te ? 'రాజు గారు' : 'Raju Garu')}
+                      </p>
+                      <p className="text-xs font-semibold text-[#6B7280] tabular-nums">
+                        {farmerProfile?.mobile
+                          ? `+91 ${farmerProfile.mobile.slice(0, 5)} ${farmerProfile.mobile.slice(5)}`
+                          : te
+                            ? 'వరంగల్, తెలంగాణ'
+                            : 'Warangal, Telangana'}
+                      </p>
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveModal('none');
+                      onOpenLogin();
+                    }}
+                    className="shrink-0 rounded-xl border border-[#14532D]/20 bg-[#FFF8E1] px-2.5 py-1.5 text-[11px] font-extrabold text-[#14532D]"
+                  >
+                    {farmerProfile ? (te ? 'మార్చు' : 'Edit') : (te ? 'లాగిన్' : 'Login')}
+                  </button>
                 </div>
+
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { id: 'home' as ScreenId, label: te ? 'హోమ్' : 'Home' },
@@ -721,6 +772,8 @@ export function SettingsScreen({
                     { id: 'vaccines' as ScreenId, label: te ? 'టీకాలు' : 'Vaccines' },
                     { id: 'mortality' as ScreenId, label: te ? '💀 మరణాల రికార్డు' : '💀 Mortality' },
                     { id: 'weight' as ScreenId, label: te ? '⚖️ బరువు ట్రాకింగ్' : '⚖️ Weight' },
+                    { id: 'vet-locator' as ScreenId, label: te ? '🏥 వెట్/హ్యాచరీ' : '🏥 Vet/Hatch' },
+                    { id: 'plans-shop' as ScreenId, label: te ? '⭐ ₹99 & షాప్' : '⭐ Plans/Shop' },
                   ].map((item) => (
                     <button
                       key={item.id}
@@ -734,6 +787,31 @@ export function SettingsScreen({
                       {item.label}
                     </button>
                   ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveModal('none');
+                      onReplaySplash();
+                    }}
+                    className="min-h-[42px] rounded-xl border border-[#14532D]/20 bg-white text-xs font-extrabold text-[#14532D]"
+                  >
+                    {te ? '🐓 స్ప్లాష్ చూడండి' : '🐓 View Splash'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveModal('none');
+                      onLogout();
+                    }}
+                    className="min-h-[42px] rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] text-xs font-extrabold text-[#B91C1C]"
+                  >
+                    {farmerProfile
+                      ? te ? 'లాగ్ అవుట్' : 'Logout'
+                      : te ? 'OTP లాగిన్' : 'OTP Login'}
+                  </button>
                 </div>
               </div>
             )}

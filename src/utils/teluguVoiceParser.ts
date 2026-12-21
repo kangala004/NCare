@@ -1,4 +1,4 @@
-import type { Batch, MoneyEntry } from '../types';
+import type { Batch, EggTypeKey, MoneyEntry } from '../types';
 import { addDaysISO, getTodayISO } from './storage';
 
 export type ParsedVoiceCommand =
@@ -6,6 +6,7 @@ export type ParsedVoiceCommand =
       kind: 'eggs';
       date: string;
       count: number;
+      eggType?: EggTypeKey;
       rawText: string;
       summaryTe: string;
       summaryEn: string;
@@ -179,13 +180,32 @@ export function parseTeluguVoiceCommand(
 
     if (!isMoney) {
       const count = Math.round(num);
+      const eggType: EggTypeKey =
+        lower.includes('కడక్') || lower.includes('కదక్') || lower.includes('kadak')
+          ? 'kadaknath'
+          : lower.includes('ఇతర') || lower.includes('other')
+            ? 'other'
+            : 'naatu';
+      const typeTe =
+        eggType === 'kadaknath'
+          ? 'కడక్‌నాథ్ గుడ్లు'
+          : eggType === 'other'
+            ? 'ఇతర గుడ్లు'
+            : 'నాటు కోడి గుడ్లు';
+      const typeEn =
+        eggType === 'kadaknath'
+          ? 'Kadaknath eggs'
+          : eggType === 'other'
+            ? 'other eggs'
+            : 'Naatu Kodi eggs';
       return {
         kind: 'eggs',
         date,
         count,
+        eggType,
         rawText: text,
-        summaryTe: `${labelTe}: ${count} గుడ్లు నమోదు`,
-        summaryEn: `${labelEn}: Save ${count} eggs`,
+        summaryTe: `${labelTe}: ${count} ${typeTe}`,
+        summaryEn: `${labelEn}: Save ${count} ${typeEn}`,
       };
     }
   }

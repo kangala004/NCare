@@ -1,6 +1,8 @@
 import type {
   AIScanResultData,
   BreedKey,
+  EggBreakdown,
+  EggTypeKey,
   NCareStore,
   RiskLevel,
   ScanType,
@@ -23,6 +25,26 @@ export const ASSETS = {
   breedNaatuHen: '/src/assets/images/breed_naatu_hen_1797850833544.jpg',
   breedChicks: '/src/assets/images/breed_chicks_1797850833044.jpg',
   droppingsScan: '/src/assets/images/droppings_scan_clean_1797850857901.jpg',
+  watermark: '/assets/naatu-kodi-watermark.png',
+};
+
+export const NAV_ICONS = {
+  home: '/assets/nav/nav-home.png',
+  batch: '/assets/nav/nav-batch.png',
+  aiDoctor: '/assets/nav/nav-ai-doctor.png',
+  eggs: '/assets/nav/nav-eggs.png',
+  money: '/assets/nav/nav-money.png',
+  market: '/assets/nav/nav-market.png',
+  settings: '/assets/nav/nav-settings.png',
+  profile: '/assets/nav/nav-profile.png',
+};
+
+export const SPLASH_ASSETS = {
+  yardBg: '/assets/splash/splash-yard-bg.jpg',
+  roosterWalk: '/assets/splash/rooster-walk.png',
+  roosterPeck: '/assets/splash/rooster-peck.png',
+  henWalk: '/assets/splash/hen-walk.png',
+  henPeck: '/assets/splash/hen-peck.png',
 };
 
 export const BREED_LABELS: Record<BreedKey, { te: string; en: string; emoji: string }> = {
@@ -57,6 +79,56 @@ export const BREED_OPTIONS: Array<{
   { key: 'naatu-hen', te: 'నాటు కోడి పెట్ట', en: 'Naatu Hen', image: ASSETS.breedNaatuHen, emoji: '🐔' },
   { key: 'chicks', te: 'కోడిపిల్లలు', en: 'Chicks', image: ASSETS.breedChicks, emoji: '🐥' },
 ];
+
+export const EGG_TYPES: Array<{
+  key: EggTypeKey;
+  te: string;
+  shortTe: string;
+  en: string;
+  emoji: string;
+  color: string;
+  bgSoft: string;
+  image: string;
+}> = [
+  {
+    key: 'naatu',
+    te: 'నాటు కోడి గుడ్లు',
+    shortTe: 'నాటు',
+    en: 'Naatu Kodi Eggs',
+    emoji: '🥚',
+    color: '#14532D',
+    bgSoft: '#DCFCE7',
+    image: ASSETS.rooster,
+  },
+  {
+    key: 'kadaknath',
+    te: 'కడక్‌నాథ్ కోడి గుడ్లు',
+    shortTe: 'కడక్‌నాథ్',
+    en: 'Kadaknath Eggs',
+    emoji: '🖤',
+    color: '#7C2D12',
+    bgSoft: '#FFEDD5',
+    image: ASSETS.breedKadaknath,
+  },
+  {
+    key: 'other',
+    te: 'ఇతరులు',
+    shortTe: 'ఇతరులు',
+    en: 'Other Eggs',
+    emoji: '🪺',
+    color: '#92400E',
+    bgSoft: '#FEF3C7',
+    image: ASSETS.farmEggsHarvest,
+  },
+];
+
+export function splitEggTotal(total: number): EggBreakdown {
+  const safe = Math.max(0, Math.round(total));
+  const naatu = Math.round(safe * 0.6);
+  const kadaknath = Math.round(safe * 0.28);
+  const other = Math.max(0, safe - naatu - kadaknath);
+  return { naatu, kadaknath, other };
+}
 
 export interface VaccinePlanItem {
   day: number;
@@ -398,6 +470,11 @@ export function createInitialNCareStore(): NCareStore {
     }
   }
 
+  const eggBreakdowns: Record<string, EggBreakdown> = {};
+  Object.entries(eggRecords).forEach(([iso, total]) => {
+    eggBreakdowns[iso] = splitEggTotal(total);
+  });
+
   return {
     batches: [
       {
@@ -463,6 +540,27 @@ export function createInitialNCareStore(): NCareStore {
       },
     ],
     eggRecords,
+    eggBreakdowns,
+    incubatorRecords: [
+      {
+        id: 'inc-1',
+        startDate: addDaysISO(today, -24),
+        eggType: 'naatu',
+        eggsPlaced: 100,
+        hatchedCount: 82,
+        notHatchedCount: 18,
+        note: 'మొదటి బ్యాచ్ (21 రోజులు)',
+      },
+      {
+        id: 'inc-2',
+        startDate: addDaysISO(today, -21),
+        eggType: 'kadaknath',
+        eggsPlaced: 50,
+        hatchedCount: 38,
+        notHatchedCount: 12,
+        note: 'కడక్‌నాథ్ హ్యాచింగ్',
+      },
+    ],
     // Exact monthly totals matching reference Phone 8: Income ₹18,400, Expense ₹9,750, Profit ₹8,650
     moneyEntries: [
       {

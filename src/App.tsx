@@ -1,12 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   Bell,
-  Bird,
-  Camera,
-  Egg,
-  Home,
   Mic,
-  Wallet,
 } from 'lucide-react';
 import { AIDoctorHome } from './components/ncare/AIDoctorHome';
 import { AIScanCameraScreen } from './components/ncare/AIScanCameraScreen';
@@ -19,26 +14,36 @@ import { HomeDashboard } from './components/ncare/HomeDashboard';
 import { MoneyScreen } from './components/ncare/MoneyScreen';
 import { MortalityRecordScreen } from './components/ncare/MortalityRecordScreen';
 import { OfflineDiseaseCheckScreen } from './components/ncare/OfflineDiseaseCheckScreen';
+import { PlansAndShopScreen } from './components/ncare/PlansAndShopScreen';
 import { RoosterLogo } from './components/ncare/RoosterLogo';
 import { SettingsScreen } from './components/ncare/SettingsScreen';
+import { SplashLoginScreen } from './components/ncare/SplashLoginScreen';
 import { TeluguVoiceModal } from './components/ncare/TeluguVoiceModal';
 import { VaccinationScreen } from './components/ncare/VaccinationScreen';
+import { VetLocatorScreen } from './components/ncare/VetLocatorScreen';
 import { WeightTrackingScreen } from './components/ncare/WeightTrackingScreen';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import {
+  ASSETS,
   createInitialNCareStore,
+  NAV_ICONS,
   NCARE_STORAGE_KEY,
   NCARE_VACCINE_PLAN,
 } from './data/ncareData';
 import type {
   AIScanResultData,
   Batch,
+  EggBreakdown,
+  EggTypeKey,
+  FarmerProfile,
+  IncubatorRecord,
   MoneyEntry,
   NCareSettings,
   NCareStore,
   ScanHistoryRecord,
   ScanType,
   ScreenId,
+  ShopOrderRecord,
 } from './types';
 import { addDaysISO, daysDiffFromToday, getTodayISO, readStorage, writeStorage } from './utils/storage';
 import type { ParsedVoiceCommand } from './utils/teluguVoiceParser';
@@ -55,10 +60,12 @@ function loadStore(): NCareStore {
 
 export default function App() {
   const [store, setStore] = useState<NCareStore>(loadStore);
+  const [authStage, setAuthStage] = useState<'splash' | 'login' | 'app'>('splash');
   const [screen, setScreen] = useState<ScreenId>('settings');
   const [showAlerts, setShowAlerts] = useState(false);
   const [showVoice, setShowVoice] = useState(false);
   const [voiceToast, setVoiceToast] = useState('');
+  const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string>(
     store.batches[0]?.id || ''
   );
@@ -80,10 +87,32 @@ export default function App() {
     document.documentElement.lang = language;
   }, [store, language]);
 
+  useEffect(() => {
+    const onQuota = () => setGmpQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
+
   const navigate = (next: ScreenId) => {
     setShowAlerts(false);
     setScreen(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleSplashDone = useCallback(() => {
+    setAuthStage(store.farmerProfile?.mobile ? 'app' : 'login');
+  }, [store.farmerProfile?.mobile]);
+
+  const handleLoginComplete = (profile: FarmerProfile) => {
+    setStore((prev) => ({ ...prev, farmerProfile: profile }));
+    setAuthStage('app');
+    setVoiceToast(te ? `స్వాగతం, ${profile.name}!` : `Welcome, ${profile.name}!`);
+    window.setTimeout(() => setVoiceToast(''), 3000);
+  };
+
+  const handleLogout = () => {
+    setStore((prev) => ({ ...prev, farmerProfile: undefined }));
+    setAuthStage('login');
   };
 
   const toggleLanguage = () => {
@@ -199,7 +228,7 @@ export default function App() {
 
   const handleExecuteVoiceCommand = (cmd: ParsedVoiceCommand) => {
     if (cmd.kind === 'eggs') {
-      handleSaveEggs(cmd.date, cmd.count);
+      handleSaveEggs(cmd.date, cmd.count, cmd.eggType);
     } else if (cmd.kind === 'death') {
       handleLogDeath(cmd.batchId, cmd.count, cmd.reason, cmd.date);
     } else if (cmd.kind === 'weight') {
@@ -242,14 +271,100 @@ export default function App() {
     }));
   };
 
-  const handleSaveEggs = (dateISO: string, count: number) => {
+  const handleSaveEggBreakdown = (dateISO: string, breakdown: EggBreakdown) => {
+    const clean: EggBreakdown = {
+      naatu: Math.max(0, Math.round(breakdown.naatu || 0)),
+      kadaknath: Math.max(0, Math.round(breakdown.kadaknath || 0)),
+      other: Math.max(0, Math.round(breakdown.other || 0)),
+    };
+    const total = clean.naatu + clean.kadaknath + clean.other;
     setStore((prev) => ({
       ...prev,
-      eggRecords: { ...prev.eggRecords, [dateISO]: count },
+      eggRecords: { ...prev.eggRecords, [dateISO]: total },
+      eggBreakdowns: { ...(prev.eggBreakdowns || {}), [dateISO]: clean },
       dailyTasks:
         dateISO === getTodayISO()
-          ? { ...prev.dailyTasks, date: dateISO, eggsDone: count > 0 }
+          ? { ...prev.dailyTasks, date: dateISO, eggsDone: total > 0 }
           : prev.dailyTasks,
+    }));
+  };
+
+  const handleSaveEggs = (dateISO: string, count: number, eggType?: EggTypeKey) => {
+    setStore((prev) => {
+      const safe = Math.max(0, Math.round(count || 0));
+      const existing = prev.eggBreakdowns?.[dateISO] || {
+        naatu: prev.eggRecords[dateISO] || 0,
+        kadaknath: 0,
+        other: 0,
+      };
+      const updatedBreakdown: EggBreakdown = eggType
+        ? { ...existing, [eggType]: safe }
+        : { ...existing, naatu: safe };
+      const total = eggType
+        ? updatedBreakdown.naatu + updatedBreakdown.kadaknath + updatedBreakdown.other
+        : safe;
+
+      return {
+        ...prev,
+        eggRecords: { ...prev.eggRecords, [dateISO]: total },
+        eggBreakdowns: {
+          ...(prev.eggBreakdowns || {}),
+          [dateISO]: eggType
+            ? updatedBreakdown
+            : { naatu: safe, kadaknath: 0, other: 0 },
+        },
+        dailyTasks:
+          dateISO === getTodayISO()
+            ? { ...prev.dailyTasks, date: dateISO, eggsDone: total > 0 }
+            : prev.dailyTasks,
+      };
+    });
+  };
+
+  const handleAddIncubator = (record: IncubatorRecord) => {
+    setStore((prev) => ({
+      ...prev,
+      incubatorRecords: [record, ...(prev.incubatorRecords || [])],
+    }));
+  };
+
+  const handleUpdateIncubatorHatched = (id: string, hatchedCount: number) => {
+    setStore((prev) => ({
+      ...prev,
+      incubatorRecords: (prev.incubatorRecords || []).map((r) => {
+        if (r.id !== id) return r;
+        const clamped = Math.min(r.eggsPlaced, Math.max(0, Math.round(hatchedCount)));
+        return {
+          ...r,
+          hatchedCount: clamped,
+          notHatchedCount: Math.max(0, r.eggsPlaced - clamped),
+        };
+      }),
+    }));
+  };
+
+  const handleDeleteIncubator = (id: string) => {
+    setStore((prev) => ({
+      ...prev,
+      incubatorRecords: (prev.incubatorRecords || []).filter((r) => r.id !== id),
+    }));
+  };
+
+  const handleTogglePremium = (next: boolean) => {
+    setStore((prev) => ({ ...prev, isPremium: next }));
+  };
+
+  const handleAddShopOrder = (order: ShopOrderRecord) => {
+    setStore((prev) => ({
+      ...prev,
+      shopOrders: [order, ...(prev.shopOrders || [])],
+    }));
+  };
+
+  const handleDeleteShopOrder = (id: string) => {
+    setStore((prev) => ({
+      ...prev,
+      shopOrders: (prev.shopOrders || []).filter((o) => o.id !== id),
     }));
   };
 
@@ -331,7 +446,8 @@ export default function App() {
     screen === 'ai-doctor' ||
     screen === 'ai-scan-camera' ||
     screen === 'ai-scan-result' ||
-    screen === 'offline-check';
+    screen === 'offline-check' ||
+    screen === 'vet-locator';
   const isEggsActive = screen === 'eggs';
   const isMoneyActive = screen === 'money';
 
@@ -339,6 +455,48 @@ export default function App() {
     <div className="min-h-screen bg-[#EBE6D5] sm:py-4">
       {/* Play Store Mobile Phone Width Shell */}
       <div className="relative mx-auto min-h-screen w-full max-w-[430px] bg-[#FFFBF0] shadow-[0_10px_40px_rgba(20,83,45,0.18)] sm:min-h-[calc(100vh-2rem)] sm:overflow-hidden sm:rounded-[30px] sm:border sm:border-[#DDD5BC]">
+        {/* Global Real Naatu Kodi PNG Watermark on every screen */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-y-0 left-1/2 z-[25] flex w-full max-w-[430px] -translate-x-1/2 items-center justify-center overflow-hidden select-none sm:top-4 sm:bottom-4 sm:rounded-[30px]"
+        >
+          <img
+            src={ASSETS.watermark}
+            alt=""
+            draggable={false}
+            className="w-[300px] max-w-[78%] object-contain opacity-[0.085] mix-blend-multiply"
+          />
+        </div>
+
+        {gmpQuotaExceeded && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
+          </div>
+        )}
+        {/* Splash & Login (Name, Mobile Number, OTP) */}
+        {authStage !== 'app' ? (
+          <SplashLoginScreen
+            mode={authStage === 'splash' ? 'splash' : 'login'}
+            language={language}
+            initialProfile={store.farmerProfile}
+            onToggleLanguage={toggleLanguage}
+            onSplashDone={handleSplashDone}
+            onComplete={handleLoginComplete}
+            onSkip={() => setAuthStage('app')}
+          />
+        ) : (
+        <>
         {/* Top Header hidden on Screen 12 (Market & Settings) which renders edge-to-edge hero */}
         {screen !== 'settings' && (
         <header className="sticky top-0 z-30 border-b border-[#EAE0C8] bg-[#FFF8E1]/95 px-3.5 py-2.5 backdrop-blur-md">
@@ -522,6 +680,25 @@ export default function App() {
             />
           )}
 
+          {screen === 'vet-locator' && (
+            <VetLocatorScreen
+              language={language}
+              onBack={() => navigate('home')}
+            />
+          )}
+
+          {screen === 'plans-shop' && (
+            <PlansAndShopScreen
+              language={language}
+              isPremium={Boolean(store.isPremium)}
+              shopOrders={store.shopOrders || []}
+              onBack={() => navigate('home')}
+              onTogglePremium={handleTogglePremium}
+              onAddShopOrder={handleAddShopOrder}
+              onDeleteShopOrder={handleDeleteShopOrder}
+            />
+          )}
+
           {screen === 'vaccines' && (
             <VaccinationScreen
               batches={store.batches}
@@ -600,9 +777,14 @@ export default function App() {
           {screen === 'eggs' && (
             <EggRecordScreen
               eggRecords={store.eggRecords}
+              eggBreakdowns={store.eggBreakdowns || {}}
+              incubatorRecords={store.incubatorRecords || []}
               eggPriceEach={store.settings.eggPriceEach}
               language={language}
-              onSaveEggs={handleSaveEggs}
+              onSaveEggBreakdown={handleSaveEggBreakdown}
+              onAddIncubator={handleAddIncubator}
+              onUpdateIncubatorHatched={handleUpdateIncubatorHatched}
+              onDeleteIncubator={handleDeleteIncubator}
               onOpenVoice={() => setShowVoice(true)}
             />
           )}
@@ -619,10 +801,14 @@ export default function App() {
           {screen === 'settings' && (
             <SettingsScreen
               settings={store.settings}
+              farmerProfile={store.farmerProfile}
               onChangeSettings={handleUpdateSettings}
               onNavigate={navigate}
               onResetSample={handleResetSample}
               onClearAll={handleClearAll}
+              onOpenLogin={() => setAuthStage('login')}
+              onReplaySplash={() => setAuthStage('splash')}
+              onLogout={handleLogout}
             />
           )}
         </main>
@@ -633,43 +819,65 @@ export default function App() {
           aria-label="Bottom Navigation"
           className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-white pb-safe shadow-[0_-4px_18px_rgba(20,83,45,0.08)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
         >
-          <div className="grid h-[68px] grid-cols-5 items-center px-1">
+          <div className="grid h-[74px] grid-cols-5 items-center px-1">
             <button
               type="button"
               onClick={() => navigate('home')}
-              className={`flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
                 isHomeActive ? 'text-[#14532D]' : 'text-[#64746B]'
               }`}
             >
-              <Home className="h-5 w-5" strokeWidth={isHomeActive ? 2.5 : 2} />
-              <span className="text-[10px] font-bold">{te ? 'హోమ్' : 'Home'}</span>
+              <img
+                src={NAV_ICONS.home}
+                alt=""
+                className={`h-7 w-7 object-contain transition-transform ${
+                  isHomeActive ? 'scale-110 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+                }`}
+              />
+              <span className={`text-[10px] ${isHomeActive ? 'font-extrabold' : 'font-bold'}`}>
+                {te ? 'హోమ్' : 'Home'}
+              </span>
+              {isHomeActive && <span className="absolute bottom-0.5 h-[3px] w-8 rounded-full bg-[#14532D]" />}
             </button>
 
             <button
               type="button"
               onClick={() => navigate('batches')}
-              className={`flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
                 isBatchActive ? 'text-[#14532D]' : 'text-[#64746B]'
               }`}
             >
-              <Bird className="h-5 w-5" strokeWidth={isBatchActive ? 2.5 : 2} />
-              <span className="text-[10px] font-bold">Batch</span>
+              <img
+                src={NAV_ICONS.batch}
+                alt=""
+                className={`h-7 w-7 object-contain transition-transform ${
+                  isBatchActive ? 'scale-110 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+                }`}
+              />
+              <span className={`text-[10px] ${isBatchActive ? 'font-extrabold' : 'font-bold'}`}>
+                Batch
+              </span>
+              {isBatchActive && <span className="absolute bottom-0.5 h-[3px] w-8 rounded-full bg-[#14532D]" />}
             </button>
 
-            {/* Elevated Orange Center AI Doctor Button */}
+            {/* Elevated Orange Center AI Doctor Button with real PNG icon */}
             <button
               type="button"
               onClick={() => navigate('ai-doctor')}
               className="flex flex-col items-center justify-center"
             >
               <div
-                className={`-mt-6 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FF7A00] text-white shadow-[0_6px_16px_rgba(255,122,0,0.45)] ${
-                  isAIActive ? 'ring-2 ring-[#14532D]/30' : ''
+                className={`-mt-6 flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border-4 border-white bg-[#FFF3E0] shadow-[0_6px_16px_rgba(255,122,0,0.42)] ring-2 ${
+                  isAIActive ? 'ring-[#14532D]' : 'ring-[#FF7A00]/75'
                 }`}
               >
-                <Camera className="h-6 w-6" />
+                <img
+                  src={NAV_ICONS.aiDoctor}
+                  alt="AI Doctor"
+                  className="h-11 w-11 object-contain"
+                />
               </div>
-              <span className={`mt-0.5 text-[10px] font-bold ${isAIActive ? 'text-[#FF7A00]' : 'text-[#1A1F1C]'}`}>
+              <span className={`mt-0.5 text-[10px] font-extrabold ${isAIActive ? 'text-[#FF7A00]' : 'text-[#1A1F1C]'}`}>
                 AI Doctor
               </span>
             </button>
@@ -677,23 +885,41 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('eggs')}
-              className={`flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
                 isEggsActive ? 'text-[#14532D]' : 'text-[#64746B]'
               }`}
             >
-              <Egg className="h-5 w-5" strokeWidth={isEggsActive ? 2.5 : 2} />
-              <span className="text-[10px] font-bold">{te ? 'గుడ్లు' : 'Eggs'}</span>
+              <img
+                src={NAV_ICONS.eggs}
+                alt=""
+                className={`h-7 w-7 object-contain transition-transform ${
+                  isEggsActive ? 'scale-110 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+                }`}
+              />
+              <span className={`text-[10px] ${isEggsActive ? 'font-extrabold' : 'font-bold'}`}>
+                {te ? 'గుడ్లు' : 'Eggs'}
+              </span>
+              {isEggsActive && <span className="absolute bottom-0.5 h-[3px] w-8 rounded-full bg-[#14532D]" />}
             </button>
 
             <button
               type="button"
               onClick={() => navigate('money')}
-              className={`flex flex-col items-center justify-center gap-0.5 ${
+              className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
                 isMoneyActive ? 'text-[#14532D]' : 'text-[#64746B]'
               }`}
             >
-              <Wallet className="h-5 w-5" strokeWidth={isMoneyActive ? 2.5 : 2} />
-              <span className="text-[10px] font-bold">{te ? 'డబ్బు' : 'Money'}</span>
+              <img
+                src={NAV_ICONS.money}
+                alt=""
+                className={`h-7 w-7 object-contain transition-transform ${
+                  isMoneyActive ? 'scale-110 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+                }`}
+              />
+              <span className={`text-[10px] ${isMoneyActive ? 'font-extrabold' : 'font-bold'}`}>
+                {te ? 'డబ్బు' : 'Money'}
+              </span>
+              {isMoneyActive && <span className="absolute bottom-0.5 h-[3px] w-8 rounded-full bg-[#14532D]" />}
             </button>
           </div>
         </nav>
@@ -714,6 +940,8 @@ export default function App() {
           <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full bg-[#14532D] px-4 py-2 text-xs font-extrabold text-white shadow-lg">
             ✅ {voiceToast}
           </div>
+        )}
+        </>
         )}
       </div>
     </div>

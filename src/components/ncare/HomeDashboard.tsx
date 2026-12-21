@@ -151,11 +151,21 @@ export function HomeDashboard({
       {/* Greeting Row with Real Farmer Portrait Circle */}
       <div className="flex items-center justify-between gap-3 pt-1">
         <div className="min-w-0">
-          <h1 className="text-[22px] font-bold leading-tight text-[#14532D]">
-            {te ? 'నమస్కారం, రాజు గారు! 🙏' : 'Namaskaram, Raju Garu! 🙏'}
+          <h1 className="truncate text-[22px] font-bold leading-tight text-[#14532D]">
+            {store.farmerProfile?.name
+              ? te
+                ? `నమస్కారం, ${store.farmerProfile.name}! 🙏`
+                : `Namaskaram, ${store.farmerProfile.name}! 🙏`
+              : te
+                ? 'నమస్కారం, రాజు గారు! 🙏'
+                : 'Namaskaram, Raju Garu! 🙏'}
           </h1>
           <p className="mt-0.5 text-xs font-semibold text-[#4B5C50]">
-            {te ? 'తెలంగాణ · వరంగల్' : 'Telangana · Warangal'}
+            {store.farmerProfile?.mobile
+              ? `${te ? 'తెలంగాణ' : 'Telangana'} · +91 ${store.farmerProfile.mobile.slice(0, 5)} ${store.farmerProfile.mobile.slice(5)}`
+              : te
+                ? 'తెలంగాణ · వరంగల్'
+                : 'Telangana · Warangal'}
           </p>
         </div>
         <button
@@ -522,6 +532,54 @@ export function HomeDashboard({
           </p>
         </button>
       </div>
+
+      {/* Nearby Vet & Medical Stores Locator Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate('vet-locator')}
+        className="ncare-card flex w-full items-center justify-between gap-3 border-[#14532D]/20 bg-[#F0FDF4] p-4 text-left transition-colors hover:border-[#14532D]"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#14532D] text-2xl text-white shadow-xs">
+            <span aria-hidden="true">🏥</span>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[15.5px] font-extrabold text-[#14532D]">
+              {te ? 'వెట్ డాక్టర్ · మెడికల్ · హ్యాచరీ' : 'Vet Doctor, Medical & Hatchery'}
+            </p>
+            <p className="text-xs font-semibold text-[#4B5C50]">
+              {te
+                ? 'GPS మ్యాప్‌లో దగ్గరలో ఉన్న పూర్తి జాబితా'
+                : 'Live GPS map · Call & directions'}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-5 w-5 shrink-0 text-[#14532D]" />
+      </button>
+
+      {/* Plans (Free / ₹99/mo) & Partner Shop Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate('plans-shop')}
+        className="ncare-card flex w-full items-center justify-between gap-3 border-[#FF7A00]/45 bg-[#FFF8EB] p-4 text-left transition-colors hover:border-[#FF7A00]"
+      >
+        <div className="flex min-w-0 items-center gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FF7A00] text-2xl text-white shadow-xs">
+            <span aria-hidden="true">⭐</span>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[15.5px] font-extrabold text-[#14532D]">
+              {te ? 'ప్రీమియం ₹99/నెల · దాణా షాప్' : 'Premium ₹99/mo · Partner Shop'}
+            </p>
+            <p className="text-xs font-semibold text-[#92400E]">
+              {te
+                ? 'Unlimited AI స్కాన్ · వాయిస్ · మందుల కమిషన్ షాప్'
+                : 'Unlimited AI Scan · Voice · Feed & Meds'}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-5 w-5 shrink-0 text-[#FF7A00]" />
+      </button>
 
       {/* Monthly Profit Strip */}
       <button

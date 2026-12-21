@@ -14,6 +14,8 @@ export type ScreenId =
   | 'money'
   | 'mortality'
   | 'weight'
+  | 'vet-locator'
+  | 'plans-shop'
   | 'settings';
 
 export type BreedKey =
@@ -95,9 +97,49 @@ export interface NCareSettings {
   eggPriceEach: number;
 }
 
+export type EggTypeKey = 'naatu' | 'kadaknath' | 'other';
+
+export interface EggBreakdown {
+  naatu: number;
+  kadaknath: number;
+  other: number;
+}
+
+export interface IncubatorRecord {
+  id: string;
+  startDate: string; // YYYY-MM-DD
+  eggType: EggTypeKey;
+  eggsPlaced: number;
+  hatchedCount: number;
+  notHatchedCount: number;
+  note?: string;
+}
+
+export interface ShopOrderRecord {
+  id: string;
+  date: string; // YYYY-MM-DD
+  productName: string;
+  category: 'feed' | 'medicine' | 'equipment';
+  amount: number;
+  commissionPct: number;
+  commissionRs: number;
+  sellerName: string;
+}
+
+export interface FarmerProfile {
+  name: string;
+  mobile: string; // 10-digit Indian mobile number
+  verifiedAt: string; // YYYY-MM-DD
+}
+
 export interface NCareStore {
   batches: Batch[];
-  eggRecords: Record<string, number>; // YYYY-MM-DD -> count
+  eggRecords: Record<string, number>; // YYYY-MM-DD -> total count
+  eggBreakdowns?: Record<string, EggBreakdown>; // YYYY-MM-DD -> 3 egg types breakdown
+  incubatorRecords?: IncubatorRecord[];
+  isPremium?: boolean;
+  shopOrders?: ShopOrderRecord[];
+  farmerProfile?: FarmerProfile;
   moneyEntries: MoneyEntry[];
   scanHistory: ScanHistoryRecord[];
   dailyTasks: DailyTaskState;
