@@ -1,5 +1,3 @@
-import type { VaccineTemplate } from '../types';
-
 export function readStorage<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key);
@@ -51,7 +49,7 @@ export function formatShortDate(isoDate: string, lang: 'te' | 'en'): string {
 
 export async function compressImageToDataUrl(
   file: File,
-  maxDimension = 960,
+  maxDimension = 900,
   quality = 0.72
 ): Promise<{ dataUrl: string; base64: string; mimeType: string }> {
   return new Promise((resolve, reject) => {
@@ -82,53 +80,4 @@ export async function compressImageToDataUrl(
     };
     reader.readAsDataURL(file);
   });
-}
-
-export function downloadVaccineICS(
-  hatchDate: string,
-  batchName: string,
-  schedule: VaccineTemplate[],
-  lang: 'te' | 'en'
-): void {
-  const lines: string[] = [
-    'BEGIN:VCALENDAR',
-    'VERSION:2.0',
-    'PRODID:-//Naatu Kolla Doctor//Vaccine Schedule//EN',
-    'CALSCALE:GREGORIAN',
-  ];
-
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
-
-  schedule.forEach((v) => {
-    const dueIso = addDaysISO(hatchDate, v.dayStart - 1).replace(/-/g, '');
-    const endIso = addDaysISO(hatchDate, v.dayStart).replace(/-/g, '');
-    const summary = `${lang === 'te' ? v.nameTe : v.nameEn}${batchName ? ` - ${batchName}` : ''}`;
-    const desc = `${lang === 'te' ? v.routeTe : v.routeEn} | ${lang === 'te' ? v.noteTe : v.noteEn}`;
-    lines.push(
-      'BEGIN:VEVENT',
-      `UID:${v.id}-${hatchDate}@naatukolladoctor`,
-      `DTSTAMP:${stamp}`,
-      `DTSTART;VALUE=DATE:${dueIso}`,
-      `DTEND;VALUE=DATE:${endIso}`,
-      `SUMMARY:${summary.replace(/[\r\n,]/g, ' ')}`,
-      `DESCRIPTION:${desc.replace(/[\r\n,]/g, ' ')}`,
-      'BEGIN:VALARM',
-      'TRIGGER:-PT2H',
-      'ACTION:DISPLAY',
-      `DESCRIPTION:${summary.replace(/[\r\n,]/g, ' ')}`,
-      'END:VALARM',
-      'END:VEVENT'
-    );
-  });
-
-  lines.push('END:VCALENDAR');
-  const blob = new Blob([lines.join('\r\n')], { type: 'text/calendar;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `naatu-kolla-vaccines-${hatchDate}.ics`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
 }

@@ -250,6 +250,131 @@ Additional strict rules:
   }
 });
 
+const AI_SCAN_SCHEMA = {
+  type: 'object',
+  properties: {
+    diseaseNameTe: {
+      type: 'string',
+      description: 'Short clear disease name in Telugu (e.g., కాక్సిడియోసిస్, రాణికెట్ వ్యాధి, కొరైజా, కోడి అమ్మవారు, గంబోరో, నులిపురుగులు, ఆరోగ్యంగా ఉంది).',
+    },
+    diseaseNameEn: {
+      type: 'string',
+      description: 'English name: one of Ranikhet, Coccidiosis, Coryza, Fowl Pox, Gumboro, Worms, or Healthy.',
+    },
+    riskLevel: {
+      type: 'string',
+      description: 'One of: low, medium, high.',
+    },
+    symptomsSeen: {
+      type: 'array',
+      description: 'Exactly 3 short visible signs or matching points in simple Telugu.',
+      items: { type: 'string' },
+    },
+    immediateSteps: {
+      type: 'array',
+      description: '3 to 5 clear numbered farm first-aid steps in simple Telugu. NEVER include antibiotic or drug doses.',
+      items: { type: 'string' },
+    },
+    isolateBird: {
+      type: 'boolean',
+      description: 'True if sick chicken should be separated from the rest of the flock.',
+    },
+  },
+  required: [
+    'diseaseNameTe',
+    'diseaseNameEn',
+    'riskLevel',
+    'symptomsSeen',
+    'immediateSteps',
+    'isolateBird',
+  ],
+};
+
+app.post('/api/ai-scan', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const scanType: string = typeof body.scanType === 'string' ? body.scanType : 'chicken';
+    const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+    const imageMimeType = typeof body.imageMimeType === 'string' ? body.imageMimeType.trim() : 'image/jpeg';
+
+    if (!imageBase64) {
+      res.status(400).json({ error: 'ఫోటో అందుబాటులో లేదు.' });
+      return;
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error: 'GEMINI_API_KEY unavailable',
+      });
+      return;
+    }
+
+    const allowedMimeTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+    const safeMimeType = imageMimeType === 'image/jpg' ? 'image/jpeg' : imageMimeType;
+    if (!allowedMimeTypes.has(safeMimeType)) {
+      res.status(400).json({ error: 'చెల్లని ఫోటో ఫార్మాట్.' });
+      return;
+    }
+
+    const scanTypeMap: Record<string, string> = {
+      chicken: 'Full body chicken photo (కోడి Scan)',
+      'eye-nose': 'Close-up eye/nose/comb photo (కన్ను / ముక్కు Scan)',
+      droppings: 'Chicken droppings photo (రెట్ట Scan)',
+    };
+
+    const systemInstruction = `You are NCare AI Scanner Doctor for native country chicken farmers in Telangana, India.
+Analyze the attached poultry image carefully and classify it into ONE of:
+Ranikhet, Coccidiosis, Coryza, Fowl Pox, Gumboro, Worms, or Healthy.
+STRICT RULES:
+- Reply in VERY SIMPLE Telugu for diseaseNameTe, symptomsSeen (3 short points), and immediateSteps (3-5 clear points).
+- Never prescribe antibiotic names, mg, or ml drug doses.
+- Only suggest safe farm actions (isolation, clean water, warmth/shade, clean litter, disinfecting shed, contacting a licensed vet).
+- If the bird looks normal and healthy, set diseaseNameEn to "Healthy", riskLevel to "low", isolateBird to false.`;
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: [
+        { type: 'image', mime_type: safeMimeType, data: imageBase64 },
+        {
+          type: 'text',
+          text: `Scan category: ${scanTypeMap[scanType] || scanTypeMap.chicken}. Inspect visual signs carefully and return structured JSON matching the schema.`,
+        },
+      ],
+      system_instruction: systemInstruction,
+      store: false,
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: AI_SCAN_SCHEMA,
+      },
+    });
+
+    const rawText = interaction.output_text?.trim();
+    if (!rawText) throw new Error('Empty AI scan response');
+
+    const parsed = JSON.parse(rawText);
+    const riskLevel =
+      parsed.riskLevel === 'high' || parsed.riskLevel === 'low'
+        ? parsed.riskLevel
+        : 'medium';
+
+    res.json({
+      diseaseNameTe: typeof parsed.diseaseNameTe === 'string' ? parsed.diseaseNameTe : 'ఆరోగ్య పరిశీలన',
+      diseaseNameEn: typeof parsed.diseaseNameEn === 'string' ? parsed.diseaseNameEn : 'General Check',
+      riskLevel,
+      symptomsSeen: Array.isArray(parsed.symptomsSeen) ? parsed.symptomsSeen.slice(0, 3) : [],
+      immediateSteps: Array.isArray(parsed.immediateSteps) ? parsed.immediateSteps.slice(0, 5) : [],
+      isolateBird: Boolean(parsed.isolateBird),
+      isDemo: false,
+    });
+  } catch (err: unknown) {
+    console.error('AI scan error:', err);
+    const message = err instanceof Error ? err.message : 'Unexpected server error';
+    res.status(500).json({ error: message });
+  }
+});
+
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
 

@@ -2,91 +2,95 @@ export type Language = 'te' | 'en';
 
 export type ScreenId =
   | 'home'
-  | 'symptoms'
+  | 'batches'
+  | 'batch-detail'
   | 'vaccines'
-  | 'chick-care'
   | 'feed'
-  | 'tracker'
-  | 'ask-vet';
+  | 'ai-doctor'
+  | 'ai-scan-camera'
+  | 'ai-scan-result'
+  | 'offline-check'
+  | 'eggs'
+  | 'money'
+  | 'settings';
 
-export interface SymptomOption {
+export type BreedKey = 'aseel' | 'kadaknath' | 'sonali' | 'local';
+
+export type ScanType = 'chicken' | 'eye-nose' | 'droppings';
+
+export type RiskLevel = 'low' | 'medium' | 'high';
+
+export interface DeathLog {
   id: string;
-  labelTe: string;
-  labelEn: string;
-  hintTe: string;
-  hintEn: string;
-  isEmergency?: boolean;
-}
-
-export interface PossibleCondition {
-  name: string;
-  likelihood: 'high' | 'medium' | 'low' | string;
+  date: string;
+  count: number;
   reason: string;
 }
 
-export interface SymptomCheckResult {
-  summary: string;
-  isBirdFluAlert: boolean;
-  birdFluAlertMessage: string;
-  possibleConditions: PossibleCondition[];
-  firstAidSteps: string[];
-  whenToSeeVet: string[];
-  preventionTips: string[];
-  disclaimer: string;
-  disclaimerEn: string;
-}
-
-export interface SymptomHistoryItem {
+export interface WeightLog {
   id: string;
-  createdAt: string;
-  language: Language;
-  symptoms: string[];
-  description: string;
-  hasPhoto: boolean;
-  result: SymptomCheckResult;
+  week: number;
+  date: string;
+  avgGrams: number;
 }
 
-export interface VaccineTemplate {
+export interface Batch {
   id: string;
-  dayStart: number;
-  dayEnd: number;
-  nameTe: string;
-  nameEn: string;
-  routeTe: string;
-  routeEn: string;
-  diseaseTe: string;
-  diseaseEn: string;
-  noteTe: string;
-  noteEn: string;
-  isBooster?: boolean;
+  name: string;
+  breed: BreedKey;
+  startDate: string; // YYYY-MM-DD
+  initialCount: number;
+  aliveCount: number;
+  deathLogs: DeathLog[];
+  weightLogs: WeightLog[];
+  completedVaccines: number[]; // Day numbers: 1, 7, 14, 21, 28, 42, 56, 84
 }
 
-export interface VaccineState {
-  hatchDate: string; // YYYY-MM-DD
-  batchName: string;
-  birdCount: number;
-  completedIds: string[];
-  remindersEnabled: boolean;
+export interface DailyTaskState {
+  date: string; // YYYY-MM-DD
+  feedDone: boolean;
+  waterDone: boolean;
+  eggsDone: boolean;
 }
 
-export interface FarmEntry {
+export interface AIScanResultData {
+  diseaseNameTe: string;
+  diseaseNameEn: string;
+  riskLevel: RiskLevel;
+  symptomsSeen: string[];
+  immediateSteps: string[];
+  isolateBird: boolean;
+  isDemo?: boolean;
+}
+
+export interface ScanHistoryRecord {
   id: string;
   date: string; // YYYY-MM-DD
-  eggs: number;
-  deaths: number;
-  feedCost: number;
-  sales: number;
+  scanType: ScanType;
+  photoDataUrl: string;
+  result: AIScanResultData;
+}
+
+export interface MoneyEntry {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: 'income' | 'expense';
+  category: 'egg-sale' | 'bird-sale' | 'feed' | 'vaccine' | 'other';
+  amount: number;
   note: string;
 }
 
-export interface VetRequest {
-  id: string;
-  createdAt: string;
-  farmerName: string;
-  village: string;
-  phone: string;
-  affectedCount: number;
-  description: string;
-  photoDataUrl?: string;
-  status: 'pending' | 'reviewed';
+export interface NCareSettings {
+  language: Language;
+  feedPricePerKg: number;
+  eggPriceEach: number;
+}
+
+export interface NCareStore {
+  batches: Batch[];
+  eggRecords: Record<string, number>; // YYYY-MM-DD -> count
+  moneyEntries: MoneyEntry[];
+  scanHistory: ScanHistoryRecord[];
+  dailyTasks: DailyTaskState;
+  settings: NCareSettings;
 }

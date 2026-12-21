@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "నాటు కోళ్ల డాక్టర్ — Naatu Kolla Doctor",
-  "short_name": "కోళ్ల డాక్టర్",
-  "description": "Free-range country chicken health assistant, vaccine calendar, chick care, feed calculator, and profit tracker for Andhra Pradesh & Telangana farmers.",
+  "name": "NCare - Nattu Kodi Care",
+  "short_name": "NCare",
+  "description": "Offline-first Telugu care app for native country chicken farmers in Telangana.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F7F8F5",
-  "theme_color": "#1F6B43",
+  "background_color": "#FFF8E1",
+  "theme_color": "#1B5E20",
   "lang": "te",
   "icons": [
     {

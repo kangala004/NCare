@@ -1,299 +1,584 @@
 import { useEffect, useState } from 'react';
 import {
-  ArrowLeft,
-  CalendarDays,
+  Bell,
+  Bird,
+  Camera,
+  Egg,
   Home,
-  Stethoscope,
-  TrendingUp,
-  UserRoundCheck,
+  Wallet,
 } from 'lucide-react';
-import { AskDoctorScreen } from './components/AskDoctorScreen';
-import { ChickCareScreen } from './components/ChickCareScreen';
-import { FeedCalculatorScreen } from './components/FeedCalculatorScreen';
-import { FarmTrackerScreen } from './components/FarmTrackerScreen';
-import { HomeScreen } from './components/HomeScreen';
+import { AIDoctorHome } from './components/ncare/AIDoctorHome';
+import { AIScanCameraScreen } from './components/ncare/AIScanCameraScreen';
+import { AIScanResultScreen } from './components/ncare/AIScanResultScreen';
+import { BatchDetailScreen } from './components/ncare/BatchDetailScreen';
+import { BatchesScreen } from './components/ncare/BatchesScreen';
+import { EggRecordScreen } from './components/ncare/EggRecordScreen';
+import { NCareFeedCalculator } from './components/ncare/FeedCalculatorScreen';
+import { HomeDashboard } from './components/ncare/HomeDashboard';
+import { MoneyScreen } from './components/ncare/MoneyScreen';
+import { OfflineDiseaseCheckScreen } from './components/ncare/OfflineDiseaseCheckScreen';
+import { RoosterLogo } from './components/ncare/RoosterLogo';
+import { SettingsScreen } from './components/ncare/SettingsScreen';
+import { VaccinationScreen } from './components/ncare/VaccinationScreen';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
-import { SymptomCheckerScreen } from './components/SymptomCheckerScreen';
-import { VaccineCalendarScreen } from './components/VaccineCalendarScreen';
-import { UI_COPY } from './data/translations';
+import {
+  createInitialNCareStore,
+  NCARE_STORAGE_KEY,
+  NCARE_VACCINE_PLAN,
+} from './data/ncareData';
 import type {
-  FarmEntry,
-  Language,
+  AIScanResultData,
+  Batch,
+  MoneyEntry,
+  NCareSettings,
+  NCareStore,
+  ScanHistoryRecord,
+  ScanType,
   ScreenId,
-  SymptomHistoryItem,
-  VaccineState,
-  VetRequest,
 } from './types';
-import { readStorage, writeStorage } from './utils/storage';
+import { addDaysISO, daysDiffFromToday, getTodayISO, readStorage, writeStorage } from './utils/storage';
 
-const STORAGE_KEYS = {
-  lang: 'nkd_lang',
-  vaccines: 'nkd_vaccines_v1',
-  tracker: 'nkd_tracker_v1',
-  vetRequests: 'nkd_vet_requests_v1',
-  symptomHistory: 'nkd_symptom_history_v1',
-};
+function loadStore(): NCareStore {
+  const existing = readStorage<NCareStore | null>(NCARE_STORAGE_KEY, null);
+  if (existing && Array.isArray(existing.batches)) {
+    return existing;
+  }
+  const initial = createInitialNCareStore();
+  writeStorage(NCARE_STORAGE_KEY, initial);
+  return initial;
+}
 
 export default function App() {
-  const [language, setLanguage] = useState<Language>(() =>
-    readStorage<Language>(STORAGE_KEYS.lang, 'te')
-  );
+  const [store, setStore] = useState<NCareStore>(loadStore);
   const [screen, setScreen] = useState<ScreenId>('home');
-
-  const [vaccineState, setVaccineState] = useState<VaccineState>(() =>
-    readStorage<VaccineState>(STORAGE_KEYS.vaccines, {
-      hatchDate: '',
-      batchName: '',
-      birdCount: 50,
-      completedIds: [],
-      remindersEnabled: false,
-    })
+  const [showAlerts, setShowAlerts] = useState(false);
+  const [selectedBatchId, setSelectedBatchId] = useState<string>(
+    store.batches[0]?.id || ''
   );
-
-  const [farmEntries, setFarmEntries] = useState<FarmEntry[]>(() =>
-    readStorage<FarmEntry[]>(STORAGE_KEYS.tracker, [])
+  const [vaccineBatchId, setVaccineBatchId] = useState<string>(
+    store.batches[0]?.id || ''
   );
+  const [scanType, setScanType] = useState<ScanType>('chicken');
+  const [pendingScan, setPendingScan] = useState<{
+    photoDataUrl: string;
+    result: AIScanResultData;
+    alreadySaved: boolean;
+  } | null>(null);
 
-  const [vetRequests, setVetRequests] = useState<VetRequest[]>(() =>
-    readStorage<VetRequest[]>(STORAGE_KEYS.vetRequests, [])
-  );
-
-  const [symptomHistory, setSymptomHistory] = useState<SymptomHistoryItem[]>(() =>
-    readStorage<SymptomHistoryItem[]>(STORAGE_KEYS.symptomHistory, [])
-  );
+  const language = store.settings.language;
+  const te = language === 'te';
 
   useEffect(() => {
-    writeStorage(STORAGE_KEYS.lang, language);
+    writeStorage(NCARE_STORAGE_KEY, store);
     document.documentElement.lang = language;
-  }, [language]);
+  }, [store, language]);
 
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.vaccines, vaccineState);
-  }, [vaccineState]);
-
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.tracker, farmEntries);
-  }, [farmEntries]);
-
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.vetRequests, vetRequests);
-  }, [vetRequests]);
-
-  useEffect(() => {
-    writeStorage(STORAGE_KEYS.symptomHistory, symptomHistory);
-  }, [symptomHistory]);
-
-  const copy = UI_COPY[language];
-
-  const handleNavigate = (next: ScreenId) => {
+  const navigate = (next: ScreenId) => {
+    setShowAlerts(false);
     setScreen(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const toggleLanguage = () => {
-    setLanguage((prev) => (prev === 'te' ? 'en' : 'te'));
+    setStore((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        language: prev.settings.language === 'te' ? 'en' : 'te',
+      },
+    }));
   };
 
-  const desktopNav: Array<{ id: ScreenId; label: string }> = [
-    { id: 'symptoms', label: copy.nav.symptoms },
-    { id: 'vaccines', label: copy.nav.vaccines },
-    { id: 'chick-care', label: copy.nav.chickCare },
-    { id: 'feed', label: copy.nav.feed },
-    { id: 'tracker', label: copy.nav.tracker },
-  ];
+  const handleToggleTask = (task: 'feedDone' | 'waterDone' | 'eggsDone') => {
+    const today = getTodayISO();
+    setStore((prev) => {
+      const current =
+        prev.dailyTasks.date === today
+          ? prev.dailyTasks
+          : { date: today, feedDone: false, waterDone: false, eggsDone: false };
+      return {
+        ...prev,
+        dailyTasks: { ...current, [task]: !current[task] },
+      };
+    });
+  };
 
-  const mobileTabs: Array<{
-    id: ScreenId;
-    label: string;
-    icon: typeof Home;
-  }> = [
-    { id: 'home', label: copy.nav.home, icon: Home },
-    { id: 'symptoms', label: copy.nav.symptoms, icon: Stethoscope },
-    { id: 'vaccines', label: copy.nav.vaccines, icon: CalendarDays },
-    { id: 'tracker', label: copy.nav.tracker, icon: TrendingUp },
-    { id: 'ask-vet', label: copy.nav.askVet, icon: UserRoundCheck },
-  ];
+  const handleAddBatch = (batch: Batch) => {
+    setStore((prev) => ({ ...prev, batches: [batch, ...prev.batches] }));
+  };
+
+  const handleLogDeath = (batchId: string, count: number, reason: string) => {
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.map((b) =>
+        b.id !== batchId
+          ? b
+          : {
+              ...b,
+              aliveCount: Math.max(0, b.aliveCount - count),
+              deathLogs: [
+                { id: `d-${Date.now()}`, date: getTodayISO(), count, reason },
+                ...b.deathLogs,
+              ],
+            }
+      ),
+    }));
+  };
+
+  const handleLogWeight = (batchId: string, avgGrams: number) => {
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.map((b) => {
+        if (b.id !== batchId) return b;
+        const nextWeek =
+          b.weightLogs.length > 0
+            ? Math.max(...b.weightLogs.map((w) => w.week)) + 1
+            : 1;
+        return {
+          ...b,
+          weightLogs: [
+            ...b.weightLogs,
+            { id: `w-${Date.now()}`, week: nextWeek, date: getTodayISO(), avgGrams },
+          ],
+        };
+      }),
+    }));
+  };
+
+  const handleDeleteBatch = (batchId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.filter((b) => b.id !== batchId),
+    }));
+    navigate('batches');
+  };
+
+  const handleToggleVaccine = (batchId: string, day: number) => {
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.map((b) => {
+        if (b.id !== batchId) return b;
+        const done = b.completedVaccines.includes(day);
+        return {
+          ...b,
+          completedVaccines: done
+            ? b.completedVaccines.filter((d) => d !== day)
+            : [...b.completedVaccines, day].sort((a, z) => a - z),
+        };
+      }),
+    }));
+  };
+
+  const handleSaveEggs = (dateISO: string, count: number) => {
+    setStore((prev) => ({
+      ...prev,
+      eggRecords: { ...prev.eggRecords, [dateISO]: count },
+      dailyTasks:
+        dateISO === getTodayISO()
+          ? { ...prev.dailyTasks, date: dateISO, eggsDone: count > 0 }
+          : prev.dailyTasks,
+    }));
+  };
+
+  const handleAddMoney = (entry: MoneyEntry) => {
+    setStore((prev) => ({
+      ...prev,
+      moneyEntries: [entry, ...prev.moneyEntries],
+    }));
+  };
+
+  const handleDeleteMoney = (id: string) => {
+    setStore((prev) => ({
+      ...prev,
+      moneyEntries: prev.moneyEntries.filter((e) => e.id !== id),
+    }));
+  };
+
+  const handleSaveScanToHistory = () => {
+    if (!pendingScan) return;
+    const record: ScanHistoryRecord = {
+      id: `scan-${Date.now()}`,
+      date: getTodayISO(),
+      scanType,
+      photoDataUrl: pendingScan.photoDataUrl,
+      result: pendingScan.result,
+    };
+    setStore((prev) => ({
+      ...prev,
+      scanHistory: [record, ...prev.scanHistory].slice(0, 20),
+    }));
+    setPendingScan((prev) => (prev ? { ...prev, alreadySaved: true } : null));
+  };
+
+  const handleUpdateSettings = (settings: NCareSettings) => {
+    setStore((prev) => ({ ...prev, settings }));
+  };
+
+  const handleResetSample = () => {
+    const sample = createInitialNCareStore();
+    setStore({ ...sample, settings: store.settings });
+    navigate('home');
+  };
+
+  const handleClearAll = () => {
+    setStore({
+      batches: [],
+      eggRecords: {},
+      moneyEntries: [],
+      scanHistory: [],
+      dailyTasks: { date: getTodayISO(), feedDone: false, waterDone: false, eggsDone: false },
+      settings: store.settings,
+    });
+  };
+
+  // Compute upcoming vaccine alerts for the Bell popover
+  const dueAlerts = store.batches.flatMap((b) =>
+    NCARE_VACCINE_PLAN.filter((v) => !b.completedVaccines.includes(v.day))
+      .map((v) => ({
+        batchId: b.id,
+        batchName: b.name,
+        vaccineName: te ? v.nameTe : v.nameEn,
+        diff: daysDiffFromToday(addDaysISO(b.startDate, v.day - 1)),
+      }))
+      .filter((a) => a.diff <= 7)
+  );
+
+  const activeBatch =
+    store.batches.find((b) => b.id === selectedBatchId) || store.batches[0];
+  const totalAliveBirds = store.batches.reduce((s, b) => s + b.aliveCount, 0);
+
+  const isHomeActive = screen === 'home' || screen === 'feed' || screen === 'settings';
+  const isBatchActive =
+    screen === 'batches' || screen === 'batch-detail' || screen === 'vaccines';
+  const isAIActive =
+    screen === 'ai-doctor' ||
+    screen === 'ai-scan-camera' ||
+    screen === 'ai-scan-result' ||
+    screen === 'offline-check';
+  const isEggsActive = screen === 'eggs';
+  const isMoneyActive = screen === 'money';
 
   return (
-    <div className="min-h-screen bg-[#F7F8F5] text-[#1A2B20]">
-      {/* Compact Sticky Top Bar (52px height on mobile) */}
-      <header className="sticky top-0 z-30 border-b border-[#E2E7DF] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-[54px] max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:gap-8">
-          {/* Zone 1: Brand or Mobile Back */}
-          <div className="flex min-w-0 items-center gap-2 shrink-0">
-            {screen !== 'home' && (
-              <button
-                type="button"
-                onClick={() => handleNavigate('home')}
-                aria-label={copy.backHome}
-                className="flex h-10 w-10 items-center justify-center rounded-xl text-[#1A2B20] hover:bg-[#F7F8F5] lg:hidden"
-              >
-                <ArrowLeft className="h-5 w-5" />
-              </button>
-            )}
+    <div className="min-h-screen bg-[#EBE6D5] sm:py-4">
+      {/* Play Store Mobile Phone Width Shell */}
+      <div className="relative mx-auto min-h-screen w-full max-w-[430px] bg-[#FFF8E1] shadow-[0_10px_40px_rgba(20,83,45,0.18)] sm:min-h-[calc(100vh-2rem)] sm:overflow-hidden sm:rounded-[30px] sm:border sm:border-[#DDD5BC]">
+        {/* Top Header matching reference image */}
+        <header className="sticky top-0 z-30 border-b border-[#EAE0C8] bg-[#FFF8E1]/95 px-3.5 py-2.5 backdrop-blur-md">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => handleNavigate('home')}
-              className="text-base font-bold tracking-tight text-[#1F6B43] whitespace-nowrap shrink-0 sm:text-lg"
+              onClick={() => navigate('home')}
+              className="flex min-w-0 items-center gap-2.5 text-left"
             >
-              {copy.appName}
+              <RoosterLogo size={38} />
+              <div className="min-w-0">
+                <p className="text-[20px] font-extrabold leading-none tracking-tight">
+                  <span className="text-[#14532D]">N</span>
+                  <span className="text-[#FF7A00]">Care</span>
+                </p>
+                <p className="truncate text-[10px] font-bold text-[#14532D]">
+                  Nattu Kodi Care - నాటు కోడి సంరక్షణ
+                </p>
+              </div>
             </button>
-          </div>
 
-          {/* Zone 2: Desktop Single-Line Nav Links */}
-          <nav
-            aria-label="Primary navigation"
-            className="hidden items-center gap-6 text-sm font-semibold text-[#4E6254] lg:flex"
-          >
-            {desktopNav.map((item) => (
+            <div className="flex items-center gap-1.5 shrink-0">
               <button
-                key={item.id}
                 type="button"
-                onClick={() => handleNavigate(item.id)}
-                className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#1F6B43] ${
-                  screen === item.id
-                    ? 'text-[#1F6B43] underline decoration-2 underline-offset-8'
-                    : ''
-                }`}
+                onClick={toggleLanguage}
+                className="min-h-[34px] rounded-xl border border-[#14532D]/20 bg-white px-2.5 text-[11px] font-extrabold text-[#14532D]"
               >
-                {item.label}
+                {te ? 'TE' : 'EN'}
               </button>
-            ))}
-          </nav>
-
-          {/* Zone 3: Language Toggle (+ optional PWA install button on desktop) */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:block">
-              <PWAInstallButton
-                installLabel={copy.installApp}
-                iosTitle={copy.installIosTitle}
-                iosSteps={copy.installIosSteps}
-                closeLabel={copy.close}
-              />
+              <button
+                type="button"
+                onClick={() => setShowAlerts((prev) => !prev)}
+                aria-label="Notifications"
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE0C8] bg-white text-[#14532D]"
+              >
+                <Bell className="h-5 w-5" />
+                {dueAlerts.length > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#FF7A00] text-[9px] font-bold text-white">
+                    {dueAlerts.length}
+                  </span>
+                )}
+              </button>
             </div>
+          </div>
+
+          {showAlerts && (
+            <div className="mt-2 rounded-2xl border border-[#EAE0C8] bg-white p-3 shadow-lg">
+              <p className="text-xs font-bold text-[#14532D]">
+                {te ? 'రాబోయే టీకా రిమైండర్లు' : 'Upcoming Vaccine Alerts'}
+              </p>
+              {dueAlerts.length === 0 ? (
+                <p className="mt-1 text-xs text-[#4B5C50]">
+                  {te ? 'ఈ వారం పెండింగ్ టీకాలు లేవు.' : 'No vaccines due this week.'}
+                </p>
+              ) : (
+                <ul className="mt-1.5 space-y-1.5">
+                  {dueAlerts.slice(0, 4).map((a, idx) => (
+                    <li key={idx}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setVaccineBatchId(a.batchId);
+                          navigate('vaccines');
+                        }}
+                        className="flex w-full items-center justify-between rounded-xl bg-[#FFF8E1] px-2.5 py-2 text-left text-xs"
+                      >
+                        <span className="font-bold text-[#1A1F1C]">
+                          {a.batchName} · {a.vaccineName}
+                        </span>
+                        <span className="font-bold text-[#FF7A00]">
+                          {a.diff < 0
+                            ? te ? 'పెండింగ్' : 'Due'
+                            : a.diff === 0
+                              ? te ? 'ఈరోజు' : 'Today'
+                              : `${a.diff}d`}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+        </header>
+
+        {/* Scrollable Screen Body */}
+        <main className="px-3.5 pb-24 pt-3">
+          <OfflineBanner
+            message={
+              te
+                ? 'ఆఫ్‌లైన్ మోడ్ — అన్ని రికార్డులు ఫోన్‌లో సేవ్ అవుతాయి.'
+                : 'Offline mode — Saved data works without internet.'
+            }
+          />
+
+          <div className="mb-2 empty:hidden">
+            <PWAInstallButton
+              installLabel={te ? 'NCare ఇన్‌స్టాల్' : 'Install NCare'}
+              iosTitle={te ? 'ఐఫోన్‌లో ఇన్‌స్టాల్ చేయండి' : 'Install on iPhone'}
+              iosSteps={
+                te
+                  ? 'Safariలో Share నొక్కి Add to Home Screen ఎంచుకోండి.'
+                  : 'Tap Share in Safari, then Add to Home Screen.'
+              }
+              closeLabel={te ? 'మూసివేయి' : 'Close'}
+            />
+          </div>
+
+          {screen === 'home' && (
+            <HomeDashboard
+              store={store}
+              language={language}
+              onNavigate={navigate}
+              onToggleTask={handleToggleTask}
+            />
+          )}
+
+          {screen === 'batches' && (
+            <BatchesScreen
+              batches={store.batches}
+              language={language}
+              onAddBatch={handleAddBatch}
+              onSelectBatch={(id) => {
+                setSelectedBatchId(id);
+                navigate('batch-detail');
+              }}
+            />
+          )}
+
+          {screen === 'batch-detail' && activeBatch && (
+            <BatchDetailScreen
+              batch={activeBatch}
+              language={language}
+              onBack={() => navigate('batches')}
+              onOpenVaccines={(id) => {
+                setVaccineBatchId(id);
+                navigate('vaccines');
+              }}
+              onLogDeath={handleLogDeath}
+              onLogWeight={handleLogWeight}
+              onDeleteBatch={handleDeleteBatch}
+            />
+          )}
+
+          {screen === 'vaccines' && (
+            <VaccinationScreen
+              batches={store.batches}
+              initialBatchId={vaccineBatchId}
+              language={language}
+              onToggleVaccine={handleToggleVaccine}
+            />
+          )}
+
+          {screen === 'feed' && (
+            <NCareFeedCalculator
+              defaultBirds={totalAliveBirds}
+              defaultPricePerKg={store.settings.feedPricePerKg}
+              language={language}
+            />
+          )}
+
+          {screen === 'ai-doctor' && (
+            <AIDoctorHome
+              language={language}
+              history={store.scanHistory}
+              onStartScan={(type) => {
+                setScanType(type);
+                navigate('ai-scan-camera');
+              }}
+              onOpenOfflineCheck={() => navigate('offline-check')}
+              onOpenHistoryItem={(item) => {
+                setScanType(item.scanType);
+                setPendingScan({
+                  photoDataUrl: item.photoDataUrl,
+                  result: item.result,
+                  alreadySaved: true,
+                });
+                navigate('ai-scan-result');
+              }}
+              onDeleteHistoryItem={(id) =>
+                setStore((prev) => ({
+                  ...prev,
+                  scanHistory: prev.scanHistory.filter((item) => item.id !== id),
+                }))
+              }
+            />
+          )}
+
+          {screen === 'ai-scan-camera' && (
+            <AIScanCameraScreen
+              scanType={scanType}
+              language={language}
+              onBack={() => navigate('ai-doctor')}
+              onOfflineCheck={() => navigate('offline-check')}
+              onScanComplete={(photoDataUrl, result) => {
+                setPendingScan({ photoDataUrl, result, alreadySaved: false });
+                navigate('ai-scan-result');
+              }}
+            />
+          )}
+
+          {screen === 'ai-scan-result' && pendingScan && (
+            <AIScanResultScreen
+              photoDataUrl={pendingScan.photoDataUrl}
+              result={pendingScan.result}
+              alreadySaved={pendingScan.alreadySaved}
+              language={language}
+              onSave={handleSaveScanToHistory}
+              onScanAgain={() => navigate('ai-scan-camera')}
+            />
+          )}
+
+          {screen === 'offline-check' && (
+            <OfflineDiseaseCheckScreen
+              language={language}
+              onBack={() => navigate('ai-doctor')}
+            />
+          )}
+
+          {screen === 'eggs' && (
+            <EggRecordScreen
+              eggRecords={store.eggRecords}
+              eggPriceEach={store.settings.eggPriceEach}
+              language={language}
+              onSaveEggs={handleSaveEggs}
+            />
+          )}
+
+          {screen === 'money' && (
+            <MoneyScreen
+              entries={store.moneyEntries}
+              language={language}
+              onAddEntry={handleAddMoney}
+              onDeleteEntry={handleDeleteMoney}
+            />
+          )}
+
+          {screen === 'settings' && (
+            <SettingsScreen
+              settings={store.settings}
+              onChangeSettings={handleUpdateSettings}
+              onNavigate={navigate}
+              onResetSample={handleResetSample}
+              onClearAll={handleClearAll}
+            />
+          )}
+        </main>
+
+        {/* White 5-Tab Bottom Navigation with Orange Center AI Doctor Button */}
+        <nav
+          aria-label="Bottom Navigation"
+          className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-white pb-safe shadow-[0_-4px_18px_rgba(20,83,45,0.08)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
+        >
+          <div className="grid h-[68px] grid-cols-5 items-center px-1">
             <button
               type="button"
-              onClick={toggleLanguage}
-              className="min-h-[38px] rounded-lg border border-[#1F6B43]/30 bg-[#E6F2EC] px-3 py-1.5 text-xs font-bold text-[#175333] transition-colors hover:bg-[#D1E8DC] whitespace-nowrap shrink-0"
+              onClick={() => navigate('home')}
+              className={`flex flex-col items-center justify-center gap-0.5 ${
+                isHomeActive ? 'text-[#14532D]' : 'text-[#64746B]'
+              }`}
             >
-              {copy.langToggle}
+              <Home className="h-5 w-5" strokeWidth={isHomeActive ? 2.5 : 2} />
+              <span className="text-[10px] font-bold">{te ? 'హోమ్' : 'Home'}</span>
             </button>
-          </div>
-        </div>
-      </header>
 
-      {/* Main Content */}
-      <main className="mx-auto max-w-6xl px-4 pb-24 pt-5 sm:px-6 lg:pb-14 lg:pt-8">
-        <OfflineBanner message={copy.offlineNotice} />
+            <button
+              type="button"
+              onClick={() => navigate('batches')}
+              className={`flex flex-col items-center justify-center gap-0.5 ${
+                isBatchActive ? 'text-[#14532D]' : 'text-[#64746B]'
+              }`}
+            >
+              <Bird className="h-5 w-5" strokeWidth={isBatchActive ? 2.5 : 2} />
+              <span className="text-[10px] font-bold">Batch</span>
+            </button>
 
-        {/* Mobile-only PWA Install Prompt Strip */}
-        <div className="mb-4 sm:hidden empty:hidden">
-          <PWAInstallButton
-            installLabel={copy.installApp}
-            iosTitle={copy.installIosTitle}
-            iosSteps={copy.installIosSteps}
-            closeLabel={copy.close}
-          />
-        </div>
-
-        {screen === 'home' && (
-          <HomeScreen
-            language={language}
-            onNavigate={handleNavigate}
-            vaccineState={vaccineState}
-            farmEntries={farmEntries}
-          />
-        )}
-
-        {screen === 'symptoms' && (
-          <SymptomCheckerScreen
-            language={language}
-            history={symptomHistory}
-            onSaveHistory={(item) =>
-              setSymptomHistory((prev) => [item, ...prev].slice(0, 15))
-            }
-            onClearHistory={() => setSymptomHistory([])}
-          />
-        )}
-
-        {screen === 'vaccines' && (
-          <VaccineCalendarScreen
-            language={language}
-            state={vaccineState}
-            onChange={setVaccineState}
-          />
-        )}
-
-        {screen === 'chick-care' && <ChickCareScreen language={language} />}
-
-        {screen === 'feed' && <FeedCalculatorScreen language={language} />}
-
-        {screen === 'tracker' && (
-          <FarmTrackerScreen
-            language={language}
-            entries={farmEntries}
-            onAddEntry={(entry) => setFarmEntries((prev) => [entry, ...prev])}
-            onDeleteEntry={(id) =>
-              setFarmEntries((prev) => prev.filter((item) => item.id !== id))
-            }
-            onReplaceEntries={setFarmEntries}
-          />
-        )}
-
-        {screen === 'ask-vet' && (
-          <AskDoctorScreen
-            language={language}
-            requests={vetRequests}
-            onAddRequest={(req) => setVetRequests((prev) => [req, ...prev])}
-            onDeleteRequest={(id) =>
-              setVetRequests((prev) => prev.filter((item) => item.id !== id))
-            }
-          />
-        )}
-      </main>
-
-      {/* Quiet Footer on Desktop */}
-      <footer className="hidden border-t border-[#E2E7DF] bg-white py-5 lg:block">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 text-xs text-[#4E6254]">
-          <span>{copy.appName}</span>
-          <span>{copy.disclaimerShort}</span>
-          <a href="tel:1962" className="font-bold text-[#1F6B43] hover:underline tabular-nums">
-            {copy.helplineLabel} {copy.helplineValue}
-          </a>
-        </div>
-      </footer>
-
-      {/* Mobile Fixed Bottom Thumb Navigation (60px height) */}
-      <nav
-        aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-[#E2E7DF] bg-white/95 backdrop-blur-md pb-safe lg:hidden"
-      >
-        <div className="grid h-[60px] grid-cols-5 items-center">
-          {mobileTabs.map((tab) => {
-            const Icon = tab.icon;
-            const active = screen === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleNavigate(tab.id)}
-                aria-current={active ? 'page' : undefined}
-                className={`flex h-full flex-col items-center justify-center gap-0.5 px-1 transition-colors ${
-                  active ? 'text-[#1F6B43]' : 'text-[#4E6254]'
+            {/* Elevated Orange Center AI Doctor Button */}
+            <button
+              type="button"
+              onClick={() => navigate('ai-doctor')}
+              className="flex flex-col items-center justify-center"
+            >
+              <div
+                className={`-mt-6 flex h-14 w-14 items-center justify-center rounded-full border-4 border-white bg-[#FF7A00] text-white shadow-[0_6px_16px_rgba(255,122,0,0.45)] ${
+                  isAIActive ? 'ring-2 ring-[#14532D]/30' : ''
                 }`}
               >
-                <Icon
-                  className="h-5 w-5 shrink-0"
-                  strokeWidth={active ? 2.5 : 2}
-                />
-                <span className={`truncate text-[10px] leading-tight ${active ? 'font-bold' : 'font-semibold'}`}>
-                  {tab.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+                <Camera className="h-6 w-6" />
+              </div>
+              <span className={`mt-0.5 text-[10px] font-bold ${isAIActive ? 'text-[#FF7A00]' : 'text-[#1A1F1C]'}`}>
+                AI Doctor
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('eggs')}
+              className={`flex flex-col items-center justify-center gap-0.5 ${
+                isEggsActive ? 'text-[#14532D]' : 'text-[#64746B]'
+              }`}
+            >
+              <Egg className="h-5 w-5" strokeWidth={isEggsActive ? 2.5 : 2} />
+              <span className="text-[10px] font-bold">{te ? 'గుడ్లు' : 'Eggs'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('money')}
+              className={`flex flex-col items-center justify-center gap-0.5 ${
+                isMoneyActive ? 'text-[#14532D]' : 'text-[#64746B]'
+              }`}
+            >
+              <Wallet className="h-5 w-5" strokeWidth={isMoneyActive ? 2.5 : 2} />
+              <span className="text-[10px] font-bold">{te ? 'డబ్బు' : 'Money'}</span>
+            </button>
+          </div>
+        </nav>
+      </div>
     </div>
   );
 }

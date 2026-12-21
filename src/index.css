@@ -2,13 +2,13 @@
 
 @theme {
   --font-sans: "Noto Sans Telugu", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  --color-forest-900: #1a2b20;
-  --color-forest-700: #1f6b43;
-  --color-forest-800: #175333;
-  --color-moss-600: #4e6254;
-  --color-canvas: #f7f8f5;
-  --color-surface: #ffffff;
-  --color-line: #e2e7df;
+  --color-ncare-green: #14532d;
+  --color-ncare-green-mid: #1f6b3d;
+  --color-ncare-orange: #ff7a00;
+  --color-ncare-cream: #fff8e1;
+  --color-ncare-ink: #1a1f1c;
+  --color-ncare-muted: #4b5c50;
+  --color-ncare-line: #eae0c8;
 }
 
 @layer base {
@@ -19,9 +19,9 @@
   }
 
   body {
-    background-color: #f7f8f5;
-    color: #1a2b20;
-    line-height: 1.55;
+    background-color: #ebe6d5;
+    color: #1a1f1c;
+    line-height: 1.45;
   }
 
   button:not(:disabled),
@@ -30,7 +30,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid #1f6b43;
+    outline: 2px solid #14532d;
     outline-offset: 2px;
   }
 }
@@ -41,6 +41,42 @@
 
 .pb-safe {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.ncare-card {
+  background-color: #ffffff;
+  border-radius: 20px;
+  border: 1px solid #ede3cb;
+  box-shadow: 0 4px 16px rgba(20, 83, 45, 0.07);
+}
+
+@keyframes ncare-scan-line {
+  0% {
+    transform: translateY(0%);
+  }
+  50% {
+    transform: translateY(220px);
+  }
+  100% {
+    transform: translateY(0%);
+  }
+}
+
+.animate-scan-line {
+  animation: ncare-scan-line 2.2s ease-in-out infinite;
+}
+
+@keyframes ncare-due-blink {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.animate-due-blink {
+  animation: ncare-due-blink 1.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
