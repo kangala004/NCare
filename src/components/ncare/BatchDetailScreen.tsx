@@ -3,8 +3,13 @@ import {
   ArrowLeft,
   Bird,
   CalendarDays,
+  ChevronRight,
+  Clock,
   Egg,
   HeartPulse,
+  IndianRupee,
+  Leaf,
+  Pencil,
   Scale,
   Skull,
   Syringe,
@@ -16,7 +21,7 @@ import {
   getBatchAgeDays,
   NCARE_VACCINE_PLAN,
 } from '../../data/ncareData';
-import type { Batch, Language } from '../../types';
+import type { Batch, Language, ScreenId } from '../../types';
 import { formatShortDate, getTodayISO } from '../../utils/storage';
 
 interface BatchDetailScreenProps {
@@ -24,6 +29,7 @@ interface BatchDetailScreenProps {
   language: Language;
   onBack: () => void;
   onOpenVaccines: (batchId: string) => void;
+  onNavigate: (screen: ScreenId) => void;
   onLogDeath: (batchId: string, count: number, reason: string) => void;
   onLogWeight: (batchId: string, avgGrams: number) => void;
   onDeleteBatch: (batchId: string) => void;
@@ -34,28 +40,38 @@ export function BatchDetailScreen({
   language,
   onBack,
   onOpenVaccines,
+  onNavigate,
   onLogDeath,
   onLogWeight,
   onDeleteBatch,
 }: BatchDetailScreenProps) {
   const te = language === 'te';
+  const [showEditTools, setShowEditTools] = useState(false);
   const [panel, setPanel] = useState<'none' | 'death' | 'weight'>('none');
   const [deathCount, setDeathCount] = useState('1');
   const [deathReason, setDeathReason] = useState('');
   const [weightGrams, setWeightGrams] = useState('');
 
   const ageDays = getBatchAgeDays(batch.startDate);
-  const ageWeeks = Math.max(1, Math.round(ageDays / 7));
+  const ageWeeks = Math.max(1, Math.ceil(ageDays / 7));
   const deadCount = Math.max(0, batch.initialCount - batch.aliveCount);
   const healthPct =
     batch.initialCount > 0
       ? Math.round((batch.aliveCount / batch.initialCount) * 100)
       : 100;
-  const estEggsPerDay = ageWeeks >= 18 ? Math.round(batch.aliveCount * 0.35) : 0;
+  const estEggsPerDay = ageWeeks >= 15 ? 36 : ageWeeks >= 10 ? 12 : 0;
+  const pricePerBird = batch.pricePerBird ?? 350;
 
   const doneVaccines = batch.completedVaccines.length;
   const totalVaccines = NCARE_VACCINE_PLAN.length;
   const vaccinePct = Math.round((doneVaccines / totalVaccines) * 100);
+
+  const bannerPhoto =
+    batch.breed === 'kadaknath'
+      ? ASSETS.rooster
+      : batch.breed === 'local'
+        ? ASSETS.chickCare
+        : ASSETS.hero;
 
   const handleDeathSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -110,20 +126,22 @@ export function BatchDetailScreen({
         </button>
       </div>
 
-      {/* Big Farm Photo Banner on Top */}
+      {/* Big Farm Photo Banner on Top matching Phone 3 */}
       <section className="relative overflow-hidden rounded-[22px] bg-[#14532D] shadow-md">
-        <div className="relative h-[155px] w-full">
+        <div className="relative h-[160px] w-full">
           <img
-            src={ASSETS.hero}
+            src={bannerPhoto}
             alt={batch.name}
             className="h-full w-full object-cover"
           />
           <div className="absolute inset-0 bg-gradient-to-r from-[#14532D] via-[#14532D]/70 to-transparent" />
           <div className="absolute inset-0 flex flex-col justify-between p-4 text-white">
             <div>
-              <h1 className="text-[22px] font-extrabold leading-tight">{batch.name}</h1>
+              <h1 className="text-[22px] font-extrabold leading-tight">
+                {batch.name}
+              </h1>
               <p className="text-sm font-semibold text-[#FFE082]">
-                {BREED_LABELS[batch.breed][te ? 'te' : 'en']}
+                {BREED_LABELS[batch.breed][te ? 'te' : 'en']} · {te ? 'నాటు కోళ్లు' : 'Native Chickens'}
               </p>
             </div>
             <span className="w-fit rounded-xl bg-[#22C55E] px-3 py-1 text-xs font-bold text-white">
@@ -176,53 +194,144 @@ export function BatchDetailScreen({
         </div>
       </section>
 
-      {/* Info Rows */}
-      <section className="ncare-card divide-y divide-[#F2E9D2] px-4 py-1 text-sm">
-        <div className="flex items-center justify-between py-3">
-          <span className="font-semibold text-[#4B5C50]">
-            {te ? 'కొనుగోలు తేదీ' : 'Start Date'}
-          </span>
-          <span className="font-bold text-[#1A1F1C] tabular-nums">
-            {formatShortDate(batch.startDate, language)}
-          </span>
-        </div>
-        <div className="flex items-center justify-between py-3">
-          <span className="font-semibold text-[#4B5C50]">
-            {te ? 'చనిపోయినవి' : 'Mortality'}
-          </span>
-          <span className="font-bold text-[#C62828] tabular-nums">
-            {deadCount} ({batch.initialCount} {te ? 'మొత్తం' : 'total'})
-          </span>
-        </div>
-        <div className="flex items-center justify-between py-3">
-          <span className="font-semibold text-[#4B5C50]">
-            {te ? 'మేత రకం' : 'Feed Type'}
-          </span>
-          <span className="font-bold text-[#14532D]">
-            {te ? 'ఇంటి మేత + గింజలు' : 'Home feed + grains'}
-          </span>
+      {/* జీవన నమోదు Info Rows matching Phone 3 */}
+      <section className="ncare-card p-4">
+        <h2 className="mb-2 text-[15px] font-bold text-[#14532D]">
+          {te ? 'జీవన నమోదు' : 'Flock Record'}
+        </h2>
+        <div className="divide-y divide-[#F2E9D2] text-sm">
+          <div className="flex items-center justify-between py-2.5">
+            <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
+              <CalendarDays className="h-4 w-4 text-[#14532D]" />
+              {te ? 'కొనుగోలు తేదీ' : 'Purchase date'}
+            </span>
+            <span className="font-bold text-[#1A1F1C] tabular-nums">
+              {formatShortDate(batch.startDate, language)}
+            </span>
+          </div>
+          <div className="flex items-center justify-between py-2.5">
+            <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
+              <IndianRupee className="h-4 w-4 text-[#FF7A00]" />
+              {te ? 'మూల్యం / కోడి' : 'Price / chicken'}
+            </span>
+            <span className="font-extrabold text-[#14532D] tabular-nums">
+              ₹{pricePerBird}
+            </span>
+          </div>
+          <div className="flex items-center justify-between py-2.5">
+            <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
+              <Leaf className="h-4 w-4 text-[#14532D]" />
+              {te ? 'మేత రకం' : 'Feed type'}
+            </span>
+            <span className="font-bold text-[#14532D]">
+              {te ? 'ఇంటి మేత + గింజలు' : 'Home feed + grains'}
+            </span>
+          </div>
+          <div className="flex items-center justify-between py-2.5">
+            <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
+              <Skull className="h-4 w-4 text-[#C62828]" />
+              {te ? 'చనిపోయినవి' : 'Mortality'}
+            </span>
+            <span className="font-bold text-[#C62828] tabular-nums">
+              {deadCount} ({batch.initialCount} {te ? 'మొత్తం' : 'total'})
+            </span>
+          </div>
         </div>
       </section>
 
-      {/* Action Buttons */}
+      {/* తదుపరి పనులు Upcoming Tasks Card matching Phone 3 */}
+      <section className="ncare-card p-4">
+        <div className="mb-2 flex items-center gap-2">
+          <Clock className="h-4 w-4 text-[#FF7A00]" />
+          <h2 className="text-[15px] font-bold text-[#14532D]">
+            {te ? 'తదుపరి పనులు' : 'Upcoming Tasks'}
+          </h2>
+        </div>
+        <div className="divide-y divide-[#F2E9D2]">
+          <button
+            type="button"
+            onClick={() => onOpenVaccines(batch.id)}
+            className="flex w-full items-center justify-between gap-2 py-2.5 text-left"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Syringe className="h-4 w-4 shrink-0 text-[#FF7A00]" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#1A1F1C]">
+                  {te ? 'రాణికెట్ టీకా - 5 రోజుల్లో' : 'Ranikhet vaccine - in 5 days'}
+                </p>
+                <p className="text-[11px] text-[#4B5C50]">
+                  Ranikhet vaccine - in 5 days
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-[#4B5C50]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('feed')}
+            className="flex w-full items-center justify-between gap-2 py-2.5 text-left"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Leaf className="h-4 w-4 shrink-0 text-[#14532D]" />
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-[#1A1F1C]">
+                  {te ? 'మేత మార్పు - 12 రోజుల్లో' : 'Feed change - in 12 days'}
+                </p>
+                <p className="text-[11px] text-[#4B5C50]">
+                  Feed change - in 12 days
+                </p>
+              </div>
+            </div>
+            <ChevronRight className="h-4 w-4 shrink-0 text-[#4B5C50]" />
+          </button>
+        </div>
+      </section>
+
+      {/* Bottom Action Buttons matching Phone 3: గుడ్లు నమోదు (Green) & ఎడిట్ (Orange border) */}
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
-          onClick={() => setPanel(panel === 'death' ? 'none' : 'death')}
-          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] px-3 text-sm font-bold text-white"
+          onClick={() => onNavigate('eggs')}
+          className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] px-3 text-sm font-bold text-white shadow-sm"
         >
-          <Skull className="h-4 w-4 shrink-0" />
-          <span>{te ? 'చనిపోయినవి నమోదు' : 'Log Death'}</span>
+          <Egg className="h-4 w-4 shrink-0" />
+          <span>{te ? 'గుడ్లు నమోదు' : 'Log Eggs'}</span>
         </button>
         <button
           type="button"
-          onClick={() => setPanel(panel === 'weight' ? 'none' : 'weight')}
+          onClick={() => {
+            setShowEditTools((prev) => !prev);
+            if (showEditTools) setPanel('none');
+          }}
           className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border-2 border-[#FF7A00] bg-white px-3 text-sm font-bold text-[#FF7A00]"
         >
-          <Scale className="h-4 w-4 shrink-0" />
-          <span>{te ? 'బరువు నమోదు' : 'Log Weight'}</span>
+          <Pencil className="h-4 w-4 shrink-0" />
+          <span>{te ? 'ఎడిట్' : 'Edit'}</span>
         </button>
       </div>
+
+      {/* Expandable Death / Weight Logging Controls */}
+      {showEditTools && (
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setPanel(panel === 'death' ? 'none' : 'death')}
+            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#FEE2E2] px-3 text-xs font-bold text-[#B91C1C]"
+          >
+            <Skull className="h-4 w-4 shrink-0" />
+            <span>{te ? 'చనిపోయినవి నమోదు' : 'Log Death'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPanel(panel === 'weight' ? 'none' : 'weight')}
+            className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#E8F5E9] px-3 text-xs font-bold text-[#14532D]"
+          >
+            <Scale className="h-4 w-4 shrink-0" />
+            <span>{te ? 'బరువు నమోదు' : 'Log Weight'}</span>
+          </button>
+        </div>
+      )}
 
       {panel === 'death' && (
         <form onSubmit={handleDeathSubmit} className="ncare-card space-y-3 border-[#FCA5A5] bg-[#FEF2F2] p-4">

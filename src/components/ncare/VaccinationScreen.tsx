@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { CalendarDays, CheckCircle2, Clock, Syringe, AlertCircle } from 'lucide-react';
+import {
+  AlertCircle,
+  BellRing,
+  CalendarDays,
+  CheckCircle2,
+  Clock,
+  Syringe,
+} from 'lucide-react';
 import { NCARE_VACCINE_PLAN } from '../../data/ncareData';
 import type { Batch, Language } from '../../types';
 import { addDaysISO, daysDiffFromToday, formatShortDate } from '../../utils/storage';
@@ -23,6 +30,7 @@ export function VaccinationScreen({
       ? initialBatchId
       : batches[0]?.id || ''
   );
+  const [reminderSaved, setReminderSaved] = useState(false);
 
   const batch = batches.find((b) => b.id === selectedBatchId) || batches[0];
 
@@ -43,6 +51,20 @@ export function VaccinationScreen({
     ? addDaysISO(batch.startDate, nextVaccine.day - 1)
     : '';
 
+  const handleSetReminder = async () => {
+    try {
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        if (Notification.permission === 'default') {
+          await Notification.requestPermission();
+        }
+      }
+    } catch {
+      // Fallback gracefully inside restricted webviews
+    }
+    setReminderSaved(true);
+    setTimeout(() => setReminderSaved(false), 3000);
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
@@ -51,7 +73,7 @@ export function VaccinationScreen({
             {te ? 'టీకా షెడ్యూల్' : 'Vaccination Schedule'}
           </h1>
           <p className="text-xs font-semibold text-[#4B5C50]">
-            {te ? 'Vaccination · షెడ్యూల్' : 'Days 1, 7, 14, 21, 28, 42, 56, 84'}
+            {te ? 'Vaccination Schedule · షెడ్యూల్' : 'Days 1, 7, 14, 21, 28, 42, 56, 84'}
           </p>
         </div>
         <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F5E9] text-[#14532D]">
@@ -67,7 +89,10 @@ export function VaccinationScreen({
             <button
               key={b.id}
               type="button"
-              onClick={() => setSelectedBatchId(b.id)}
+              onClick={() => {
+                setSelectedBatchId(b.id);
+                setReminderSaved(false);
+              }}
               className={`min-h-[42px] rounded-xl px-4 text-xs font-bold whitespace-nowrap shrink-0 ${
                 active
                   ? 'bg-[#14532D] text-white'
@@ -105,10 +130,15 @@ export function VaccinationScreen({
                 </span>
                 <button
                   type="button"
-                  onClick={() => onToggleVaccine(batch.id, nextVaccine.day)}
-                  className="rounded-xl bg-[#FF7A00] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#E56D00]"
+                  onClick={handleSetReminder}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#FF7A00] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#E56D00]"
                 >
-                  {te ? 'వేశాను ✓' : 'Mark Done'}
+                  <BellRing className="h-3.5 w-3.5" />
+                  <span>
+                    {reminderSaved
+                      ? te ? 'రిమైండర్ సెట్ అయింది ✓' : 'Reminder Set ✓'
+                      : te ? 'రిమైండర్ పెట్టండి' : 'Set Reminder'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -119,92 +149,97 @@ export function VaccinationScreen({
         </section>
       )}
 
-      {/* Timeline List matching Phone 4 */}
+      {/* Vertical Timeline List matching Phone 4 */}
       <section className="ncare-card p-4">
-        <div className="divide-y divide-[#F2E9D2]">
-          {NCARE_VACCINE_PLAN.map((v) => {
-            const isDone = batch.completedVaccines.includes(v.day);
-            const dueIso = addDaysISO(batch.startDate, v.day - 1);
-            const diff = daysDiffFromToday(dueIso);
+        <div className="relative">
+          {/* Continuous vertical timeline line */}
+          <div className="pointer-events-none absolute bottom-6 left-[11px] top-6 w-[2px] bg-[#E6DCBE]" />
 
-            const status = isDone
-              ? 'done'
-              : diff === 0
-                ? 'today'
-                : diff < 0
-                  ? 'pending'
-                  : 'upcoming';
+          <div className="space-y-1">
+            {NCARE_VACCINE_PLAN.map((v) => {
+              const isDone = batch.completedVaccines.includes(v.day);
+              const dueIso = addDaysISO(batch.startDate, v.day - 1);
+              const diff = daysDiffFromToday(dueIso);
 
-            return (
-              <div
-                key={v.day}
-                className="flex items-center justify-between gap-3 py-3.5 first:pt-1 last:pb-1"
-              >
-                <div className="flex min-w-0 items-start gap-3">
-                  <div className="mt-0.5 shrink-0">
-                    {status === 'done' ? (
-                      <CheckCircle2 className="h-6 w-6 text-[#14532D]" />
-                    ) : status === 'today' ? (
-                      <Clock className="h-6 w-6 text-[#FF7A00] animate-due-blink" />
-                    ) : status === 'pending' ? (
-                      <AlertCircle className="h-6 w-6 text-[#C62828]" />
-                    ) : (
-                      <Clock className="h-6 w-6 text-[#FF7A00]" />
-                    )}
-                  </div>
+              const status = isDone
+                ? 'done'
+                : diff === 0
+                  ? 'today'
+                  : diff < 0
+                    ? 'pending'
+                    : 'upcoming';
 
-                  <div className="min-w-0">
-                    <p className="text-[16px] font-bold leading-snug text-[#1A1F1C]">
-                      {v.nameTe}
-                    </p>
-                    <p className="text-[11px] font-semibold text-[#4B5C50]">
-                      {v.nameEn}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[#4B5C50] tabular-nums">
-                      {te ? `వయసు: ${v.day} రోజులు` : `Age: ${v.day} days`} ·{' '}
-                      {formatShortDate(dueIso, language)}
-                    </p>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => onToggleVaccine(batch.id, v.day)}
-                  className={`min-h-[38px] shrink-0 rounded-full px-3.5 py-1 text-center transition-colors ${
-                    status === 'done'
-                      ? 'bg-[#DCFCE7] text-[#14532D]'
-                      : status === 'pending'
-                        ? 'bg-[#FEE2E2] text-[#B91C1C]'
-                        : 'bg-[#FFEDD5] text-[#C2410C]'
-                  }`}
+              return (
+                <div
+                  key={v.day}
+                  className="relative flex items-center justify-between gap-3 py-3 border-b border-[#F2E9D2] last:border-b-0"
                 >
-                  <span className="block text-[11px] font-bold leading-tight">
-                    {status === 'done'
-                      ? te ? 'పూర్తయింది' : 'Done'
-                      : status === 'today'
-                        ? te ? 'ఈరోజు' : 'Today'
+                  <div className="flex min-w-0 items-start gap-3">
+                    <div className="relative z-10 mt-0.5 shrink-0 rounded-full bg-white p-0.5">
+                      {status === 'done' ? (
+                        <CheckCircle2 className="h-5 w-5 text-[#14532D]" />
+                      ) : status === 'today' ? (
+                        <Clock className="h-5 w-5 text-[#FF7A00] animate-due-blink" />
+                      ) : status === 'pending' ? (
+                        <AlertCircle className="h-5 w-5 text-[#C62828]" />
+                      ) : (
+                        <Clock className="h-5 w-5 text-[#FF7A00]" />
+                      )}
+                    </div>
+
+                    <div className="min-w-0">
+                      <p className="text-[16px] font-bold leading-snug text-[#1A1F1C]">
+                        {v.nameTe}
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#4B5C50]">
+                        {v.nameEn}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#4B5C50] tabular-nums">
+                        {te ? `వయసు: ${v.day} రోజులు` : `Age: ${v.day} days`} ·{' '}
+                        {formatShortDate(dueIso, language)}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onToggleVaccine(batch.id, v.day)}
+                    className={`min-h-[38px] shrink-0 rounded-full px-3.5 py-1 text-center transition-colors ${
+                      status === 'done'
+                        ? 'bg-[#DCFCE7] text-[#14532D]'
                         : status === 'pending'
-                          ? te ? 'పెండింగ్' : 'Pending'
-                          : te ? 'రాబోయేది' : 'Upcoming'}
-                  </span>
-                  <span className="block text-[9px] font-semibold opacity-80">
-                    {status === 'done'
-                      ? 'Completed'
-                      : status === 'pending'
-                        ? 'Mark Done'
-                        : 'Upcoming'}
-                  </span>
-                </button>
-              </div>
-            );
-          })}
+                          ? 'bg-[#F1F5F9] text-[#475569]'
+                          : 'bg-[#FFEDD5] text-[#C2410C]'
+                    }`}
+                  >
+                    <span className="block text-[11px] font-bold leading-tight">
+                      {status === 'done'
+                        ? te ? 'పూర్తయింది' : 'Done'
+                        : status === 'today'
+                          ? te ? 'ఈరోజు' : 'Today'
+                          : status === 'pending'
+                            ? te ? 'పెండింగ్' : 'Pending'
+                            : te ? 'వస్తుంది' : 'Upcoming'}
+                    </span>
+                    <span className="block text-[9px] font-semibold opacity-80">
+                      {status === 'done'
+                        ? 'Completed'
+                        : status === 'pending'
+                          ? 'Pending'
+                          : 'Upcoming'}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </section>
 
-      <div className="rounded-2xl border border-[#EAE0C8] bg-white px-4 py-3 text-center text-xs font-semibold text-[#4B5C50]">
+      <div className="rounded-2xl border border-[#EAE0C8] bg-[#FFF8E1] px-4 py-3 text-center text-xs font-semibold text-[#4B5C50]">
         {te
-          ? 'టీకా వేసిన తర్వాత పక్కన ఉన్న బటన్ నొక్కి సేవ్ చేయండి.'
-          : 'Tap the status button after vaccination to mark completed.'}
+          ? 'టీకా వేసిన తేదీ నమోదు చేయండి, రిమైండర్ వస్తుంది.'
+          : 'Tap any status pill to record completion and update reminders.'}
       </div>
     </div>
   );

@@ -134,6 +134,42 @@ export function EggRecordScreen({
         </div>
       </section>
 
+      {/* Recent 3-Day Egg Comparison Rows matching reference Phone 6 */}
+      <section className="ncare-card divide-y divide-[#F2E9D2] px-4 py-1">
+        {[
+          { iso: today, labelTe: 'ఈరోజు', labelEn: 'Today', prevIso: addDaysISO(today, -1) },
+          { iso: addDaysISO(today, -1), labelTe: 'నిన్న', labelEn: 'Yesterday', prevIso: addDaysISO(today, -2) },
+          { iso: addDaysISO(today, -2), labelTe: 'మొన్న', labelEn: 'Day before', prevIso: addDaysISO(today, -3) },
+        ].map((row) => {
+          const val = eggRecords[row.iso] ?? 0;
+          const prev = eggRecords[row.prevIso] ?? val;
+          const diff = val - prev;
+          const isPositive = diff >= 0;
+          return (
+            <button
+              key={row.iso}
+              type="button"
+              onClick={() => handleSelectDate(row.iso)}
+              className="flex w-full items-center justify-between gap-2 py-3 text-left"
+            >
+              <span className="text-sm font-bold text-[#1A1F1C]">
+                {te ? row.labelTe : row.labelEn}
+              </span>
+              <span className="text-sm font-extrabold text-[#14532D] tabular-nums">
+                {val} {te ? 'గుడ్లు' : 'Eggs'}
+              </span>
+              <span
+                className={`min-w-[44px] rounded-full px-2.5 py-0.5 text-center text-xs font-extrabold tabular-nums text-white ${
+                  isPositive ? 'bg-[#22C55E]' : 'bg-[#FF7A00]'
+                }`}
+              >
+                {diff > 0 ? `+${diff}` : diff}
+              </span>
+            </button>
+          );
+        })}
+      </section>
+
       {/* Today Input Card */}
       <section className="ncare-card p-4">
         <label htmlFor="egg-today-input" className="block text-sm font-bold text-[#14532D]">

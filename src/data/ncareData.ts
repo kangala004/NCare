@@ -7,13 +7,16 @@ import type {
 } from '../types';
 import { addDaysISO, getTodayISO } from '../utils/storage';
 
-export const NCARE_STORAGE_KEY = 'ncare_app_data_v1';
+export const NCARE_STORAGE_KEY = 'ncare_app_data_v2';
 
 export const ASSETS = {
   hero: '/src/assets/images/hero_naatu_kollu_1797845688551.jpg',
   chickCare: '/src/assets/images/chick_brooding_care_1797845691613.jpg',
   feedGrains: '/src/assets/images/country_feed_grains_1797845691578.jpg',
   rooster: '/src/assets/images/healthy_rooster_portrait_1797845693171.jpg',
+  farmerAvatar: '/src/assets/images/farmer_avatar_ts_1797847424728.jpg',
+  farmEggsHarvest: '/src/assets/images/farm_eggs_harvest_1797847423800.jpg',
+  henEyeCloseup: '/src/assets/images/hen_eye_closeup_1797847425313.jpg',
 };
 
 export const BREED_LABELS: Record<BreedKey, { te: string; en: string }> = {
@@ -324,128 +327,175 @@ export function createInitialNCareStore(): NCareStore {
   const today = getTodayISO();
   const currentMonthPrefix = today.slice(0, 7); // YYYY-MM
   const dayOfMonth = Math.max(1, Number(today.slice(8, 10)) || 1);
+  const safeMonthDate = (daysAgo: number) =>
+    `${currentMonthPrefix}-${String(Math.max(1, dayOfMonth - daysAgo)).padStart(2, '0')}`;
 
-  // Batch 1: 100 Aseel chickens, started 45 days ago, 96 alive
-  const batch1Start = addDaysISO(today, -45);
-  // Batch 2: 50 Kadaknath chickens, started 15 days ago, 50 alive
-  // Note: Day 14 already passed, next vaccine Day 16/21
-  const batch2Start = addDaysISO(today, -15);
+  // 3 batches matching reference image (Total alive = 248 birds: 120 + 80 + 48)
+  const batchAStart = addDaysISO(today, -112); // 16 weeks exact
+  const batchBStart = addDaysISO(today, -70);  // 10 weeks exact
+  const batchCStart = addDaysISO(today, -22);  // ~4 wks (ceil 22/7 = 4), Day 28 Ranikhet in EXACTLY 5 days
 
-  // Seed egg records so today = 38 and current month total = 820
+  // Seed egg records matching reference: today=36, yesterday=34, day before=38, month total=782
   const eggRecords: Record<string, number> = {};
-  eggRecords[today] = 38;
-  const remainingTarget = 820 - 38; // 782 across previous days in the month (or prior 20 days if early in month)
-  if (dayOfMonth > 1) {
-    const prevDays = dayOfMonth - 1;
-    const basePerDay = Math.floor(remainingTarget / prevDays);
-    let remainder = remainingTarget - basePerDay * prevDays;
-    for (let d = 1; d < dayOfMonth; d++) {
-      const dd = String(d).padStart(2, '0');
-      const val = basePerDay + (remainder > 0 ? 1 : 0);
-      if (remainder > 0) remainder -= 1;
-      eggRecords[`${currentMonthPrefix}-${dd}`] = val;
+  const recentPattern = [40, 40, 30, 40, 38, 34, 36]; // oldest -> today
+  let seededSum = 0;
+
+  if (dayOfMonth >= 7) {
+    for (let i = 0; i < 7; i++) {
+      const daysAgo = 6 - i;
+      const iso = `${currentMonthPrefix}-${String(dayOfMonth - daysAgo).padStart(2, '0')}`;
+      eggRecords[iso] = recentPattern[i];
+      seededSum += recentPattern[i];
+    }
+    const earlierDays = dayOfMonth - 7;
+    if (earlierDays > 0) {
+      const remaining = Math.max(0, 782 - seededSum);
+      const base = Math.floor(remaining / earlierDays);
+      let rem = remaining - base * earlierDays;
+      for (let d = 1; d <= earlierDays; d++) {
+        const val = base + (rem > 0 ? 1 : 0);
+        if (rem > 0) rem -= 1;
+        eggRecords[`${currentMonthPrefix}-${String(d).padStart(2, '0')}`] = val;
+      }
     }
   } else {
-    // Even if day 1 of month, populate prior dates cleanly while keeping today = 38
-    eggRecords[today] = 38;
+    // Early in month fallback: keep exact recent values
+    for (let i = 0; i < 7; i++) {
+      const iso = addDaysISO(today, -(6 - i));
+      eggRecords[iso] = recentPattern[i];
+    }
   }
 
   return {
     batches: [
       {
-        id: 'batch-aseel-1',
-        name: 'Batch 1 - అసీల్',
+        id: 'batch-a-aseel',
+        name: 'బ్యాచ్ A',
         breed: 'aseel',
-        startDate: batch1Start,
-        initialCount: 100,
-        aliveCount: 96,
+        startDate: batchAStart,
+        initialCount: 130,
+        aliveCount: 120,
+        pricePerBird: 350,
         deathLogs: [
-          { id: 'd1', date: addDaysISO(today, -36), count: 2, reason: 'చలిగాలి' },
-          { id: 'd2', date: addDaysISO(today, -19), count: 2, reason: 'బలహీనత' },
+          { id: 'da1', date: addDaysISO(today, -64), count: 4, reason: 'చలిగాలి' },
+          { id: 'da2', date: addDaysISO(today, -28), count: 6, reason: 'బలహీనత' },
         ],
         weightLogs: [
-          { id: 'w1', week: 1, date: addDaysISO(batch1Start, 7), avgGrams: 72 },
-          { id: 'w2', week: 2, date: addDaysISO(batch1Start, 14), avgGrams: 165 },
-          { id: 'w3', week: 3, date: addDaysISO(batch1Start, 21), avgGrams: 295 },
-          { id: 'w4', week: 4, date: addDaysISO(batch1Start, 28), avgGrams: 460 },
-          { id: 'w5', week: 5, date: addDaysISO(batch1Start, 35), avgGrams: 640 },
-          { id: 'w6', week: 6, date: addDaysISO(batch1Start, 42), avgGrams: 840 },
+          { id: 'wa1', week: 2, date: addDaysISO(batchAStart, 14), avgGrams: 165 },
+          { id: 'wa2', week: 4, date: addDaysISO(batchAStart, 28), avgGrams: 410 },
+          { id: 'wa3', week: 8, date: addDaysISO(batchAStart, 56), avgGrams: 890 },
+          { id: 'wa4', week: 12, date: addDaysISO(batchAStart, 84), avgGrams: 1340 },
+          { id: 'wa5', week: 16, date: addDaysISO(batchAStart, 112), avgGrams: 1750 },
         ],
-        completedVaccines: [1, 7, 14, 21, 28, 42],
+        completedVaccines: [1, 7, 14, 21, 28, 42, 56, 84],
       },
       {
-        id: 'batch-kadaknath-2',
-        name: 'Batch 2 - కడక్‌నాథ్',
+        id: 'batch-b-kadaknath',
+        name: 'బ్యాచ్ B',
         breed: 'kadaknath',
-        startDate: batch2Start,
-        initialCount: 50,
-        aliveCount: 50,
-        deathLogs: [],
-        weightLogs: [
-          { id: 'kw1', week: 1, date: addDaysISO(batch2Start, 7), avgGrams: 60 },
-          { id: 'kw2', week: 2, date: addDaysISO(batch2Start, 14), avgGrams: 135 },
+        startDate: batchBStart,
+        initialCount: 91,
+        aliveCount: 80,
+        pricePerBird: 320,
+        deathLogs: [
+          { id: 'db1', date: addDaysISO(today, -39), count: 6, reason: 'వర్షం/తడి' },
+          { id: 'db2', date: addDaysISO(today, -14), count: 5, reason: 'బలహీనత' },
         ],
-        completedVaccines: [1, 7],
+        weightLogs: [
+          { id: 'wb1', week: 2, date: addDaysISO(batchBStart, 14), avgGrams: 145 },
+          { id: 'wb2', week: 4, date: addDaysISO(batchBStart, 28), avgGrams: 350 },
+          { id: 'wb3', week: 6, date: addDaysISO(batchBStart, 42), avgGrams: 590 },
+          { id: 'wb4', week: 8, date: addDaysISO(batchBStart, 56), avgGrams: 840 },
+          { id: 'wb5', week: 10, date: addDaysISO(batchBStart, 70), avgGrams: 1080 },
+        ],
+        completedVaccines: [1, 7, 14, 21, 28, 42, 56],
+      },
+      {
+        id: 'batch-c-local',
+        name: 'బ్యాచ్ C',
+        breed: 'local',
+        startDate: batchCStart,
+        initialCount: 50,
+        aliveCount: 48,
+        pricePerBird: 280,
+        deathLogs: [
+          { id: 'dc1', date: addDaysISO(today, -10), count: 2, reason: 'చలిగాలి' },
+        ],
+        weightLogs: [
+          { id: 'wc1', week: 1, date: addDaysISO(batchCStart, 7), avgGrams: 68 },
+          { id: 'wc2', week: 2, date: addDaysISO(batchCStart, 14), avgGrams: 155 },
+          { id: 'wc3', week: 3, date: addDaysISO(batchCStart, 21), avgGrams: 270 },
+        ],
+        // Day 28 (రాణికెట్ బూస్టర్) is due in EXACTLY 5 days
+        completedVaccines: [1, 7, 14, 21],
       },
     ],
     eggRecords,
-    // Exact monthly net profit on first load = Rs. 8,450 (14,200 - 5,750 = 8,450)
+    // Exact monthly totals matching reference Phone 8: Income ₹18,400, Expense ₹9,750, Profit ₹8,650
     moneyEntries: [
       {
         id: 'm1',
-        date: addDaysISO(today, -2),
+        date: safeMonthDate(0),
         type: 'income',
         category: 'egg-sale',
-        amount: 8200,
-        note: 'నాటు గుడ్ల అమ్మకం',
+        amount: 2400,
+        note: 'వరంగల్ మార్కెట్ గుడ్లు',
       },
       {
         id: 'm2',
-        date: addDaysISO(today, -5),
-        type: 'income',
-        category: 'bird-sale',
-        amount: 6000,
-        note: '8 అసీల్ పుంజుల అమ్మకం',
+        date: safeMonthDate(1),
+        type: 'expense',
+        category: 'feed',
+        amount: 1200,
+        note: 'మొక్కజొన్న & దాణా',
       },
       {
         id: 'm3',
-        date: addDaysISO(today, -4),
-        type: 'expense',
-        category: 'feed',
-        amount: 4600,
-        note: 'మొక్కజొన్న & స్టార్టర్ దాణా బస్తాలు',
+        date: safeMonthDate(3),
+        type: 'income',
+        category: 'bird-sale',
+        amount: 5600,
+        note: 'నాటు కోళ్ల అమ్మకం',
       },
       {
         id: 'm4',
-        date: addDaysISO(today, -7),
+        date: safeMonthDate(5),
         type: 'expense',
         category: 'vaccine',
-        amount: 650,
-        note: 'రాణికెట్ & గంబోరో వ్యాక్సిన్',
+        amount: 450,
+        note: 'టీకా & మందులు',
       },
       {
         id: 'm5',
-        date: addDaysISO(today, -1),
+        date: safeMonthDate(8),
+        type: 'income',
+        category: 'bird-sale',
+        amount: 10400,
+        note: 'బ్యాచ్ హోల్‌సేల్ అమ్మకం',
+      },
+      {
+        id: 'm6',
+        date: safeMonthDate(10),
         type: 'expense',
-        category: 'other',
-        amount: 500,
-        note: 'వరిపొట్టు మరియు కరెంట్ ఖర్చు',
+        category: 'feed',
+        amount: 8100,
+        note: 'నెలవారీ దాణా బస్తాలు',
       },
     ],
     scanHistory: [
       {
         id: 'hist-1',
-        date: addDaysISO(today, -3),
-        scanType: 'chicken',
-        photoDataUrl: ASSETS.rooster,
+        date: safeMonthDate(2),
+        scanType: 'eye-nose',
+        photoDataUrl: ASSETS.henEyeCloseup,
         result: {
           diseaseNameTe: 'ఆరోగ్యంగా ఉంది',
           diseaseNameEn: 'Healthy',
           riskLevel: 'low',
           symptomsSeen: [
             'జట్టు ఎరుపుగా, చురుకుగా ఉంది',
-            'ఈకలు మెరుస్తూ శుభ్రంగా ఉన్నాయి',
-            'కళ్లలో వాపు లేదా నీరు లేదు',
+            'కళ్లు స్పష్టంగా ఉండి వాపు లేదా నీరు లేదు',
+            'ఈకలు శుభ్రంగా మెరుస్తున్నాయి',
           ],
           immediateSteps: [
             'ఇదే విధంగా శుభ్రమైన నీరు, దాణా కొనసాగించండి.',
@@ -464,8 +514,8 @@ export function createInitialNCareStore(): NCareStore {
     },
     settings: {
       language: 'te',
-      feedPricePerKg: 32,
-      eggPriceEach: 12,
+      feedPricePerKg: 38,
+      eggPriceEach: 8,
     },
   };
 }

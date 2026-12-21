@@ -44,6 +44,7 @@ export interface Batch {
   deathLogs: DeathLog[];
   weightLogs: WeightLog[];
   completedVaccines: number[]; // Day numbers: 1, 7, 14, 21, 28, 42, 56, 84
+  pricePerBird?: number;
 }
 
 export interface DailyTaskState {

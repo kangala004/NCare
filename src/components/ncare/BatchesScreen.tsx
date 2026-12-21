@@ -153,7 +153,7 @@ export function BatchesScreen({
       <div className="space-y-3.5">
         {batches.map((batch, idx) => {
           const ageDays = getBatchAgeDays(batch.startDate);
-          const ageWeeks = Math.max(1, Math.round(ageDays / 7));
+          const ageWeeks = Math.max(1, Math.ceil(ageDays / 7));
           const healthPct =
             batch.initialCount > 0
               ? Math.round((batch.aliveCount / batch.initialCount) * 100)

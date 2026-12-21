@@ -1,18 +1,22 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Bird,
   CheckSquare,
   ChevronRight,
   Egg,
+  Leaf,
+  Minus,
+  Plus,
   Square,
   Stethoscope,
   Syringe,
   TrendingUp,
+  Wheat,
 } from 'lucide-react';
 import {
   ASSETS,
-  getBatchAgeDays,
   NCARE_VACCINE_PLAN,
 } from '../../data/ncareData';
 import type { Language, NCareStore, ScreenId } from '../../types';
@@ -25,6 +29,8 @@ interface HomeDashboardProps {
   onToggleTask: (task: 'feedDone' | 'waterDone' | 'eggsDone') => void;
 }
 
+type FeedMixType = 'home' | 'commercial' | 'mixed';
+
 export function HomeDashboard({
   store,
   language,
@@ -33,6 +39,11 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const te = language === 'te';
   const [heroErr, setHeroErr] = useState(false);
+
+  // Compact inline Feed Calculator matching left reference phone
+  const [calcBirds, setCalcBirds] = useState(120);
+  const [avgWeightGrams, setAvgWeightGrams] = useState(1000);
+  const [feedType, setFeedType] = useState<FeedMixType>('home');
 
   const today = getTodayISO();
   const monthPrefix = today.slice(0, 7);
@@ -76,8 +87,8 @@ export function HomeDashboard({
         : nextDiff === 0
           ? nextName
           : te
-            ? `రోజుల్లో`
-            : `days`;
+            ? 'రోజుల్లో'
+            : 'days';
 
   const monthIncome = store.moneyEntries
     .filter((e) => e.date.startsWith(monthPrefix) && e.type === 'income')
@@ -87,13 +98,30 @@ export function HomeDashboard({
     .reduce((sum, e) => sum + e.amount, 0);
   const monthProfit = monthIncome - monthExpense;
 
-  const avgAgeWeeks =
-    store.batches.length > 0
-      ? Math.round(
-          store.batches.reduce((s, b) => s + getBatchAgeDays(b.startDate) / 7, 0) /
-            store.batches.length
-        )
-      : 6;
+  // Quick daily feed estimation
+  const perBirdGrams =
+    avgWeightGrams <= 300 ? 35 : avgWeightGrams <= 800 ? 75 : avgWeightGrams <= 1200 ? 95 : 115;
+  const totalDailyKg = (calcBirds * perBirdGrams) / 1000;
+  const grainsKg =
+    feedType === 'home'
+      ? Math.round(totalDailyKg * 0.62)
+      : feedType === 'commercial'
+        ? Math.round(totalDailyKg * 0.9)
+        : Math.round(totalDailyKg * 0.72);
+  const greensKg =
+    feedType === 'home'
+      ? Math.max(1, Math.round(totalDailyKg * 0.32))
+      : feedType === 'commercial'
+        ? Math.max(1, Math.round(totalDailyKg * 0.1))
+        : Math.max(1, Math.round(totalDailyKg * 0.25));
+  const dailyCostRs = Math.round(
+    totalDailyKg *
+      (feedType === 'home'
+        ? store.settings.feedPricePerKg * 0.75
+        : feedType === 'commercial'
+          ? store.settings.feedPricePerKg
+          : store.settings.feedPricePerKg * 0.88)
+  );
 
   const tasks = [
     {
@@ -118,11 +146,11 @@ export function HomeDashboard({
 
   return (
     <div className="space-y-4">
-      {/* Greeting Row with Farmer Circle Photo */}
+      {/* Greeting Row with Real Farmer Portrait Circle */}
       <div className="flex items-center justify-between gap-3 pt-1">
         <div className="min-w-0">
           <h1 className="text-[22px] font-bold leading-tight text-[#14532D]">
-            {te ? 'నమస్కారం, రైతు గారు!' : 'Namaskaram, Farmer!'}
+            {te ? 'నమస్కారం, రాజు గారు!' : 'Namaskaram, Raju Garu!'}
           </h1>
           <p className="mt-0.5 text-xs font-semibold text-[#4B5C50]">
             {te ? 'తెలంగాణ · వరంగల్' : 'Telangana · Warangal'}
@@ -132,16 +160,13 @@ export function HomeDashboard({
           type="button"
           onClick={() => onNavigate('settings')}
           aria-label="Farmer profile & settings"
-          className="h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-[#14532D] bg-[#14532D]/10 shadow-sm"
+          className="h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-[#14532D] bg-[#D9EAD3] shadow-sm"
         >
-          {/* Friendly village farmer portrait badge */}
-          <svg viewBox="0 0 64 64" className="h-full w-full">
-            <rect width="64" height="64" fill="#D9EAD3" />
-            <circle cx="32" cy="27" r="11" fill="#8D5524" />
-            <path d="M18 22c0-7 6-12 14-12s14 5 14 12H18z" fill="#FFF8E1" stroke="#14532D" strokeWidth="1.5" />
-            <path d="M14 58c2-11 9-17 18-17s16 6 18 17" fill="#14532D" />
-            <path d="M27 31c2.5 2 7.5 2 10 0" stroke="#FFF8E1" strokeWidth="1.6" strokeLinecap="round" fill="none" />
-          </svg>
+          <img
+            src={ASSETS.farmerAvatar}
+            alt="Telangana poultry farmer"
+            className="h-full w-full object-cover object-top"
+          />
         </button>
       </div>
 
@@ -215,7 +240,7 @@ export function HomeDashboard({
             {todayEggs}
           </p>
           <p className="mt-1 text-[10px] font-bold text-[#14532D]">
-            ▲ {te ? 'సేకరణ' : 'Collected'}
+            ▲ 67% {te ? 'సేకరణ' : 'laid'}
           </p>
         </button>
 
@@ -265,32 +290,155 @@ export function HomeDashboard({
         </div>
       </button>
 
-      {/* Feed Calculator Card matching reference */}
-      <button
-        type="button"
-        onClick={() => onNavigate('feed')}
-        className="ncare-card flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:border-[#14532D]/40"
-      >
-        <div className="min-w-0 flex-1">
-          <p className="text-[17px] font-bold text-[#14532D]">
-            {te ? 'మేత కాలిక్యులేటర్' : 'Feed Calculator'}
-          </p>
-          <p className="text-xs font-semibold text-[#4B5C50]">
-            {te
-              ? `Feed Calculator · సగటు ${avgAgeWeeks} వారాలు`
-              : `Avg age ${avgAgeWeeks} wks · Daily grains & cost`}
-          </p>
+      {/* Compact Interactive Feed Calculator Widget matching left reference phone */}
+      <section className="ncare-card p-4">
+        <div className="flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => onNavigate('feed')}
+            className="min-w-0 flex-1 text-left"
+          >
+            <h2 className="text-[17px] font-bold text-[#14532D]">
+              {te ? 'మేత కాలిక్యులేటర్' : 'Feed Calculator'}
+            </h2>
+            <p className="text-[11px] font-semibold text-[#4B5C50]">
+              {te ? 'Feed Calculator · సరైన మేత' : 'Daily ration & feed mix'}
+            </p>
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('feed')}
+            className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-[#EAE0C8]"
+          >
+            <img
+              src={ASSETS.feedGrains}
+              alt="Feed grains bowl"
+              className="h-full w-full object-cover"
+            />
+          </button>
         </div>
-        <div className="h-16 w-20 shrink-0 overflow-hidden rounded-2xl border border-[#EAE0C8]">
-          <img
-            src={ASSETS.feedGrains}
-            alt="Feed grains"
-            className="h-full w-full object-cover"
-          />
-        </div>
-      </button>
 
-      {/* Disease Check Offline Card */}
+        {/* Birds Count row */}
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl bg-[#FFFDF7] px-3 py-2 border border-[#F2E9D2]">
+          <div>
+            <p className="text-xs font-bold text-[#1A1F1C]">
+              {te ? 'కోళ్ల సంఖ్య' : 'Number of Chickens'}
+            </p>
+            <p className="text-[10px] text-[#4B5C50]">Number of Chickens</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCalcBirds((n) => Math.max(10, n - 10))}
+              aria-label="Decrease birds"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAE0C8] bg-white text-[#14532D]"
+            >
+              <Minus className="h-4 w-4" />
+            </button>
+            <span className="min-w-[38px] text-center text-base font-extrabold text-[#14532D] tabular-nums">
+              {calcBirds}
+            </span>
+            <button
+              type="button"
+              onClick={() => setCalcBirds((n) => Math.min(2000, n + 10))}
+              aria-label="Increase birds"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAE0C8] bg-white text-[#14532D]"
+            >
+              <Plus className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Avg Weight row */}
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-[#FFFDF7] px-3 py-2 border border-[#F2E9D2]">
+          <div>
+            <p className="text-xs font-bold text-[#1A1F1C]">
+              {te ? 'సగటు బరువు (గ్రా.)' : 'Average Weight (g)'}
+            </p>
+            <p className="text-[10px] text-[#4B5C50]">Average Weight (g)</p>
+          </div>
+          <select
+            value={avgWeightGrams}
+            onChange={(e) => setAvgWeightGrams(Number(e.target.value))}
+            aria-label="Average bird weight"
+            className="rounded-lg border border-[#EAE0C8] bg-white px-2.5 py-1.5 text-sm font-extrabold text-[#14532D] tabular-nums"
+          >
+            <option value={250}>250 {te ? 'గ్రా.' : 'g'}</option>
+            <option value={500}>500 {te ? 'గ్రా.' : 'g'}</option>
+            <option value={1000}>1000 {te ? 'గ్రా.' : 'g'}</option>
+            <option value={1500}>1500 {te ? 'గ్రా.' : 'g'}</option>
+          </select>
+        </div>
+
+        {/* 3-Way Feed Type Toggle */}
+        <div className="mt-3">
+          <p className="mb-1.5 text-[11px] font-bold text-[#4B5C50]">
+            {te ? 'మేత రకం' : 'Feed Type'}
+          </p>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: 'home', te: 'ఇంటి మేత', en: 'Home' },
+                { id: 'commercial', te: 'కమర్షియల్', en: 'Shop' },
+                { id: 'mixed', te: 'మిశ్రమం', en: 'Mixed' },
+              ] as const
+            ).map((opt) => {
+              const active = feedType === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFeedType(opt.id)}
+                  className={`min-h-[38px] rounded-xl text-xs font-bold transition-colors ${
+                    active
+                      ? 'bg-[#14532D] text-white shadow-xs'
+                      : 'border border-[#EAE0C8] bg-white text-[#4B5C50]'
+                  }`}
+                >
+                  {te ? opt.te : opt.en}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 3 Compact Result Tiles */}
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl bg-[#FFF8E1] p-2">
+            <Wheat className="mx-auto h-4 w-4 text-[#D97706]" />
+            <p className="mt-1 text-[10px] font-bold text-[#4B5C50]">
+              {te ? 'గింజలు' : 'Grains'}
+            </p>
+            <p className="text-sm font-extrabold text-[#14532D] tabular-nums">
+              {grainsKg} kg
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#DCFCE7] p-2">
+            <Leaf className="mx-auto h-4 w-4 text-[#14532D]" />
+            <p className="mt-1 text-[10px] font-bold text-[#4B5C50]">
+              {te ? 'ఆకుకూరలు' : 'Greens'}
+            </p>
+            <p className="text-sm font-extrabold text-[#14532D] tabular-nums">
+              {greensKg} kg
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('feed')}
+            className="rounded-xl bg-[#FFF3E0] p-2 transition-colors hover:bg-[#FFE8C2]"
+          >
+            <TrendingUp className="mx-auto h-4 w-4 text-[#FF7A00]" />
+            <p className="mt-1 text-[10px] font-bold text-[#4B5C50]">
+              {te ? 'రోజు ఖర్చు' : 'Daily Cost'}
+            </p>
+            <p className="text-sm font-extrabold text-[#C2410C] tabular-nums">
+              ₹{dailyCostRs}
+            </p>
+          </button>
+        </div>
+      </section>
+
+      {/* Common Diseases Card matching bottom of left reference phone */}
       <button
         type="button"
         onClick={() => onNavigate('offline-check')}
@@ -298,16 +446,16 @@ export function HomeDashboard({
       >
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFF3E0] text-[#FF7A00]">
-            <Stethoscope className="h-6 w-6" />
+            <AlertTriangle className="h-6 w-6" />
           </div>
           <div className="min-w-0">
-            <p className="text-[17px] font-bold text-[#14532D]">
-              {te ? 'వ్యాధి చెక్ (Offline)' : 'Disease Check (Offline)'}
+            <p className="text-[16px] font-bold text-[#14532D]">
+              {te ? 'సాధారణ వ్యాధులు' : 'Common Diseases'}
             </p>
             <p className="text-xs font-semibold text-[#4B5C50]">
               {te
-                ? 'లక్షణాలు ఎంచుకుని తక్షణ సలహా పొందండి'
-                : 'Select symptoms without internet'}
+                ? 'రాణికెట్ · గంబోరో · కాక్సిడియోసిస్'
+                : 'Ranikhet · Gumboro · Coccidiosis'}
             </p>
           </div>
         </div>

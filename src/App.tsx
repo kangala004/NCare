@@ -50,7 +50,7 @@ function loadStore(): NCareStore {
 
 export default function App() {
   const [store, setStore] = useState<NCareStore>(loadStore);
-  const [screen, setScreen] = useState<ScreenId>('home');
+  const [screen, setScreen] = useState<ScreenId>('settings');
   const [showAlerts, setShowAlerts] = useState(false);
   const [selectedBatchId, setSelectedBatchId] = useState<string>(
     store.batches[0]?.id || ''
@@ -261,8 +261,9 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#EBE6D5] sm:py-4">
       {/* Play Store Mobile Phone Width Shell */}
-      <div className="relative mx-auto min-h-screen w-full max-w-[430px] bg-[#FFF8E1] shadow-[0_10px_40px_rgba(20,83,45,0.18)] sm:min-h-[calc(100vh-2rem)] sm:overflow-hidden sm:rounded-[30px] sm:border sm:border-[#DDD5BC]">
-        {/* Top Header matching reference image */}
+      <div className="relative mx-auto min-h-screen w-full max-w-[430px] bg-[#FFFBF0] shadow-[0_10px_40px_rgba(20,83,45,0.18)] sm:min-h-[calc(100vh-2rem)] sm:overflow-hidden sm:rounded-[30px] sm:border sm:border-[#DDD5BC]">
+        {/* Top Header hidden on Screen 12 (Market & Settings) which renders edge-to-edge hero */}
+        {screen !== 'settings' && (
         <header className="sticky top-0 z-30 border-b border-[#EAE0C8] bg-[#FFF8E1]/95 px-3.5 py-2.5 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -345,29 +346,34 @@ export default function App() {
             </div>
           )}
         </header>
+        )}
 
         {/* Scrollable Screen Body */}
-        <main className="px-3.5 pb-24 pt-3">
-          <OfflineBanner
-            message={
-              te
-                ? 'ఆఫ్‌లైన్ మోడ్ — అన్ని రికార్డులు ఫోన్‌లో సేవ్ అవుతాయి.'
-                : 'Offline mode — Saved data works without internet.'
-            }
-          />
+        <main className={screen === 'settings' ? '' : 'px-3.5 pb-24 pt-3'}>
+          {screen !== 'settings' && (
+            <>
+              <OfflineBanner
+                message={
+                  te
+                    ? 'ఆఫ్‌లైన్ మోడ్ — అన్ని రికార్డులు ఫోన్‌లో సేవ్ అవుతాయి.'
+                    : 'Offline mode — Saved data works without internet.'
+                }
+              />
 
-          <div className="mb-2 empty:hidden">
-            <PWAInstallButton
-              installLabel={te ? 'NCare ఇన్‌స్టాల్' : 'Install NCare'}
-              iosTitle={te ? 'ఐఫోన్‌లో ఇన్‌స్టాల్ చేయండి' : 'Install on iPhone'}
-              iosSteps={
-                te
-                  ? 'Safariలో Share నొక్కి Add to Home Screen ఎంచుకోండి.'
-                  : 'Tap Share in Safari, then Add to Home Screen.'
-              }
-              closeLabel={te ? 'మూసివేయి' : 'Close'}
-            />
-          </div>
+              <div className="mb-2 empty:hidden">
+                <PWAInstallButton
+                  installLabel={te ? 'NCare ఇన్‌స్టాల్' : 'Install NCare'}
+                  iosTitle={te ? 'ఐఫోన్‌లో ఇన్‌స్టాల్ చేయండి' : 'Install on iPhone'}
+                  iosSteps={
+                    te
+                      ? 'Safariలో Share నొక్కి Add to Home Screen ఎంచుకోండి.'
+                      : 'Tap Share in Safari, then Add to Home Screen.'
+                  }
+                  closeLabel={te ? 'మూసివేయి' : 'Close'}
+                />
+              </div>
+            </>
+          )}
 
           {screen === 'home' && (
             <HomeDashboard
@@ -399,6 +405,7 @@ export default function App() {
                 setVaccineBatchId(id);
                 navigate('vaccines');
               }}
+              onNavigate={navigate}
               onLogDeath={handleLogDeath}
               onLogWeight={handleLogWeight}
               onDeleteBatch={handleDeleteBatch}
@@ -509,7 +516,8 @@ export default function App() {
           )}
         </main>
 
-        {/* White 5-Tab Bottom Navigation with Orange Center AI Doctor Button */}
+        {/* White 5-Tab Bottom Navigation with Orange Center AI Doctor Button (hidden on Screen 12 which uses exact 4-tab bar) */}
+        {screen !== 'settings' && (
         <nav
           aria-label="Bottom Navigation"
           className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-white pb-safe shadow-[0_-4px_18px_rgba(20,83,45,0.08)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
@@ -578,6 +586,7 @@ export default function App() {
             </button>
           </div>
         </nav>
+        )}
       </div>
     </div>
   );
