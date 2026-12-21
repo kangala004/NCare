@@ -1,0 +1,281 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const PORT = Number(process.env.PORT) || 3000;
+const app = express();
+
+// Allow reasonably sized compressed base64 images from mobile phones
+app.use(express.json({ limit: '8mb' }));
+
+const ai = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+});
+
+const BIRD_FLU_KEYWORDS = [
+  'sudden mass death',
+  'mass death',
+  'many chickens died',
+  'swollen blue comb',
+  'blue comb',
+  'purple comb',
+  'bird flu',
+  'avian influenza',
+  'ఆకస్మికంగా చాలా',
+  'అన్ని కోళ్లు చని',
+  'చాలా కోళ్లు చని',
+  'తల నీలంగా',
+  'జట్టు నీలంగా',
+  'నీలిరంగు',
+  'బర్డ్ ఫ్లూ',
+  'గుంపుగా చని',
+  'ఒకేసారి చని',
+];
+
+function hasBirdFluRedFlag(symptoms: string[], description: string): boolean {
+  const combined = [...symptoms, description].join(' ').toLowerCase();
+  return BIRD_FLU_KEYWORDS.some((kw) => combined.includes(kw.toLowerCase()));
+}
+
+const RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: {
+      type: 'string',
+      description: 'Short, calm 1-2 sentence plain summary of what might be happening.',
+    },
+    isBirdFluAlert: {
+      type: 'boolean',
+      description:
+        'True ONLY if symptoms strongly suggest avian influenza / bird flu (sudden mass deaths across flock, swollen blue/purple comb or wattles, sudden hemorrhage/neck twisting with high rapid mortality).',
+    },
+    birdFluAlertMessage: {
+      type: 'string',
+      description:
+        'Urgent red-alert message telling the farmer to stop moving birds, isolate flock, avoid touching dead birds barehanded, and contact the local Animal Husbandry Officer immediately. Empty string if isBirdFluAlert is false.',
+    },
+    possibleConditions: {
+      type: 'array',
+      description:
+        '2 to 4 possible country chicken conditions such as Ranikhet (Newcastle), Fowl Pox, Coccidiosis, CRD, Gumboro, or Marek’s disease.',
+      items: {
+        type: 'object',
+        properties: {
+          name: {
+            type: 'string',
+            description: 'Condition name in Telugu with English name in parentheses (or English when requested).',
+          },
+          likelihood: {
+            type: 'string',
+            description: 'One of: high, medium, low.',
+          },
+          reason: {
+            type: 'string',
+            description: 'Simple 1-sentence reason matching the selected symptoms or photo.',
+          },
+        },
+        required: ['name', 'likelihood', 'reason'],
+      },
+    },
+    firstAidSteps: {
+      type: 'array',
+      description:
+        '4 to 6 simple, practical non-drug first-aid and farm management steps (isolation, clean water, warmth, disinfection, hygiene, electrolytes/ORS without any drug/antibiotic dose).',
+      items: { type: 'string' },
+    },
+    whenToSeeVet: {
+      type: 'array',
+      description: '3 to 4 clear signs telling the farmer when to urgently consult a licensed veterinary doctor.',
+      items: { type: 'string' },
+    },
+    preventionTips: {
+      type: 'array',
+      description: '2 to 3 simple preventive tips for the remaining healthy birds.',
+      items: { type: 'string' },
+    },
+  },
+  required: [
+    'summary',
+    'isBirdFluAlert',
+    'birdFluAlertMessage',
+    'possibleConditions',
+    'firstAidSteps',
+    'whenToSeeVet',
+    'preventionTips',
+  ],
+};
+
+app.get('/api/health', (_req, res) => {
+  res.json({ status: 'ok' });
+});
+
+app.post('/api/symptom-check', async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const symptoms: string[] = Array.isArray(body.symptoms)
+      ? body.symptoms.filter((s: unknown): s is string => typeof s === 'string').slice(0, 20)
+      : [];
+    const description = typeof body.description === 'string' ? body.description.trim().slice(0, 2000) : '';
+    const language: 'te' | 'en' = body.language === 'en' ? 'en' : 'te';
+    const imageBase64 = typeof body.imageBase64 === 'string' ? body.imageBase64.trim() : '';
+    const imageMimeType = typeof body.imageMimeType === 'string' ? body.imageMimeType.trim() : '';
+
+    if (symptoms.length === 0 && !description && !imageBase64) {
+      res.status(400).json({
+        error:
+          language === 'te'
+            ? 'దయచేసి కనీసం ఒక లక్షణం ఎంచుకోండి లేదా సమస్యను రాయండి / ఫోటో పెట్టండి.'
+            : 'Please select at least one symptom, describe the issue, or attach a photo.',
+      });
+      return;
+    }
+
+    if (!process.env.GEMINI_API_KEY) {
+      res.status(503).json({
+        error:
+          language === 'te'
+            ? 'AI సేవకు కీ అందుబాటులో లేదు. Settings > Secrets లో GEMINI_API_KEY తనిఖీ చేయండి.'
+            : 'AI service key is not configured. Please check GEMINI_API_KEY in Settings > Secrets.',
+      });
+      return;
+    }
+
+    const allowedMimeTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+    const safeMimeType = imageMimeType === 'image/jpg' ? 'image/jpeg' : imageMimeType;
+    const hasValidImage = Boolean(imageBase64 && allowedMimeTypes.has(safeMimeType));
+
+    const systemInstruction =
+      language === 'te'
+        ? `You are a poultry health assistant for country chicken farmers in India. Reply only in simple Telugu. Never prescribe drug doses. Always advise consulting a licensed vet for serious cases.
+Additional strict rules:
+- Focus on common Indian free-range country chicken (నాటు కోళ్లు) conditions: రాణికెట్ (Ranikhet / Newcastle), కోడి అమ్మవారు (Fowl Pox), కాక్సిడియోసిస్ / రక్త విరేచనాలు (Coccidiosis), సీఆర్‌డీ / శ్వాసకోశ ఇబ్బంది (CRD), గంబోరో (Gumboro), మారెక్స్ (Marek's).
+- NEVER mention antibiotic names, milligram dosages, ml doses, or medicine prescriptions.
+- Only suggest safe farm management and supportive first aid (isolating sick birds, clean water, shade/warmth, dry clean litter, lime powder around shed, separating feeders/drinkers).
+- Set isBirdFluAlert to true if sudden mass deaths, swollen blue/purple comb, or suspected bird flu is mentioned or visible.
+- Keep sentences short and very easy to read for rural farmers.`
+        : `You are a poultry health assistant for country chicken farmers in India. Reply only in simple, clear English suitable for rural farmers. Never prescribe drug or antibiotic doses. Always advise consulting a licensed vet for serious cases.
+Additional strict rules:
+- Focus on common Indian free-range country chicken (Naatu Kollu) conditions: Ranikhet (Newcastle), Fowl Pox, Coccidiosis, CRD, Gumboro, Marek's disease.
+- NEVER mention antibiotic names, milligram dosages, ml doses, or medicine prescriptions.
+- Only suggest safe farm management and supportive first aid (isolating sick birds, clean drinking water, warmth/shade, clean dry bedding, biosecurity).
+- Set isBirdFluAlert to true if sudden mass deaths, swollen blue/purple comb, or suspected bird flu is mentioned or visible.
+- Keep sentences short and easy to understand.`;
+
+    const promptText = [
+      `Selected symptoms: ${symptoms.length > 0 ? symptoms.join(', ') : 'None selected'}`,
+      `Farmer description: ${description || 'Not provided'}`,
+      hasValidImage
+        ? 'An image of the chicken, comb, feathers, or droppings is attached. Examine visual signs carefully without guessing wildly.'
+        : 'No photo attached.',
+      'Return structured JSON matching the requested schema.',
+    ].join('\n');
+
+    const input: Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; mime_type: string; data: string }
+    > = [];
+
+    if (hasValidImage) {
+      input.push({
+        type: 'image',
+        mime_type: safeMimeType,
+        data: imageBase64,
+      });
+    }
+    input.push({ type: 'text', text: promptText });
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input,
+      system_instruction: systemInstruction,
+      store: false,
+      generation_config: {
+        thinking_level: 'low',
+      },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: RESPONSE_SCHEMA,
+      },
+    });
+
+    const rawText = interaction.output_text?.trim();
+    if (!rawText) {
+      throw new Error('Empty response received from Gemini');
+    }
+
+    const parsed = JSON.parse(rawText);
+    const localRedFlag = hasBirdFluRedFlag(symptoms, description);
+    const isBirdFluAlert = Boolean(parsed.isBirdFluAlert || localRedFlag);
+
+    const defaultAlertMsg =
+      language === 'te'
+        ? 'హెచ్చరిక! ఈ లక్షణాలు బర్డ్ ఫ్లూ (ఏవియన్ ఇన్ఫ్లుయెంజా) కావచ్చనే అనుమానం ఉంది. వెంటనే స్థానిక పశుసంవర్ధక అధికారి / వెటర్నరీ డాక్టర్‌ను సంప్రదించండి (హెల్ప్‌లైన్: 1962). చనిపోయిన కోళ్లను చేతులతో తాకకండి మరియు కోళ్లను ఇతర ప్రాంతాలకు పంపకండి.'
+        : 'URGENT ALERT: These symptoms may indicate Bird Flu (Avian Influenza). Contact your local Animal Husbandry Officer / Veterinary Doctor immediately (Helpline: 1962). Do not touch dead birds barehanded and do not move or sell any birds.';
+
+    res.json({
+      summary: typeof parsed.summary === 'string' ? parsed.summary : '',
+      isBirdFluAlert,
+      birdFluAlertMessage: isBirdFluAlert
+        ? (typeof parsed.birdFluAlertMessage === 'string' && parsed.birdFluAlertMessage.trim()) || defaultAlertMsg
+        : '',
+      possibleConditions: Array.isArray(parsed.possibleConditions) ? parsed.possibleConditions : [],
+      firstAidSteps: Array.isArray(parsed.firstAidSteps) ? parsed.firstAidSteps : [],
+      whenToSeeVet: Array.isArray(parsed.whenToSeeVet) ? parsed.whenToSeeVet : [],
+      preventionTips: Array.isArray(parsed.preventionTips) ? parsed.preventionTips : [],
+      disclaimer: 'ఇది సూచన మాత్రమే. వెటర్నరీ డాక్టర్‌ను సంప్రదించండి.',
+      disclaimerEn: 'This is guidance only. Please consult a licensed veterinary doctor.',
+    });
+  } catch (err: unknown) {
+    console.error('Symptom check error:', err);
+    const message = err instanceof Error ? err.message : 'Unexpected server error';
+    const isRateLimit = message.includes('429') || message.includes('RESOURCE_EXHAUSTED');
+    const isAuthError = message.includes('401') || message.includes('403') || message.includes('API_KEY_INVALID');
+
+    res.status(isRateLimit ? 429 : isAuthError ? 403 : 500).json({
+      error: isRateLimit
+        ? 'ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. కొద్దిసేపు ఆగి మళ్లీ ప్రయత్నించండి.'
+        : isAuthError
+          ? 'API కీ సమస్య ఉంది. Settings > Secrets లో API కీని తనిఖీ చేయండి.'
+          : 'సమాచారం విశ్లేషించలేకపోయాము. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.',
+      details: message,
+    });
+  }
+});
+
+async function startServer() {
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (isProd) {
+    const distPath = path.resolve(__dirname, 'dist');
+    if (fs.existsSync(distPath)) {
+      app.use(express.static(distPath));
+      app.use('*', (_req, res) => {
+        res.sendFile(path.join(distPath, 'index.html'));
+      });
+    }
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Naatu Kolla Doctor running on http://localhost:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});
