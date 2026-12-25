@@ -1,18 +1,33 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Bell,
+  LogOut,
   Mic,
 } from 'lucide-react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import {
+  deleteMarketAdFromCloud,
+  mapDocToMarketAd,
+  saveMarketAdToCloud,
+  toggleMarketAdSoldInCloud,
+} from './utils/marketAdsSync';
+import { AdDetailsScreen } from './components/ncare/AdDetailsScreen';
+import { AdPostScreen } from './components/ncare/AdPostScreen';
 import { AIDoctorHome } from './components/ncare/AIDoctorHome';
 import { AIScanCameraScreen } from './components/ncare/AIScanCameraScreen';
 import { AIScanResultScreen } from './components/ncare/AIScanResultScreen';
 import { BatchDetailScreen } from './components/ncare/BatchDetailScreen';
 import { BatchesScreen } from './components/ncare/BatchesScreen';
+import { CommunityChatScreen } from './components/ncare/CommunityChatScreen';
 import { EggRecordScreen } from './components/ncare/EggRecordScreen';
 import { NCareFeedCalculator } from './components/ncare/FeedCalculatorScreen';
 import { HomeDashboard } from './components/ncare/HomeDashboard';
+import { MarketScreen } from './components/ncare/MarketScreen';
 import { MoneyScreen } from './components/ncare/MoneyScreen';
 import { MortalityRecordScreen } from './components/ncare/MortalityRecordScreen';
+import { MyAdsScreen } from './components/ncare/MyAdsScreen';
 import { OfflineDiseaseCheckScreen } from './components/ncare/OfflineDiseaseCheckScreen';
 import { PlansAndShopScreen } from './components/ncare/PlansAndShopScreen';
 import { RoosterLogo } from './components/ncare/RoosterLogo';
@@ -23,6 +38,7 @@ import { VaccinationScreen } from './components/ncare/VaccinationScreen';
 import { VetLocatorScreen } from './components/ncare/VetLocatorScreen';
 import { WeightTrackingScreen } from './components/ncare/WeightTrackingScreen';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
+import { createInitialMarketAds } from './data/marketAdsData';
 import {
   ASSETS,
   createInitialNCareStore,
@@ -33,10 +49,12 @@ import {
 import type {
   AIScanResultData,
   Batch,
+  EggBookingRecord,
   EggBreakdown,
   EggTypeKey,
   FarmerProfile,
   IncubatorRecord,
+  MarketAd,
   MoneyEntry,
   NCareSettings,
   NCareStore,
@@ -51,9 +69,14 @@ import type { ParsedVoiceCommand } from './utils/teluguVoiceParser';
 function loadStore(): NCareStore {
   const existing = readStorage<NCareStore | null>(NCARE_STORAGE_KEY, null);
   if (existing && Array.isArray(existing.batches)) {
-    return existing;
+    return existing.marketAds !== undefined
+      ? existing
+      : { ...existing, marketAds: createInitialMarketAds() };
   }
-  const initial = createInitialNCareStore();
+  const initial: NCareStore = {
+    ...createInitialNCareStore(),
+    marketAds: createInitialMarketAds(),
+  };
   writeStorage(NCARE_STORAGE_KEY, initial);
   return initial;
 }
@@ -61,11 +84,16 @@ function loadStore(): NCareStore {
 export default function App() {
   const [store, setStore] = useState<NCareStore>(loadStore);
   const [authStage, setAuthStage] = useState<'splash' | 'login' | 'app'>('splash');
-  const [screen, setScreen] = useState<ScreenId>('settings');
+  const [screen, setScreen] = useState<ScreenId>('home');
   const [showAlerts, setShowAlerts] = useState(false);
   const [showVoice, setShowVoice] = useState(false);
+  const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const [voiceToast, setVoiceToast] = useState('');
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudAds, setCloudAds] = useState<MarketAd[]>([]);
+  const [cloudSigningIn, setCloudSigningIn] = useState(false);
+  const [cloudError, setCloudError] = useState('');
   const [selectedBatchId, setSelectedBatchId] = useState<string>(
     store.batches[0]?.id || ''
   );
@@ -73,6 +101,9 @@ export default function App() {
     store.batches[0]?.id || ''
   );
   const [scanType, setScanType] = useState<ScanType>('chicken');
+  const [selectedAdId, setSelectedAdId] = useState<string>('');
+  const [editingAdId, setEditingAdId] = useState<string | null>(null);
+  const [adDetailBackScreen, setAdDetailBackScreen] = useState<'market' | 'my-ads'>('market');
   const [pendingScan, setPendingScan] = useState<{
     photoDataUrl: string;
     result: AIScanResultData;
@@ -93,6 +124,67 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
   }, []);
 
+  useEffect(() => {
+    const unsubAuth = onAuthStateChanged(auth, (u) => {
+      setCloudUser(u);
+      if (!u) {
+        setCloudAds([]);
+      }
+    });
+    return unsubAuth;
+  }, []);
+
+  useEffect(() => {
+    if (!cloudUser || !cloudUser.emailVerified) {
+      setCloudAds([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'marketAds'),
+      orderBy('createdAt', 'desc'),
+      limit(60)
+    );
+
+    const unsub = onSnapshot(
+      q,
+      (snap) => {
+        const mapped = snap.docs.map((d) => mapDocToMarketAd(d.id, d.data(), cloudUser.uid));
+        setCloudAds(mapped);
+        setCloudError('');
+      },
+      (err) => {
+        setCloudError(te ? 'లైవ్ మార్కెట్ లోడ్ కాలేదు.' : 'Could not load live market ads.');
+        try {
+          handleFirestoreError(err, OperationType.LIST, 'marketAds');
+        } catch {
+          // structured error already logged
+        }
+      }
+    );
+
+    return unsub;
+  }, [cloudUser, te]);
+
+  const handleCloudSignIn = async () => {
+    setCloudSigningIn(true);
+    setCloudError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+      setVoiceToast(te ? 'లైవ్ మార్కెట్ సింక్ ఆన్!' : 'Live Market Sync enabled!');
+      window.setTimeout(() => setVoiceToast(''), 2800);
+    } catch (err) {
+      const code = String((err as { code?: string })?.code || '');
+      if (code === 'auth/popup-closed-by-user') {
+        setCloudError(te ? 'లాగిన్ విండో మూసివేయబడింది.' : 'Sign-in closed.');
+      } else {
+        setCloudError(te ? 'Google లాగిన్ కాలేదు.' : 'Google sign-in failed.');
+      }
+    } finally {
+      setCloudSigningIn(false);
+    }
+  };
+
   const navigate = (next: ScreenId) => {
     setShowAlerts(false);
     setScreen(next);
@@ -111,7 +203,11 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    setShowLogoutConfirm(false);
+    setShowAlerts(false);
+    setShowVoice(false);
     setStore((prev) => ({ ...prev, farmerProfile: undefined }));
+    signOut(auth).catch(() => {});
     setAuthStage('login');
   };
 
@@ -350,6 +446,28 @@ export default function App() {
     }));
   };
 
+  const handleSaveEggBooking = (booking: EggBookingRecord) => {
+    setStore((prev) => ({
+      ...prev,
+      eggBookings: [booking, ...(prev.eggBookings || [])].slice(0, 25),
+    }));
+    setVoiceToast(
+      te ? 'WhatsApp బుకింగ్ సేవ్ అయింది!' : 'WhatsApp booking saved!'
+    );
+    window.setTimeout(() => setVoiceToast(''), 2600);
+  };
+
+  const handleDeleteEggBooking = (id: string) => {
+    setStore((prev) => ({
+      ...prev,
+      eggBookings: (prev.eggBookings || []).filter((b) => b.id !== id),
+    }));
+  };
+
+  const handleChangeBookingWhatsApp = (phone: string) => {
+    setStore((prev) => ({ ...prev, bookingWhatsAppNumber: phone }));
+  };
+
   const handleTogglePremium = (next: boolean) => {
     setStore((prev) => ({ ...prev, isPremium: next }));
   };
@@ -366,6 +484,98 @@ export default function App() {
       ...prev,
       shopOrders: (prev.shopOrders || []).filter((o) => o.id !== id),
     }));
+  };
+
+  const handleSaveMarketAd = (ad: MarketAd) => {
+    const isEdit = Boolean(editingAdId);
+    const prevCloudMatch = cloudAds.find((a) => a.id === ad.id);
+    const canSync = Boolean(cloudUser && cloudUser.emailVerified);
+    const enrichedAd: MarketAd = canSync
+      ? { ...ad, ownerUid: cloudUser!.uid, isCloud: true, isMine: true }
+      : ad;
+
+    setStore((prev) => {
+      const current = prev.marketAds || [];
+      const exists = current.some((a) => a.id === enrichedAd.id);
+      const next = exists
+        ? current.map((a) => (a.id === enrichedAd.id ? enrichedAd : a))
+        : [enrichedAd, ...current];
+      const mineCount = next.filter((a) => a.isMine).length;
+      return {
+        ...prev,
+        marketAds: next.map((a) => (a.isMine ? { ...a, ownerTotalAds: mineCount } : a)),
+      };
+    });
+
+    if (canSync && cloudUser) {
+      void saveMarketAdToCloud(enrichedAd, cloudUser, Boolean(prevCloudMatch))
+        .then(() => {
+          setVoiceToast(
+            isEdit
+              ? te ? 'లైవ్ ప్రకటన అప్‌డేట్ అయింది!' : 'Live ad updated!'
+              : te ? 'లైవ్ ప్రకటన ప్రచురించబడింది!' : 'Live ad published!'
+          );
+          window.setTimeout(() => setVoiceToast(''), 2800);
+        })
+        .catch((err) => {
+          if (err instanceof Error && err.message === 'INVALID_PHONE') {
+            setVoiceToast(te ? 'ఫోన్‌లో సేవ్ అయింది (లైవ్‌కు సరైన నంబర్ ఇవ్వండి)' : 'Saved locally (valid 10-digit phone needed for live)');
+          } else {
+            setVoiceToast(te ? 'ఫోన్‌లో సేవ్ అయింది (లైవ్ సింక్ కాలేదు)' : 'Saved locally (cloud sync failed)');
+          }
+          window.setTimeout(() => setVoiceToast(''), 3200);
+        });
+    } else {
+      setVoiceToast(
+        isEdit
+          ? te ? 'ప్రకటన మార్చబడింది!' : 'Ad updated!'
+          : te ? 'కొత్త ప్రకటన సేవ్ అయింది!' : 'Ad saved locally!'
+      );
+      window.setTimeout(() => setVoiceToast(''), 2800);
+    }
+
+    setEditingAdId(null);
+    navigate('my-ads');
+  };
+
+  const handleToggleAdSold = (adId: string) => {
+    const cloudMatch = cloudAds.find((a) => a.id === adId);
+    const localMatch = (store.marketAds || []).find((a) => a.id === adId);
+    const target = cloudMatch || localMatch;
+    const nextStatus: 'active' | 'sold' = target?.status === 'sold' ? 'active' : 'sold';
+
+    setStore((prev) => ({
+      ...prev,
+      marketAds: (prev.marketAds || []).map((a) =>
+        a.id === adId ? { ...a, status: nextStatus } : a
+      ),
+    }));
+
+    if (cloudUser && cloudUser.emailVerified && cloudMatch && cloudMatch.ownerUid === cloudUser.uid) {
+      void toggleMarketAdSoldInCloud(adId, nextStatus).catch(() => {
+        setVoiceToast(te ? 'లైవ్ అప్‌డేట్ కాలేదు.' : 'Live status update failed.');
+        window.setTimeout(() => setVoiceToast(''), 2500);
+      });
+    }
+  };
+
+  const handleDeleteMarketAd = (adId: string) => {
+    const cloudMatch = cloudAds.find((a) => a.id === adId);
+
+    setStore((prev) => ({
+      ...prev,
+      marketAds: (prev.marketAds || []).filter((a) => a.id !== adId),
+    }));
+
+    if (cloudUser && cloudUser.emailVerified && cloudMatch && cloudMatch.ownerUid === cloudUser.uid) {
+      void deleteMarketAdFromCloud(adId).catch(() => {
+        setVoiceToast(te ? 'లైవ్ డిలీట్ కాలేదు.' : 'Live delete failed.');
+        window.setTimeout(() => setVoiceToast(''), 2500);
+      });
+    }
+
+    setVoiceToast(te ? 'ప్రకటన తొలగించబడింది.' : 'Ad deleted.');
+    window.setTimeout(() => setVoiceToast(''), 2500);
   };
 
   const handleAddMoney = (entry: MoneyEntry) => {
@@ -404,7 +614,7 @@ export default function App() {
 
   const handleResetSample = () => {
     const sample = createInitialNCareStore();
-    setStore({ ...sample, settings: store.settings });
+    setStore({ ...sample, marketAds: createInitialMarketAds(), settings: store.settings });
     navigate('home');
   };
 
@@ -412,6 +622,7 @@ export default function App() {
     setStore({
       batches: [],
       eggRecords: {},
+      marketAds: [],
       moneyEntries: [],
       scanHistory: [],
       dailyTasks: { date: getTodayISO(), feedDone: false, waterDone: false, eggsDone: false },
@@ -448,8 +659,49 @@ export default function App() {
     screen === 'ai-scan-result' ||
     screen === 'offline-check' ||
     screen === 'vet-locator';
-  const isEggsActive = screen === 'eggs';
+  const isMarketFlow =
+    screen === 'market' ||
+    screen === 'ad-detail' ||
+    screen === 'my-ads' ||
+    screen === 'ad-post';
+  const hasCustomHeader = screen === 'settings' || isMarketFlow || screen === 'community-chat';
+  const isMarketActive = isMarketFlow;
   const isMoneyActive = screen === 'money';
+  const marketAds = useMemo(() => {
+    const localAds = store.marketAds || [];
+    const seen = new Set<string>();
+    const combined: MarketAd[] = [];
+    for (const cAd of cloudAds) {
+      seen.add(cAd.id);
+      combined.push(cAd);
+    }
+    for (const lAd of localAds) {
+      if (!seen.has(lAd.id)) {
+        seen.add(lAd.id);
+        combined.push(lAd);
+      }
+    }
+    const mineCount = combined.filter((a) => a.isMine).length;
+    const ownerCounts = new Map<string, number>();
+    combined.forEach((a) => {
+      if (a.ownerUid) {
+        ownerCounts.set(a.ownerUid, (ownerCounts.get(a.ownerUid) || 0) + 1);
+      }
+    });
+    return combined.map((a) => ({
+      ...a,
+      ownerTotalAds: a.ownerUid
+        ? ownerCounts.get(a.ownerUid) || 1
+        : a.isMine
+          ? Math.max(1, mineCount)
+          : a.ownerTotalAds,
+    }));
+  }, [cloudAds, store.marketAds]);
+
+  const activeAd = marketAds.find((a) => a.id === selectedAdId) || marketAds[0];
+  const editingAd = editingAdId
+    ? marketAds.find((a) => a.id === editingAdId) || null
+    : null;
 
   return (
     <div className="min-h-screen bg-[#EBE6D5] sm:py-4">
@@ -497,23 +749,23 @@ export default function App() {
           />
         ) : (
         <>
-        {/* Top Header hidden on Screen 12 (Market & Settings) which renders edge-to-edge hero */}
-        {screen !== 'settings' && (
-        <header className="sticky top-0 z-30 border-b border-[#EAE0C8] bg-[#FFF8E1]/95 px-3.5 py-2.5 backdrop-blur-md">
+        {/* Top Header hidden on Screen 12, Market flow & Community Chat which render their own custom headers */}
+        {!hasCustomHeader && (
+        <header className="sticky top-0 z-30 border-b border-[#EAE0C8] bg-[#FFF8E1]/95 px-3 py-2 backdrop-blur-md">
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => navigate('home')}
-              className="flex min-w-0 items-center gap-2.5 text-left"
+              className="flex min-w-0 items-center gap-2 text-left"
             >
-              <RoosterLogo size={38} />
+              <RoosterLogo size={32} />
               <div className="min-w-0">
-                <p className="text-[20px] font-extrabold leading-none tracking-tight">
-                  <span className="text-[#14532D]">N</span>
-                  <span className="text-[#FF7A00]">Care</span>
+                <p className="text-[17px] font-extrabold leading-none tracking-tight">
+                  <span className="text-[#14532D]">SV </span>
+                  <span className="text-[#FF7A00]">Farms</span>
                 </p>
-                <p className="truncate text-[10px] font-bold text-[#14532D]">
-                  Nattu Kodi Care - నాటు కోడి సంరక్షణ
+                <p className="truncate text-[9.5px] font-bold text-[#14532D]">
+                  Nattu Kodi Care / నాటుకోడి కేర్
                 </p>
               </div>
             </button>
@@ -523,14 +775,14 @@ export default function App() {
                 type="button"
                 onClick={() => setShowVoice(true)}
                 aria-label={te ? 'తెలుగు వాయిస్ ఎంట్రీ' : 'Telugu Voice Entry'}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FF7A00] text-white shadow-xs"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FF7A00] text-white shadow-xs"
               >
-                <Mic className="h-4.5 w-4.5" />
+                <Mic className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 onClick={toggleLanguage}
-                className="min-h-[34px] rounded-xl border border-[#14532D]/20 bg-white px-2.5 text-[11px] font-extrabold text-[#14532D]"
+                className="min-h-[30px] rounded-lg border border-[#14532D]/20 bg-white px-2 text-[10.5px] font-extrabold text-[#14532D]"
               >
                 {te ? 'TE' : 'EN'}
               </button>
@@ -538,11 +790,11 @@ export default function App() {
                 type="button"
                 onClick={() => setShowAlerts((prev) => !prev)}
                 aria-label="Notifications"
-                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-[#EAE0C8] bg-white text-[#14532D]"
+                className="relative flex h-8 w-8 items-center justify-center rounded-full border border-[#EAE0C8] bg-white text-[#14532D]"
               >
-                <Bell className="h-5 w-5" />
+                <Bell className="h-4 w-4" />
                 {dueAlerts.length > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#FF7A00] text-[9px] font-bold text-white">
+                  <span className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#FF7A00] text-[8.5px] font-bold text-white">
                     {dueAlerts.length}
                   </span>
                 )}
@@ -592,8 +844,8 @@ export default function App() {
         )}
 
         {/* Scrollable Screen Body */}
-        <main className={screen === 'settings' ? '' : 'px-3.5 pb-24 pt-3'}>
-          {screen !== 'settings' && (
+        <main className={hasCustomHeader ? '' : 'px-3.5 pb-24 pt-3'}>
+          {!hasCustomHeader && (
             <>
               <OfflineBanner
                 message={
@@ -605,7 +857,7 @@ export default function App() {
 
               <div className="mb-2 empty:hidden">
                 <PWAInstallButton
-                  installLabel={te ? 'NCare ఇన్‌స్టాల్' : 'Install NCare'}
+                  installLabel={te ? 'SV Farms ఇన్‌స్టాల్' : 'Install SV Farms'}
                   iosTitle={te ? 'ఐఫోన్‌లో ఇన్‌స్టాల్ చేయండి' : 'Install on iPhone'}
                   iosSteps={
                     te
@@ -624,6 +876,8 @@ export default function App() {
               language={language}
               onNavigate={navigate}
               onOpenVoice={() => setShowVoice(true)}
+              onOpenLogin={() => setAuthStage('login')}
+              onLogout={() => setShowLogoutConfirm(true)}
               onToggleTask={handleToggleTask}
             />
           )}
@@ -781,10 +1035,16 @@ export default function App() {
               incubatorRecords={store.incubatorRecords || []}
               eggPriceEach={store.settings.eggPriceEach}
               language={language}
+              farmerProfile={store.farmerProfile}
+              eggBookings={store.eggBookings || []}
+              bookingWhatsAppNumber={store.bookingWhatsAppNumber || '9848012345'}
               onSaveEggBreakdown={handleSaveEggBreakdown}
               onAddIncubator={handleAddIncubator}
               onUpdateIncubatorHatched={handleUpdateIncubatorHatched}
               onDeleteIncubator={handleDeleteIncubator}
+              onSaveEggBooking={handleSaveEggBooking}
+              onDeleteEggBooking={handleDeleteEggBooking}
+              onChangeBookingWhatsApp={handleChangeBookingWhatsApp}
               onOpenVoice={() => setShowVoice(true)}
             />
           )}
@@ -798,6 +1058,82 @@ export default function App() {
             />
           )}
 
+          {screen === 'market' && (
+            <MarketScreen
+              ads={marketAds}
+              language={language}
+              cloudSignedIn={Boolean(cloudUser && cloudUser.emailVerified)}
+              cloudAdsCount={cloudAds.length}
+              cloudSigningIn={cloudSigningIn}
+              cloudError={cloudError}
+              onCloudSignIn={handleCloudSignIn}
+              onBack={() => navigate('home')}
+              onSelectAd={(id) => {
+                setSelectedAdId(id);
+                setAdDetailBackScreen('market');
+                navigate('ad-detail');
+              }}
+              onOpenMyAds={() => navigate('my-ads')}
+              onOpenAdPost={() => {
+                setEditingAdId(null);
+                navigate('ad-post');
+              }}
+            />
+          )}
+
+          {screen === 'ad-detail' && activeAd && (
+            <AdDetailsScreen
+              ad={activeAd}
+              language={language}
+              onBack={() => navigate(adDetailBackScreen)}
+            />
+          )}
+
+          {screen === 'my-ads' && (
+            <MyAdsScreen
+              ads={marketAds}
+              language={language}
+              onBack={() => navigate('market')}
+              onNewAd={() => {
+                setEditingAdId(null);
+                navigate('ad-post');
+              }}
+              onEditAd={(ad) => {
+                setEditingAdId(ad.id);
+                navigate('ad-post');
+              }}
+              onSelectAd={(id) => {
+                setSelectedAdId(id);
+                setAdDetailBackScreen('my-ads');
+                navigate('ad-detail');
+              }}
+              onToggleSold={handleToggleAdSold}
+              onDeleteAd={handleDeleteMarketAd}
+            />
+          )}
+
+          {screen === 'ad-post' && (
+            <AdPostScreen
+              language={language}
+              editingAd={editingAd}
+              farmerProfile={store.farmerProfile}
+              isCloudSignedIn={Boolean(cloudUser && cloudUser.emailVerified)}
+              onBack={() => {
+                setEditingAdId(null);
+                navigate('market');
+              }}
+              onSaveAd={handleSaveMarketAd}
+            />
+          )}
+
+          {screen === 'community-chat' && (
+            <CommunityChatScreen
+              language={language}
+              farmerProfile={store.farmerProfile}
+              onBack={() => navigate('home')}
+            />
+          )}
+
           {screen === 'settings' && (
             <SettingsScreen
               settings={store.settings}
@@ -808,7 +1144,7 @@ export default function App() {
               onClearAll={handleClearAll}
               onOpenLogin={() => setAuthStage('login')}
               onReplaySplash={() => setAuthStage('splash')}
-              onLogout={handleLogout}
+              onLogout={() => setShowLogoutConfirm(true)}
             />
           )}
         </main>
@@ -819,7 +1155,7 @@ export default function App() {
           aria-label="Bottom Navigation"
           className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-white pb-safe shadow-[0_-4px_18px_rgba(20,83,45,0.08)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
         >
-          <div className="grid h-[74px] grid-cols-5 items-center px-1">
+          <div className="grid h-[64px] grid-cols-5 items-center px-1">
             <button
               type="button"
               onClick={() => navigate('home')}
@@ -830,14 +1166,14 @@ export default function App() {
               <img
                 src={NAV_ICONS.home}
                 alt=""
-                className={`h-7 w-7 object-contain transition-transform ${
-                  isHomeActive ? 'scale-110 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+                className={`h-6 w-6 object-contain transition-transform ${
+                  isHomeActive ? 'scale-105 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
                 }`}
               />
-              <span className={`text-[10px] ${isHomeActive ? 'font-extrabold' : 'font-bold'}`}>
+              <span className={`text-[9.5px] ${isHomeActive ? 'font-extrabold' : 'font-bold'}`}>
                 {te ? 'హోమ్' : 'Home'}
               </span>
-              {isHomeActive && <span className="absolute bottom-0.5 h-[3px] w-8 rounded-full bg-[#14532D]" />}
+              {isHomeActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
             </button>
 
             <button
@@ -850,14 +1186,14 @@ export default function App() {
               <img
                 src={NAV_ICONS.batch}
                 alt=""
-                className={`h-7 w-7 object-contain transition-transform ${
-                  isBatchActive ? 'scale-110 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+                className={`h-6 w-6 object-contain transition-transform ${
+                  isBatchActive ? 'scale-105 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
                 }`}
               />
-              <span className={`text-[10px] ${isBatchActive ? 'font-extrabold' : 'font-bold'}`}>
+              <span className={`text-[9.5px] ${isBatchActive ? 'font-extrabold' : 'font-bold'}`}>
                 Batch
               </span>
-              {isBatchActive && <span className="absolute bottom-0.5 h-[3px] w-8 rounded-full bg-[#14532D]" />}
+              {isBatchActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
             </button>
 
             {/* Elevated Orange Center AI Doctor Button with real PNG icon */}
@@ -867,39 +1203,39 @@ export default function App() {
               className="flex flex-col items-center justify-center"
             >
               <div
-                className={`-mt-6 flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border-4 border-white bg-[#FFF3E0] shadow-[0_6px_16px_rgba(255,122,0,0.42)] ring-2 ${
+                className={`-mt-5 flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-[3px] border-white bg-[#FFF3E0] shadow-[0_5px_14px_rgba(255,122,0,0.38)] ring-2 ${
                   isAIActive ? 'ring-[#14532D]' : 'ring-[#FF7A00]/75'
                 }`}
               >
                 <img
                   src={NAV_ICONS.aiDoctor}
                   alt="AI Doctor"
-                  className="h-11 w-11 object-contain"
+                  className="h-9 w-9 object-contain"
                 />
               </div>
-              <span className={`mt-0.5 text-[10px] font-extrabold ${isAIActive ? 'text-[#FF7A00]' : 'text-[#1A1F1C]'}`}>
+              <span className={`mt-0.5 text-[9.5px] font-extrabold ${isAIActive ? 'text-[#FF7A00]' : 'text-[#1A1F1C]'}`}>
                 AI Doctor
               </span>
             </button>
 
             <button
               type="button"
-              onClick={() => navigate('eggs')}
+              onClick={() => navigate('market')}
               className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
-                isEggsActive ? 'text-[#14532D]' : 'text-[#64746B]'
+                isMarketActive ? 'text-[#14532D]' : 'text-[#64746B]'
               }`}
             >
               <img
-                src={NAV_ICONS.eggs}
+                src={NAV_ICONS.market}
                 alt=""
-                className={`h-7 w-7 object-contain transition-transform ${
-                  isEggsActive ? 'scale-110 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+                className={`h-6 w-6 object-contain transition-transform ${
+                  isMarketActive ? 'scale-105 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
                 }`}
               />
-              <span className={`text-[10px] ${isEggsActive ? 'font-extrabold' : 'font-bold'}`}>
-                {te ? 'గుడ్లు' : 'Eggs'}
+              <span className={`text-[9.5px] ${isMarketActive ? 'font-extrabold' : 'font-bold'}`}>
+                {te ? 'మార్కెట్' : 'Market'}
               </span>
-              {isEggsActive && <span className="absolute bottom-0.5 h-[3px] w-8 rounded-full bg-[#14532D]" />}
+              {isMarketActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
             </button>
 
             <button
@@ -912,14 +1248,14 @@ export default function App() {
               <img
                 src={NAV_ICONS.money}
                 alt=""
-                className={`h-7 w-7 object-contain transition-transform ${
-                  isMoneyActive ? 'scale-110 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+                className={`h-6 w-6 object-contain transition-transform ${
+                  isMoneyActive ? 'scale-105 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
                 }`}
               />
-              <span className={`text-[10px] ${isMoneyActive ? 'font-extrabold' : 'font-bold'}`}>
+              <span className={`text-[9.5px] ${isMoneyActive ? 'font-extrabold' : 'font-bold'}`}>
                 {te ? 'డబ్బు' : 'Money'}
               </span>
-              {isMoneyActive && <span className="absolute bottom-0.5 h-[3px] w-8 rounded-full bg-[#14532D]" />}
+              {isMoneyActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
             </button>
           </div>
         </nav>
@@ -933,6 +1269,48 @@ export default function App() {
             onClose={() => setShowVoice(false)}
             onExecute={handleExecuteVoiceCommand}
           />
+        )}
+
+        {/* Logout Confirmation Modal */}
+        {showLogoutConfirm && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+            onClick={() => setShowLogoutConfirm(false)}
+          >
+            <div
+              className="w-full max-w-[340px] rounded-[24px] bg-[#FFFBF0] p-5 text-center shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FEF2F2] text-[#B91C1C]">
+                <LogOut className="h-6 w-6" />
+              </div>
+              <h2 className="mt-3 text-lg font-extrabold text-[#14532D]">
+                {te ? 'లాగ్ అవుట్ చేయాలా?' : 'Logout?'}
+              </h2>
+              <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
+                {te
+                  ? 'మీ బ్యాచ్‌లు, గుడ్లు మరియు డబ్బు రికార్డులన్నీ ఈ ఫోన్‌లో సురక్షితంగా ఉంటాయి.'
+                  : 'Your batches, eggs, and money records stay safely saved on this device.'}
+              </p>
+              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowLogoutConfirm(false)}
+                  className="min-h-[46px] rounded-2xl border border-[#14532D]/20 bg-white text-sm font-extrabold text-[#14532D]"
+                >
+                  {te ? 'రద్దు' : 'Cancel'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#DC2626] text-sm font-extrabold text-white shadow-sm"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>{te ? 'లాగ్ అవుట్' : 'Logout'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* Voice Saved Toast */}

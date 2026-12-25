@@ -1,6 +1,6 @@
 {
   "name": "నాటు కోళ్ల డాక్టర్ — Naatu Kolla Doctor",
   "description": "Mobile-first poultry health, vaccination schedule, chick care, feed calculator, and farm tracker for rural Telugu-speaking free-range country chicken farmers.",
-  "requestFramePermissions": ["microphone"],
+  "requestFramePermissions": ["microphone", "geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

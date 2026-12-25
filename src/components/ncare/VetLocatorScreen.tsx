@@ -20,6 +20,7 @@ import {
   Star,
 } from 'lucide-react';
 import type { Language } from '../../types';
+import { requestCurrentGps } from '../../utils/gps';
 
 type StoreFilter = 'all' | 'vet' | 'medical' | 'hatchery';
 
@@ -447,20 +448,11 @@ export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
   const gpsAttemptedRef = useRef(false);
 
   const requestGPSLocation = (silentOnFail: boolean) => {
-    if (!navigator.geolocation) {
-      setGpsReady(true);
-      if (!silentOnFail) {
-        setErrorMsg(
-          te ? 'ఈ ఫోన్‌లో GPS అందుబాటులో లేదు.' : 'GPS is not supported on this device.'
-        );
-      }
-      return;
-    }
     setLocating(true);
     if (!silentOnFail) setErrorMsg('');
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCenter({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+    requestCurrentGps(
+      (coords) => {
+        setCenter(coords);
         setAreaQuery('');
         setSearchInput('');
         setLocationLabel(
@@ -470,18 +462,15 @@ export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
         setLocating(false);
         setGpsReady(true);
       },
-      () => {
+      (msg) => {
         setLocating(false);
         setGpsReady(true);
         if (!silentOnFail) {
-          setErrorMsg(
-            te
-              ? 'GPS అనుమతి ఇవ్వలేదు. పైన మీ ఊరు/మండలం పేరు టైప్ చేసి వెతకండి.'
-              : 'Location permission denied. Type your town/city above to search.'
-          );
+          setErrorMsg(msg);
         }
       },
-      { enableHighAccuracy: false, timeout: 5500, maximumAge: 60000 }
+      te,
+      { highAccuracy: false }
     );
   };
 

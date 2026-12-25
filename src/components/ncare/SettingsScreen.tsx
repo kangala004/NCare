@@ -8,6 +8,7 @@ import {
   Globe,
   Headphones,
   Info,
+  LogOut,
   MapPin,
   PhoneCall,
   RotateCcw,
@@ -402,12 +403,12 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={() => setActiveModal('settings')}
-              className="flex min-h-[58px] w-full items-center justify-between gap-3 py-2 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Settings className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
                 <div>
-                  <p className="text-[16px] font-bold leading-tight text-[#1A1F1C]">
+                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
                     సెట్టింగ్స్
                   </p>
                   <p className="text-[12px] font-medium text-[#6B7280]">Settings</p>
@@ -420,12 +421,12 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={() => onNavigate('vaccines')}
-              className="flex min-h-[58px] w-full items-center justify-between gap-3 py-2 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Bell className="h-5 w-5 shrink-0 fill-[#52525B] text-[#52525B]" strokeWidth={1.8} />
                 <div>
-                  <p className="text-[16px] font-bold leading-tight text-[#1A1F1C]">
+                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
                     అలర్ట్‌లు
                   </p>
                   <p className="text-[12px] font-medium text-[#6B7280]">Alerts</p>
@@ -438,12 +439,12 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={toggleLang}
-              className="flex min-h-[58px] w-full items-center justify-between gap-3 py-2 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Globe className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
                 <div>
-                  <p className="text-[16px] font-bold leading-tight text-[#1A1F1C]">
+                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
                     {te ? 'భాష: తెలుగు' : 'Language: English'}
                   </p>
                   <p className="text-[12px] font-medium text-[#6B7280]">
@@ -461,12 +462,12 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={() => setActiveModal('help')}
-              className="flex min-h-[58px] w-full items-center justify-between gap-3 py-2 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Headphones className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
                 <div>
-                  <p className="text-[16px] font-bold leading-tight text-[#1A1F1C]">
+                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
                     సహాయం
                   </p>
                   <p className="text-[12px] font-medium text-[#6B7280]">Help</p>
@@ -479,18 +480,53 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={() => setActiveModal('about')}
-              className="flex min-h-[58px] w-full items-center justify-between gap-3 py-2 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Info className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
                 <div>
-                  <p className="text-[16px] font-bold leading-tight text-[#1A1F1C]">
+                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
                     గురించి
                   </p>
                   <p className="text-[12px] font-medium text-[#6B7280]">About</p>
                 </div>
               </div>
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
+            </button>
+
+            {/* Row 6: Logout / Login */}
+            <button
+              type="button"
+              onClick={() => (farmerProfile?.mobile ? onLogout() : onOpenLogin())}
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FEF2F2]"
+            >
+              <div className="flex items-center gap-3.5">
+                <LogOut
+                  className={`h-5 w-5 shrink-0 ${
+                    farmerProfile?.mobile ? 'text-[#B91C1C]' : 'text-[#14532D]'
+                  }`}
+                  strokeWidth={2}
+                />
+                <div>
+                  <p
+                    className={`text-[14.5px] font-bold leading-tight ${
+                      farmerProfile?.mobile ? 'text-[#B91C1C]' : 'text-[#14532D]'
+                    }`}
+                  >
+                    {farmerProfile?.mobile
+                      ? te ? 'లాగ్ అవుట్' : 'Logout'
+                      : te ? 'లాగిన్' : 'Login'}
+                  </p>
+                  <p className="text-[12px] font-medium text-[#6B7280]">
+                    {farmerProfile?.mobile ? 'Logout' : 'OTP Login'}
+                  </p>
+                </div>
+              </div>
+              <ChevronRight
+                className={`h-4.5 w-4.5 shrink-0 ${
+                  farmerProfile?.mobile ? 'text-[#B91C1C]' : 'text-[#6B7280]'
+                }`}
+              />
             </button>
           </div>
         </section>
@@ -501,7 +537,7 @@ export function SettingsScreen({
         aria-label="Screen 12 Navigation"
         className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EFECE4] bg-white pb-safe shadow-[0_-4px_14px_rgba(20,83,45,0.06)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
       >
-        <div className="grid h-[70px] grid-cols-4 items-center px-2">
+        <div className="grid h-[62px] grid-cols-4 items-center px-2">
           <button
             type="button"
             onClick={() => onNavigate('home')}
@@ -587,7 +623,7 @@ export function SettingsScreen({
                   : activeModal === 'help'
                     ? te ? 'సహాయం (Help)' : 'Help & Support'
                     : activeModal === 'about'
-                      ? te ? 'గురించి (About)' : 'About NCare'
+                      ? te ? 'గురించి (About)' : 'About SV Farms'
                       : te ? 'రైతు ప్రొఫైల్' : 'Farmer Profile'}
               </h2>
               <button
@@ -718,8 +754,17 @@ export function SettingsScreen({
             )}
 
             {activeModal === 'about' && (
-              <div className="space-y-2 rounded-2xl bg-white p-4 text-sm text-[#374151]">
-                <p className="font-bold text-[#14532D]">NCare - Nattu Kodi Care</p>
+              <div className="space-y-3 rounded-2xl bg-white p-4 text-center text-sm text-[#374151]">
+                <img
+                  src={ASSETS.logoEmblem}
+                  alt="SV Farms - Nattu Kodi Care / నాటుకోడి కేర్"
+                  className="mx-auto h-24 w-24 object-contain"
+                />
+                <p className="text-lg font-extrabold leading-tight">
+                  <span className="text-[#14532D]">SV </span>
+                  <span className="text-[#FF7A00]">Farms</span>
+                </p>
+                <p className="text-xs font-bold text-[#14532D]">Nattu Kodi Care / నాటుకోడి కేర్</p>
                 <p className="text-xs text-[#6B7280]">
                   {te
                     ? 'తెలంగాణ నాటు కోళ్ల రైతుల కోసం రూపొందించిన ఆఫ్‌లైన్-రెడీ యాప్. మీ బ్యాచ్‌లు, టీకాలు, గుడ్లు, లాభనష్టాలు మరియు AI స్కాన్‌లను సులభంగా నిర్వహించండి.'

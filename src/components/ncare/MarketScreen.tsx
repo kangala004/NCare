@@ -1,0 +1,877 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  LayoutGrid,
+  LocateFixed,
+  Map as MapIcon,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Plus,
+  Search,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react';
+import { MarketAdsMap } from './MarketAdsMap';
+import {
+  buildTelUrl,
+  buildWhatsAppUrl,
+  calcDistanceKm,
+  formatPriceUnit,
+  MARKET_BADGES,
+  MARKET_CATEGORIES,
+  MARKET_LOCATION_PRESETS,
+  resolveAdCoords,
+} from '../../data/marketAdsData';
+import type { Language, MarketAd, MarketAdCategory } from '../../types';
+import { requestCurrentGps } from '../../utils/gps';
+
+interface MarketScreenProps {
+  ads: MarketAd[];
+  language: Language;
+  cloudSignedIn?: boolean;
+  cloudAdsCount?: number;
+  cloudSigningIn?: boolean;
+  cloudError?: string;
+  onCloudSignIn?: () => void;
+  onBack: () => void;
+  onSelectAd: (adId: string) => void;
+  onOpenMyAds: () => void;
+  onOpenAdPost: () => void;
+}
+
+const RADIUS_OPTIONS: Array<{ value: number; label: string }> = [
+  { value: 5, label: '5 km' },
+  { value: 10, label: '10 km' },
+  { value: 25, label: '25 km' },
+  { value: 50, label: '50 km' },
+  { value: 999, label: 'All' },
+];
+
+export function MarketScreen({
+  ads,
+  language,
+  cloudSignedIn = false,
+  cloudAdsCount = 0,
+  cloudSigningIn = false,
+  cloudError = '',
+  onCloudSignIn,
+  onBack,
+  onSelectAd,
+  onOpenMyAds,
+  onOpenAdPost,
+}: MarketScreenProps) {
+  const te = language === 'te';
+  const [query, setQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState<'all' | MarketAdCategory>('all');
+  const [selectedLocation, setSelectedLocation] = useState<string>('all'); // specific village/town filter
+  const [centerLabel, setCenterLabel] = useState<string>('Kothagudem');
+  const [centerCoords, setCenterCoords] = useState<{ lat: number; lng: number }>(
+    { lat: MARKET_LOCATION_PRESETS[0].lat, lng: MARKET_LOCATION_PRESETS[0].lng }
+  );
+  const [radiusKm, setRadiusKm] = useState(50);
+  const [selectedBadge, setSelectedBadge] = useState<string>('all');
+  const [maxPrice, setMaxPrice] = useState<number>(3000);
+  const [sortBy, setSortBy] = useState<'distance' | 'price-low' | 'price-high'>('distance');
+  const [viewMode, setViewMode] = useState<'location' | 'grid' | 'map'>('location');
+  const [showFilters, setShowFilters] = useState(false);
+  const [showLocationSheet, setShowLocationSheet] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsMessage, setGpsMessage] = useState('');
+
+  const myAdsCount = useMemo(() => ads.filter((a) => a.isMine).length, [ads]);
+
+  // Attach dynamically recalculated km distance relative to active center (selected town or live GPS)
+  const adsWithDistance = useMemo(() => {
+    return ads
+      .filter((ad) => ad.status === 'active') // Sold ads strictly hidden from Market screen
+      .map((ad) => {
+        const coords = resolveAdCoords(ad);
+        return {
+          ...ad,
+          computedDistanceKm: coords
+            ? calcDistanceKm(centerCoords, coords)
+            : ad.distanceKm,
+        };
+      });
+  }, [ads, centerCoords]);
+
+  // Build unique villages with active ad counts for location-wise quick chips
+  const locationCounts = useMemo(() => {
+    const map = new Map<string, { village: string; count: number; minDist: number }>();
+    adsWithDistance.forEach((ad) => {
+      const existing = map.get(ad.village);
+      if (existing) {
+        existing.count += 1;
+        existing.minDist = Math.min(existing.minDist, ad.computedDistanceKm);
+      } else {
+        map.set(ad.village, {
+          village: ad.village,
+          count: 1,
+          minDist: ad.computedDistanceKm,
+        });
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => a.minDist - b.minDist);
+  }, [adsWithDistance]);
+
+  const activeAds = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return adsWithDistance
+      .filter((ad) => (selectedCategory === 'all' ? true : ad.category === selectedCategory))
+      .filter((ad) => (selectedLocation === 'all' ? true : ad.village === selectedLocation))
+      .filter((ad) => (selectedLocation === 'all' ? ad.computedDistanceKm <= radiusKm : true))
+      .filter((ad) => (selectedBadge === 'all' ? true : ad.badge === selectedBadge))
+      .filter((ad) => ad.price <= maxPrice)
+      .filter((ad) => {
+        if (!q) return true;
+        return (
+          ad.titleTe.toLowerCase().includes(q) ||
+          ad.titleEn.toLowerCase().includes(q) ||
+          ad.village.toLowerCase().includes(q) ||
+          ad.mandal.toLowerCase().includes(q) ||
+          ad.badge.toLowerCase().includes(q) ||
+          ad.category.toLowerCase().includes(q) ||
+          (ad.breed ? ad.breed.toLowerCase().includes(q) : false) ||
+          (ad.pandemType ? ad.pandemType.toLowerCase().includes(q) : false)
+        );
+      })
+      .sort((a, b) => {
+        if (sortBy === 'price-low') return a.price - b.price;
+        if (sortBy === 'price-high') return b.price - a.price;
+        return a.computedDistanceKm - b.computedDistanceKm;
+      });
+  }, [
+    adsWithDistance,
+    query,
+    selectedCategory,
+    selectedLocation,
+    radiusKm,
+    selectedBadge,
+    maxPrice,
+    sortBy,
+  ]);
+
+  // Group filtered ads strictly location-wise (sorted nearest village first)
+  const groupedByLocation = useMemo(() => {
+    const groups = new Map<
+      string,
+      { village: string; mandal: string; minDist: number; items: typeof activeAds }
+    >();
+    activeAds.forEach((ad) => {
+      const existing = groups.get(ad.village);
+      if (existing) {
+        existing.items.push(ad);
+        existing.minDist = Math.min(existing.minDist, ad.computedDistanceKm);
+      } else {
+        groups.set(ad.village, {
+          village: ad.village,
+          mandal: ad.mandal,
+          minDist: ad.computedDistanceKm,
+          items: [ad],
+        });
+      }
+    });
+    return Array.from(groups.values()).sort((a, b) => a.minDist - b.minDist);
+  }, [activeAds]);
+
+  const handleUseLiveGps = () => {
+    setGpsLoading(true);
+    setGpsMessage('');
+    requestCurrentGps(
+      (coords) => {
+        setCenterCoords(coords);
+        setCenterLabel(te ? 'నా GPS' : 'My GPS');
+        setSelectedLocation('all');
+        setRadiusKm(999);
+        setGpsMessage(
+          te
+            ? 'మీ GPS స్థానం ఆధారంగా దూరాలు లెక్కించబడ్డాయి!'
+            : 'Distances updated from live GPS!'
+        );
+        setGpsLoading(false);
+        window.setTimeout(() => setShowLocationSheet(false), 600);
+      },
+      (msg) => {
+        setGpsMessage(msg);
+        setGpsLoading(false);
+      },
+      te,
+      { highAccuracy: true }
+    );
+  };
+
+  const handleSelectTown = (name: string, lat: number, lng: number) => {
+    setCenterLabel(name);
+    setCenterCoords({ lat, lng });
+    setSelectedLocation('all');
+    setGpsMessage('');
+    setShowLocationSheet(false);
+  };
+
+  const renderAdCard = (ad: (typeof activeAds)[number]) => {
+    const unit = formatPriceUnit(ad.priceUnit);
+    return (
+      <article
+        key={ad.id}
+        className="ncare-card flex flex-col overflow-hidden transition-transform active:scale-[0.99]"
+      >
+        <button
+          type="button"
+          onClick={() => onSelectAd(ad.id)}
+          className="flex flex-1 flex-col text-left"
+        >
+          {/* Ad Photo + Badge */}
+          <div className="relative h-[126px] w-full overflow-hidden bg-[#F4EFE0]">
+            <img
+              src={ad.photos[0]}
+              alt={ad.titleTe}
+              className="h-full w-full object-cover object-center"
+            />
+            <span className="absolute left-1.5 top-1.5 rounded-full bg-[#14532D]/90 px-2 py-0.5 text-[9.5px] font-extrabold text-white shadow-xs">
+              {ad.badge}
+            </span>
+            {ad.photos.length > 1 && (
+              <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                1/{ad.photos.length}
+              </span>
+            )}
+          </div>
+
+          {/* Details */}
+          <div className="flex flex-1 flex-col p-2">
+            <p className="text-[14.5px] font-extrabold leading-tight text-[#FF7A00] tabular-nums">
+              ₹{ad.price.toLocaleString('en-IN')}{' '}
+              <span className="text-[9.5px] font-bold text-[#92400E]">
+                {unit.en}
+              </span>
+            </p>
+            <h3 className="mt-0.5 line-clamp-2 text-[12px] font-extrabold leading-snug text-[#14532D]">
+              {ad.titleTe}
+            </h3>
+            {ad.pandemType && (
+              <span className="mt-1 inline-flex w-fit max-w-full items-center truncate rounded-full border border-[#FF7A00]/35 bg-[#FFF8E1] px-1.5 py-0.5 text-[9px] font-extrabold text-[#14532D]">
+                🐓 {ad.pandemType}
+              </span>
+            )}
+            <p className="mt-0.5 text-[10px] font-semibold text-[#4B5C50]">
+              {ad.age} · {ad.weight}
+            </p>
+            <p className="mt-0.5 flex items-center gap-1 truncate text-[9.5px] font-bold text-[#6B7280]">
+              <MapPin className="h-2.5 w-2.5 shrink-0 text-[#FF7A00]" />
+              <span className="truncate">
+                {ad.village} · {ad.computedDistanceKm} km away
+              </span>
+            </p>
+          </div>
+        </button>
+
+        {/* Call & WhatsApp Action Buttons */}
+        <div className="grid grid-cols-2 gap-1 border-t border-[#F0E8D4] px-1.5 py-1.5">
+          <a
+            href={buildTelUrl(ad.ownerPhone)}
+            className="flex min-h-[30px] items-center justify-center gap-1 rounded-lg bg-[#14532D] px-1 text-[10px] font-extrabold text-white"
+          >
+            <Phone className="h-2.5 w-2.5 shrink-0" />
+            <span>Call</span>
+          </a>
+          <a
+            href={buildWhatsAppUrl(ad)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex min-h-[30px] items-center justify-center gap-1 rounded-lg bg-[#FF7A00] px-1 text-[10px] font-extrabold text-white"
+          >
+            <MessageCircle className="h-2.5 w-2.5 shrink-0" />
+            <span>WhatsApp</span>
+          </a>
+        </div>
+      </article>
+    );
+  };
+
+  return (
+    <div className="min-h-screen bg-[#FFFBF0] pb-36">
+      {/* Sticky Cream Header */}
+      <header className="sticky top-0 z-30 border-b border-[#EAE0C8] bg-[#FFF8E1]/95 px-3 pb-2 pt-2.5 backdrop-blur-md">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label={te ? 'వెనుకకు' : 'Back'}
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#EAE0C8] bg-white text-[#14532D] shadow-xs"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-[17px] font-extrabold leading-tight text-[#14532D]">
+                మార్కెట్
+              </h1>
+              <p className="truncate text-[10px] font-semibold text-[#4B5C50]">
+                Market Place - Near You
+              </p>
+            </div>
+          </div>
+
+          {/* Right side: SV Farms logo badge */}
+          <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-[#EAE0C8] bg-white px-2 py-1 shadow-xs">
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#14532D] text-[10px] font-extrabold text-white ring-2 ring-[#FF7A00]/60">
+              SV
+            </span>
+            <div className="leading-none">
+              <p className="text-[11px] font-extrabold text-[#14532D]">SV Farms</p>
+              <p className="text-[8.5px] font-bold text-[#FF7A00]">Kothagudem</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Top-right My Ads small button row */}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          <span className="text-[11px] font-bold text-[#4B5C50]">
+            {activeAds.length} {te ? 'ప్రకటనలు' : 'ads'} · {groupedByLocation.length}{' '}
+            {te ? 'ప్రాంతాలు' : 'locations'}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenMyAds}
+            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[#14532D]/25 bg-white px-3 py-1 text-[11px] font-extrabold text-[#14532D] shadow-xs active:bg-[#E8F5E9]"
+          >
+            <span>My Ads నా ప్రకటనలు</span>
+            {myAdsCount > 0 && (
+              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#FF7A00] px-1 text-[9.5px] font-extrabold text-white">
+                {myAdsCount}
+              </span>
+            )}
+          </button>
+        </div>
+      </header>
+
+      <div className="space-y-3 px-3.5 pt-3">
+        {/* Live Firebase Market Sync Bar */}
+        {cloudSignedIn ? (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] px-3 py-2 text-[11px] font-bold text-[#14532D]">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#16A34A]" />
+              <span>
+                {te
+                  ? `లైవ్ మార్కెట్ ఆన్ · ${cloudAdsCount} ఆన్‌లైన్ ప్రకటనలు`
+                  : `Live Market Sync On · ${cloudAdsCount} live ads`}
+              </span>
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#EAE0C8] bg-white px-3 py-2 shadow-xs">
+            <div className="min-w-0">
+              <p className="truncate text-[11.5px] font-extrabold text-[#14532D]">
+                {te ? 'లైవ్ మార్కెట్ సింక్ (అందరి ఫోన్లలో)' : 'Live Market Sync'}
+              </p>
+              <p className="truncate text-[10px] font-semibold text-[#4B5C50]">
+                {cloudError ||
+                  (te
+                    ? 'రైతుల లైవ్ యాడ్స్ చూడటానికి లాగిన్ చేయండి'
+                    : 'Sign in with Google for live farmer ads')}
+              </p>
+            </div>
+            {onCloudSignIn && (
+              <button
+                type="button"
+                disabled={cloudSigningIn}
+                onClick={onCloudSignIn}
+                className="shrink-0 rounded-xl bg-[#14532D] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs disabled:opacity-60"
+              >
+                {cloudSigningIn
+                  ? te ? '...' : '...'
+                  : te ? 'Google లాగిన్' : 'Sign In'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Search Bar */}
+        <div className="flex min-h-[48px] items-center gap-2.5 rounded-2xl border border-[#EAE0C8] bg-white px-3.5 shadow-xs focus-within:border-[#14532D]">
+          <Search className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="నాటు కోడి, గుడ్లు వెతకండి... Search"
+            className="w-full bg-transparent text-[13.5px] font-semibold text-[#1A1F1C] placeholder:text-[#6B7280] focus:outline-none"
+          />
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery('')}
+              aria-label="Clear search"
+              className="text-[#6B7280]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Location Chip & Filter Button */}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setShowLocationSheet(true)}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#EAE0C8] bg-white px-3 text-[12px] font-extrabold text-[#14532D] shadow-xs"
+          >
+            <MapPin className="h-4 w-4 text-[#FF7A00]" />
+            <span>
+              {selectedLocation !== 'all' ? selectedLocation : centerLabel} •{' '}
+              {radiusKm >= 999 ? 'All km' : `${radiusKm} km`}
+            </span>
+            <ChevronDown className="h-3.5 w-3.5 text-[#6B7280]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowFilters((s) => !s)}
+            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-extrabold shadow-xs ${
+              showFilters || selectedBadge !== 'all' || maxPrice < 3000 || sortBy !== 'distance'
+                ? 'border-[#14532D] bg-[#14532D] text-white'
+                : 'border-[#EAE0C8] bg-white text-[#14532D]'
+            }`}
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <span>ఫిల్టర్ Filter</span>
+          </button>
+        </div>
+
+        {/* Expandable Filter Panel */}
+        {showFilters && (
+          <div className="ncare-card space-y-3 p-3.5">
+            <div>
+              <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
+                దూరం / Distance
+              </p>
+              <div className="grid grid-cols-5 gap-1.5">
+                {RADIUS_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => {
+                      setRadiusKm(opt.value);
+                      setSelectedLocation('all');
+                    }}
+                    className={`min-h-[34px] rounded-xl text-[11px] font-extrabold ${
+                      radiusKm === opt.value
+                        ? 'bg-[#14532D] text-white'
+                        : 'border border-[#EAE0C8] bg-[#FFFDF7] text-[#4B5C50]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
+                రకం / Type
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedBadge('all')}
+                  className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                    selectedBadge === 'all'
+                      ? 'bg-[#14532D] text-white'
+                      : 'border border-[#EAE0C8] bg-[#FFFDF7] text-[#4B5C50]'
+                  }`}
+                >
+                  అన్నీ All
+                </button>
+                {MARKET_BADGES.map((badge) => (
+                  <button
+                    key={badge}
+                    type="button"
+                    onClick={() => setSelectedBadge(badge)}
+                    className={`rounded-full px-3 py-1 text-[11px] font-bold ${
+                      selectedBadge === badge
+                        ? 'bg-[#14532D] text-white'
+                        : 'border border-[#EAE0C8] bg-[#FFFDF7] text-[#4B5C50]'
+                    }`}
+                  >
+                    {badge}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex-1">
+                <p className="text-[11px] font-extrabold text-[#14532D]">
+                  గరిష్ట ధర / Max Price: <span className="text-[#FF7A00]">₹{maxPrice}</span>
+                </p>
+                <input
+                  type="range"
+                  min={100}
+                  max={3000}
+                  step={50}
+                  value={maxPrice}
+                  onChange={(e) => setMaxPrice(Number(e.target.value))}
+                  className="mt-1 w-full accent-[#FF7A00]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
+                క్రమం / Sort by
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { id: 'distance' as const, label: te ? 'దగ్గరలో' : 'Nearest' },
+                  { id: 'price-low' as const, label: te ? 'తక్కువ ధర' : 'Price Low' },
+                  { id: 'price-high' as const, label: te ? 'ఎక్కువ ధర' : 'Price High' },
+                ].map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setSortBy(opt.id)}
+                    className={`min-h-[34px] rounded-xl text-[11px] font-extrabold ${
+                      sortBy === opt.id
+                        ? 'bg-[#FF7A00] text-white'
+                        : 'border border-[#EAE0C8] bg-[#FFFDF7] text-[#4B5C50]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Horizontal Category Chips */}
+        <div className="-mx-3.5 flex gap-2 overflow-x-auto px-3.5 pb-1">
+          {MARKET_CATEGORIES.map((cat) => {
+            const active = selectedCategory === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSelectedCategory(cat.id)}
+                className={`flex shrink-0 flex-col items-center justify-center rounded-2xl border px-3.5 py-2 text-center transition-colors ${
+                  active
+                    ? 'border-[#14532D] bg-[#14532D] text-white shadow-xs'
+                    : 'border-[#EAE0C8] bg-white text-[#1A1F1C]'
+                }`}
+              >
+                <span className="text-[12px] font-extrabold leading-tight">
+                  {cat.emoji} {cat.te}
+                </span>
+                <span
+                  className={`text-[9.5px] font-semibold leading-tight ${
+                    active ? 'text-[#FFE082]' : 'text-[#6B7280]'
+                  }`}
+                >
+                  {cat.en}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Location-wise Quick Village Filter Pills */}
+        <div className="-mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-0.5">
+          <button
+            type="button"
+            onClick={() => setSelectedLocation('all')}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold ${
+              selectedLocation === 'all'
+                ? 'border-[#FF7A00] bg-[#FF7A00] text-white shadow-xs'
+                : 'border-[#EAE0C8] bg-white text-[#14532D]'
+            }`}
+          >
+            📍 అన్ని ప్రాంతాలు ({adsWithDistance.length})
+          </button>
+          {locationCounts.map((loc) => {
+            const active = selectedLocation === loc.village;
+            return (
+              <button
+                key={loc.village}
+                type="button"
+                onClick={() => setSelectedLocation(active ? 'all' : loc.village)}
+                className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold ${
+                  active
+                    ? 'border-[#14532D] bg-[#14532D] text-white shadow-xs'
+                    : 'border-[#EAE0C8] bg-white text-[#14532D]'
+                }`}
+              >
+                {loc.village} ({loc.count})
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Location-wise vs Grid vs Map View Toggle */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <p className="truncate text-[12px] font-extrabold text-[#14532D]">
+            {viewMode === 'map'
+              ? te ? 'GPS మ్యాప్ లో కోడి ప్రాంతాలు' : 'GPS Map Locations'
+              : viewMode === 'location'
+                ? te ? 'ప్రాంతం వారీగా ప్రకటనలు' : 'Ads by Location'
+                : te ? 'అన్ని ప్రకటనలు' : 'All Listings'}
+          </p>
+          <div className="grid shrink-0 grid-cols-3 rounded-xl border border-[#EAE0C8] bg-white p-0.5 shadow-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode('location')}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-extrabold ${
+                viewMode === 'location' ? 'bg-[#14532D] text-white' : 'text-[#4B5C50]'
+              }`}
+            >
+              <MapPin className="h-3 w-3" />
+              <span>Area</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('map')}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-extrabold ${
+                viewMode === 'map' ? 'bg-[#FF7A00] text-white' : 'text-[#4B5C50]'
+              }`}
+            >
+              <MapIcon className="h-3 w-3" />
+              <span>Map</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-extrabold ${
+                viewMode === 'grid' ? 'bg-[#14532D] text-white' : 'text-[#4B5C50]'
+              }`}
+            >
+              <LayoutGrid className="h-3 w-3" />
+              <span>Grid</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Ad Cards: Location-wise Grouped OR Flat 2-Column Grid */}
+        {activeAds.length === 0 ? (
+          <div className="ncare-card p-6 text-center">
+            <p className="text-3xl" aria-hidden="true">🐓</p>
+            <p className="mt-2 text-sm font-extrabold text-[#14532D]">
+              ఈ ప్రాంతంలో ప్రకటనలు కనిపించలేదు
+            </p>
+            <p className="mt-0.5 text-xs text-[#6B7280]">
+              No ads found in this location/radius. Try expanding km or viewing all locations.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setQuery('');
+                setSelectedCategory('all');
+                setSelectedLocation('all');
+                setSelectedBadge('all');
+                setRadiusKm(999);
+                setMaxPrice(3000);
+              }}
+              className="mt-3 rounded-xl bg-[#14532D] px-4 py-2 text-xs font-extrabold text-white"
+            >
+              అన్ని ప్రాంతాలు చూపించు / Show All
+            </button>
+          </div>
+        ) : viewMode === 'location' ? (
+          <div className="space-y-4">
+            {groupedByLocation.map((group) => (
+              <section key={group.village} className="space-y-2">
+                {/* Location Group Header */}
+                <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#EAE0C8] bg-[#FFF8E1] px-3 py-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#14532D] text-white">
+                      <MapPin className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="min-w-0 leading-tight">
+                      <h2 className="truncate text-[14px] font-extrabold text-[#14532D]">
+                        {group.village}
+                        {group.mandal && group.mandal !== group.village ? (
+                          <span className="ml-1 text-[11px] font-semibold text-[#4B5C50]">
+                            · {group.mandal}
+                          </span>
+                        ) : null}
+                      </h2>
+                      <p className="text-[10px] font-bold text-[#FF7A00]">
+                        {group.minDist} km away
+                      </p>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#14532D] border border-[#EAE0C8]">
+                    {group.items.length} {group.items.length === 1 ? 'ad' : 'ads'}
+                  </span>
+                </div>
+
+                {/* 2-Column Ad Grid for this Location */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  {group.items.map(renderAdCard)}
+                </div>
+              </section>
+            ))}
+          </div>
+        ) : viewMode === 'map' ? (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-bold text-[#4B5C50]">
+                {te
+                  ? 'కోడి ఉన్న ప్రాంతం చూడటానికి మ్యాప్ పిన్ నొక్కండి.'
+                  : 'Tap any pin to see where the bird is located.'}
+              </p>
+              <button
+                type="button"
+                onClick={handleUseLiveGps}
+                disabled={gpsLoading}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#14532D] px-2.5 py-1 text-[10.5px] font-extrabold text-white disabled:opacity-60"
+              >
+                <LocateFixed className="h-3 w-3" />
+                <span>{gpsLoading ? '...' : te ? 'నా GPS' : 'My GPS'}</span>
+              </button>
+            </div>
+            <MarketAdsMap
+              ads={activeAds}
+              centerCoords={centerCoords}
+              showCenterPin
+              language={language}
+              heightClass="h-[290px]"
+              onOpenDetails={onSelectAd}
+            />
+            <div className="grid grid-cols-2 gap-2.5">
+              {activeAds.map(renderAdCard)}
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            {activeAds.map(renderAdCard)}
+          </div>
+        )}
+      </div>
+
+      {/* Location Picker Sheet Modal */}
+      {showLocationSheet && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
+          onClick={() => setShowLocationSheet(false)}
+        >
+          <div
+            className="w-full max-w-[430px] rounded-t-[24px] bg-[#FFFBF0] p-4 shadow-2xl sm:rounded-[24px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div>
+                <h2 className="text-[17px] font-extrabold text-[#14532D]">
+                  ప్రాంతం ఎంచుకోండి
+                </h2>
+                <p className="text-[11px] font-semibold text-[#6B7280]">
+                  Choose Location for Market Ads
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLocationSheet(false)}
+                aria-label="Close"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#14532D] shadow-xs"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Live GPS Detect */}
+            <button
+              type="button"
+              onClick={handleUseLiveGps}
+              disabled={gpsLoading}
+              className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[13.5px] font-extrabold text-white shadow-xs disabled:opacity-60"
+            >
+              <LocateFixed className="h-4.5 w-4.5" />
+              <span>
+                {gpsLoading
+                  ? te ? 'GPS చూస్తున్నాము...' : 'Detecting GPS...'
+                  : te ? 'నా GPS స్థానం వాడు (Use Live GPS)' : 'Use Live GPS Location'}
+              </span>
+            </button>
+
+            {gpsMessage && (
+              <p className="mt-2 rounded-xl bg-[#E8F5E9] px-3 py-1.5 text-center text-[11px] font-bold text-[#14532D]">
+                {gpsMessage}
+              </p>
+            )}
+
+            {/* Radius Selector */}
+            <div className="mt-3">
+              <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
+                దూరం / Radius
+              </p>
+              <div className="grid grid-cols-5 gap-1.5">
+                {RADIUS_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => setRadiusKm(opt.value)}
+                    className={`min-h-[34px] rounded-xl text-[11px] font-extrabold ${
+                      radiusKm === opt.value
+                        ? 'bg-[#FF7A00] text-white'
+                        : 'border border-[#EAE0C8] bg-white text-[#4B5C50]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Preset Telangana Towns / Villages */}
+            <div className="mt-3">
+              <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
+                గ్రామం / పట్టణం · Village / Town
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {MARKET_LOCATION_PRESETS.map((town) => {
+                  const adCount = adsWithDistance.filter(
+                    (a) => a.village.toLowerCase() === town.name.toLowerCase()
+                  ).length;
+                  const active = centerLabel === town.name;
+                  return (
+                    <button
+                      key={town.name}
+                      type="button"
+                      onClick={() => handleSelectTown(town.name, town.lat, town.lng)}
+                      className={`flex items-center justify-between rounded-2xl border px-3 py-2.5 text-left ${
+                        active
+                          ? 'border-[#14532D] bg-[#E8F5E9]'
+                          : 'border-[#EAE0C8] bg-white'
+                      }`}
+                    >
+                      <div className="min-w-0 leading-tight">
+                        <p className="truncate text-[13px] font-extrabold text-[#14532D]">
+                          {town.te}
+                        </p>
+                        <p className="truncate text-[10px] font-semibold text-[#6B7280]">
+                          {town.name}
+                        </p>
+                      </div>
+                      <span className="ml-1 shrink-0 rounded-full bg-[#FFF8E1] px-2 py-0.5 text-[10px] font-extrabold text-[#FF7A00]">
+                        {adCount}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Orange + Ad Post Button above bottom navigation */}
+      <button
+        type="button"
+        onClick={onOpenAdPost}
+        className="fixed bottom-[76px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white bg-[#FF7A00] px-4 py-2 text-[12px] font-extrabold text-white shadow-[0_6px_18px_rgba(255,122,0,0.42)] transition-transform active:scale-95"
+      >
+        <Plus className="h-4 w-4" strokeWidth={3} />
+        <span>Ad Post ప్రకటన పెట్టండి</span>
+      </button>
+    </div>
+  );
+}

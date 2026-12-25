@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Egg,
   Leaf,
+  LogOut,
   Minus,
   Plus,
   Square,
@@ -27,6 +28,8 @@ interface HomeDashboardProps {
   language: Language;
   onNavigate: (screen: ScreenId) => void;
   onOpenVoice: () => void;
+  onOpenLogin: () => void;
+  onLogout: () => void;
   onToggleTask: (task: 'feedDone' | 'waterDone' | 'eggsDone') => void;
 }
 
@@ -37,6 +40,8 @@ export function HomeDashboard({
   language,
   onNavigate,
   onOpenVoice,
+  onOpenLogin,
+  onLogout,
   onToggleTask,
 }: HomeDashboardProps) {
   const te = language === 'te';
@@ -147,11 +152,11 @@ export function HomeDashboard({
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {/* Greeting Row with Real Farmer Portrait Circle */}
-      <div className="flex items-center justify-between gap-3 pt-1">
+      <div className="flex items-center justify-between gap-2.5 pt-0.5">
         <div className="min-w-0">
-          <h1 className="truncate text-[22px] font-bold leading-tight text-[#14532D]">
+          <h1 className="truncate text-[18px] font-bold leading-tight text-[#14532D]">
             {store.farmerProfile?.name
               ? te
                 ? `నమస్కారం, ${store.farmerProfile.name}! 🙏`
@@ -160,7 +165,7 @@ export function HomeDashboard({
                 ? 'నమస్కారం, రాజు గారు! 🙏'
                 : 'Namaskaram, Raju Garu! 🙏'}
           </h1>
-          <p className="mt-0.5 text-xs font-semibold text-[#4B5C50]">
+          <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
             {store.farmerProfile?.mobile
               ? `${te ? 'తెలంగాణ' : 'Telangana'} · +91 ${store.farmerProfile.mobile.slice(0, 5)} ${store.farmerProfile.mobile.slice(5)}`
               : te
@@ -168,23 +173,44 @@ export function HomeDashboard({
                 : 'Telangana · Warangal'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => onNavigate('settings')}
-          aria-label="Farmer profile & settings"
-          className="h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-[#14532D] bg-[#D9EAD3] shadow-sm"
-        >
-          <img
-            src={ASSETS.farmerAvatar}
-            alt="Telangana poultry farmer"
-            className="h-full w-full object-cover object-top"
-          />
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!store.farmerProfile?.mobile ? (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="min-h-[30px] rounded-lg bg-[#14532D] px-2.5 text-[10.5px] font-extrabold text-white shadow-xs"
+            >
+              {te ? 'లాగిన్' : 'Login'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onLogout}
+              aria-label={te ? 'లాగ్ అవుట్' : 'Logout'}
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2 text-[10.5px] font-extrabold text-[#B91C1C] shadow-xs"
+            >
+              <LogOut className="h-3 w-3" />
+              <span>{te ? 'లాగౌట్' : 'Logout'}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => (store.farmerProfile?.mobile ? onNavigate('settings') : onOpenLogin())}
+            aria-label="Farmer profile & login"
+            className="h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-[#14532D] bg-[#D9EAD3] shadow-sm"
+          >
+            <img
+              src={ASSETS.farmerAvatar}
+              alt="Telangana poultry farmer"
+              className="h-full w-full object-cover object-top"
+            />
+          </button>
+        </div>
       </div>
 
       {/* Green Farm Hero Banner matching left reference phone */}
-      <section className="relative overflow-hidden rounded-[22px] bg-[#14532D] shadow-[0_6px_18px_rgba(20,83,45,0.18)]">
-        <div className="relative h-[160px] w-full">
+      <section className="relative overflow-hidden rounded-[18px] bg-[#14532D] shadow-[0_4px_14px_rgba(20,83,45,0.16)]">
+        <div className="relative h-[132px] w-full">
           {!heroErr ? (
             <img
               src={ASSETS.hero}
@@ -195,19 +221,19 @@ export function HomeDashboard({
             />
           ) : (
             <div className="flex h-full w-full items-center justify-end bg-[#14532D] pr-6">
-              <Bird className="h-16 w-16 text-white/40" />
+              <Bird className="h-14 w-14 text-white/40" />
             </div>
           )}
           <div className="absolute inset-0 bg-gradient-to-r from-[#14532D] via-[#14532D]/82 to-[#14532D]/15" />
 
-          <div className="absolute inset-0 flex flex-col justify-between p-4">
-            <h2 className="max-w-[68%] text-[20px] font-bold leading-snug text-white drop-shadow-sm">
+          <div className="absolute inset-0 flex flex-col justify-between p-3.5">
+            <h2 className="max-w-[70%] text-[16.5px] font-bold leading-snug text-white drop-shadow-sm">
               {te
                 ? 'మీ నాటు కోళ్లు ఆరోగ్యంగా, లాభదాయకంగా!'
                 : 'Healthy Flock, Better Farm Profit!'}
             </h2>
 
-            <div className="inline-flex w-fit max-w-full items-center rounded-xl bg-[#FFF8E1]/95 px-3 py-1.5 text-[11px] font-bold text-[#14532D] shadow-xs">
+            <div className="inline-flex w-fit max-w-full items-center rounded-lg bg-[#FFF8E1]/95 px-2.5 py-1 text-[10px] font-bold text-[#14532D] shadow-xs">
               {te
                 ? 'ఈ రోజు సూచన: నీరు శుభ్రంగా ఉంచండి'
                 : "Today's Tip: Keep drinking water clean"}
@@ -217,22 +243,22 @@ export function HomeDashboard({
       </section>
 
       {/* 3 Small Stat Cards in a Single Row */}
-      <section className="grid grid-cols-3 gap-2.5">
+      <section className="grid grid-cols-3 gap-2">
         <button
           type="button"
           onClick={() => onNavigate('batches')}
-          className="ncare-card flex flex-col items-center px-2 py-3 text-center transition-transform active:scale-[0.98]"
+          className="ncare-card flex flex-col items-center px-1.5 py-2.5 text-center transition-transform active:scale-[0.98]"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#FFF3E0] text-xl">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFF3E0] text-base">
             <span aria-hidden="true">🐓</span>
           </div>
-          <p className="mt-1.5 text-[11px] font-bold leading-tight text-[#14532D]">
+          <p className="mt-1 text-[10px] font-bold leading-tight text-[#14532D]">
             {te ? 'మొత్తం కోళ్లు' : 'Total Birds'}
           </p>
-          <p className="mt-0.5 text-[24px] font-extrabold leading-none text-[#1A1F1C] tabular-nums">
+          <p className="mt-0.5 text-[20px] font-extrabold leading-none text-[#1A1F1C] tabular-nums">
             {totalAlive}
           </p>
-          <p className="mt-1 text-[10px] font-bold text-[#14532D]">
+          <p className="mt-0.5 text-[9.5px] font-bold text-[#14532D]">
             ▲ {store.batches.length} {te ? 'బ్యాచ్‌లు' : 'batches'}
           </p>
         </button>
@@ -240,18 +266,18 @@ export function HomeDashboard({
         <button
           type="button"
           onClick={() => onNavigate('eggs')}
-          className="ncare-card flex flex-col items-center px-2 py-3 text-center transition-transform active:scale-[0.98]"
+          className="ncare-card flex flex-col items-center px-1.5 py-2.5 text-center transition-transform active:scale-[0.98]"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#FFF8E1] text-xl">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFF8E1] text-base">
             <span aria-hidden="true">🥚</span>
           </div>
-          <p className="mt-1.5 text-[11px] font-bold leading-tight text-[#14532D]">
+          <p className="mt-1 text-[10px] font-bold leading-tight text-[#14532D]">
             {te ? 'ఈ రోజు గుడ్లు' : "Today's Eggs"}
           </p>
-          <p className="mt-0.5 text-[24px] font-extrabold leading-none text-[#1A1F1C] tabular-nums">
+          <p className="mt-0.5 text-[20px] font-extrabold leading-none text-[#1A1F1C] tabular-nums">
             {todayEggs}
           </p>
-          <p className="mt-1 text-[10px] font-bold text-[#14532D]">
+          <p className="mt-0.5 text-[9.5px] font-bold text-[#14532D]">
             ▲ 67% {te ? 'సేకరణ' : 'laid'}
           </p>
         </button>
@@ -259,68 +285,68 @@ export function HomeDashboard({
         <button
           type="button"
           onClick={() => onNavigate('vaccines')}
-          className="ncare-card flex flex-col items-center px-2 py-3 text-center transition-transform active:scale-[0.98]"
+          className="ncare-card flex flex-col items-center px-1.5 py-2.5 text-center transition-transform active:scale-[0.98]"
         >
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#E8F5E9] text-xl">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#E8F5E9] text-base">
             <span aria-hidden="true">💉</span>
           </div>
-          <p className="mt-1.5 text-[11px] font-bold leading-tight text-[#14532D]">
+          <p className="mt-1 text-[10px] font-bold leading-tight text-[#14532D]">
             {te ? 'తదుపరి టీకా' : 'Next Vaccine'}
           </p>
-          <p className="mt-0.5 text-[22px] font-extrabold leading-none text-[#1A1F1C] tabular-nums">
+          <p className="mt-0.5 text-[18px] font-extrabold leading-none text-[#1A1F1C] tabular-nums">
             {nextValue}
           </p>
-          <p className="mt-1 truncate max-w-full text-[10px] font-bold text-[#FF7A00]">
+          <p className="mt-0.5 truncate max-w-full text-[9.5px] font-bold text-[#FF7A00]">
             {nextSub} · {nextName}
           </p>
         </button>
       </section>
 
-      {/* Big Orange Full-Width AI Doctor Button */}
+      {/* Orange Full-Width AI Doctor Button */}
       <button
         type="button"
         onClick={() => onNavigate('ai-doctor')}
-        className="flex min-h-[76px] w-full items-center justify-between gap-3 rounded-[22px] bg-[#FF7A00] px-4 py-3.5 text-left text-white shadow-[0_6px_18px_rgba(255,122,0,0.3)] transition-transform hover:bg-[#F57200] active:scale-[0.99]"
+        className="flex min-h-[60px] w-full items-center justify-between gap-2.5 rounded-[18px] bg-[#FF7A00] px-3.5 py-2.5 text-left text-white shadow-[0_4px_14px_rgba(255,122,0,0.26)] transition-transform hover:bg-[#F57200] active:scale-[0.99]"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/20 text-white">
-            <Stethoscope className="h-7 w-7" />
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/20 text-white">
+            <Stethoscope className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-[19px] font-extrabold leading-tight">
+            <p className="text-[16px] font-extrabold leading-tight">
               {te ? 'AI డాక్టర్' : 'AI Doctor'}
             </p>
-            <p className="mt-0.5 text-xs font-semibold text-white/95 leading-snug">
+            <p className="mt-0.5 text-[11px] font-semibold text-white/95 leading-snug">
               {te
                 ? 'కోడిని స్కాన్ చేసి వ్యాధి తెలుసుకోండి'
                 : 'Scan chicken photo to check disease'}
             </p>
           </div>
         </div>
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#FF7A00]">
-          <ArrowRight className="h-5 w-5" strokeWidth={2.8} />
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#FF7A00]">
+          <ArrowRight className="h-4 w-4" strokeWidth={2.8} />
         </div>
       </button>
 
       {/* Compact Interactive Feed Calculator Widget matching left reference phone */}
-      <section className="ncare-card p-4">
-        <div className="flex items-center justify-between gap-3">
+      <section className="ncare-card p-3">
+        <div className="flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => onNavigate('feed')}
             className="min-w-0 flex-1 text-left"
           >
-            <h2 className="text-[17px] font-bold text-[#14532D]">
+            <h2 className="text-[15px] font-bold text-[#14532D]">
               {te ? 'మేత కాలిక్యులేటర్' : 'Feed Calculator'}
             </h2>
-            <p className="text-[11px] font-semibold text-[#4B5C50]">
+            <p className="text-[10.5px] font-semibold text-[#4B5C50]">
               {te ? 'Feed Calculator · సరైన మేత' : 'Daily ration & feed mix'}
             </p>
           </button>
           <button
             type="button"
             onClick={() => onNavigate('feed')}
-            className="h-14 w-20 shrink-0 overflow-hidden rounded-2xl border border-[#EAE0C8]"
+            className="h-12 w-16 shrink-0 overflow-hidden rounded-xl border border-[#EAE0C8]"
           >
             <img
               src={ASSETS.feedGrains}
@@ -454,64 +480,64 @@ export function HomeDashboard({
       <button
         type="button"
         onClick={() => onNavigate('offline-check')}
-        className="ncare-card flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:border-[#FF7A00]"
+        className="ncare-card flex w-full items-center justify-between gap-2.5 p-3 text-left transition-colors hover:border-[#FF7A00]"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FFF3E0] text-2xl">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FFF3E0] text-xl">
             <span aria-hidden="true">🐔</span>
           </div>
           <div className="min-w-0">
-            <p className="text-[16px] font-bold text-[#14532D]">
+            <p className="text-[14px] font-bold text-[#14532D]">
               {te ? 'సాధారణ వ్యాధులు' : 'Common Diseases'}
             </p>
-            <p className="text-xs font-semibold text-[#4B5C50]">
+            <p className="text-[11px] font-semibold text-[#4B5C50]">
               {te
                 ? 'రాణికెట్ · గంబోరో · కాక్సిడియోసిస్'
                 : 'Ranikhet · Gumboro · Coccidiosis'}
             </p>
           </div>
         </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-[#4B5C50]" />
+        <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#4B5C50]" />
       </button>
 
       {/* Mortality Record Shortcut */}
       <button
         type="button"
         onClick={() => onNavigate('mortality')}
-        className="ncare-card flex w-full items-center justify-between gap-3 p-4 text-left transition-colors hover:border-[#DC2626]"
+        className="ncare-card flex w-full items-center justify-between gap-2.5 p-3 text-left transition-colors hover:border-[#DC2626]"
       >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FEE2E2] text-2xl">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FEE2E2] text-xl">
             <span aria-hidden="true">💀</span>
           </div>
           <div className="min-w-0">
-            <p className="text-[16px] font-bold text-[#14532D]">
+            <p className="text-[14px] font-bold text-[#14532D]">
               {te ? 'మరణాల రికార్డు' : 'Mortality Record'}
             </p>
-            <p className="text-xs font-semibold text-[#4B5C50]">
+            <p className="text-[11px] font-semibold text-[#4B5C50]">
               {te
                 ? `మొత్తం మరణాలు: ${store.batches.reduce((s, b) => s + Math.max(0, b.initialCount - b.aliveCount), 0)} · కారణాలు & CSV`
                 : `Total deaths: ${store.batches.reduce((s, b) => s + Math.max(0, b.initialCount - b.aliveCount), 0)} · Causes & CSV`}
             </p>
           </div>
         </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-[#4B5C50]" />
+        <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#4B5C50]" />
       </button>
 
       {/* Weight Tracking & Telugu Voice Entry Quick Grid */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className="grid grid-cols-2 gap-2">
         <button
           type="button"
           onClick={() => onNavigate('weight')}
-          className="ncare-card flex flex-col items-start gap-1.5 p-3.5 text-left transition-colors hover:border-[#14532D]"
+          className="ncare-card flex flex-col items-start gap-1 p-3 text-left transition-colors hover:border-[#14532D]"
         >
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#E8F5E9] text-xl" aria-hidden="true">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E8F5E9] text-base" aria-hidden="true">
             ⚖️
           </span>
-          <p className="text-[14px] font-extrabold leading-tight text-[#14532D]">
+          <p className="text-[13px] font-extrabold leading-tight text-[#14532D]">
             {te ? 'బరువు ట్రాకింగ్' : 'Weight Tracking'}
           </p>
-          <p className="text-[10.5px] font-semibold text-[#4B5C50]">
+          <p className="text-[10px] font-semibold text-[#4B5C50]">
             {te ? 'వారం వారం గ్రాఫ్' : 'Weekly growth curve'}
           </p>
         </button>
@@ -519,15 +545,15 @@ export function HomeDashboard({
         <button
           type="button"
           onClick={onOpenVoice}
-          className="ncare-card flex flex-col items-start gap-1.5 border-[#FF7A00]/35 bg-[#FFF8EB] p-3.5 text-left transition-colors hover:border-[#FF7A00]"
+          className="ncare-card flex flex-col items-start gap-1 border-[#FF7A00]/35 bg-[#FFF8EB] p-3 text-left transition-colors hover:border-[#FF7A00]"
         >
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FF7A00] text-xl text-white shadow-xs" aria-hidden="true">
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#FF7A00] text-base text-white shadow-xs" aria-hidden="true">
             🎤
           </span>
-          <p className="text-[14px] font-extrabold leading-tight text-[#14532D]">
+          <p className="text-[13px] font-extrabold leading-tight text-[#14532D]">
             {te ? 'తెలుగు వాయిస్' : 'Telugu Voice'}
           </p>
-          <p className="text-[10.5px] font-semibold text-[#92400E]">
+          <p className="text-[10px] font-semibold text-[#92400E]">
             {te ? '“ఈ రోజు 45 గుడ్లు”' : 'Say “45 eggs” to save'}
           </p>
         </button>
@@ -537,102 +563,126 @@ export function HomeDashboard({
       <button
         type="button"
         onClick={() => onNavigate('vet-locator')}
-        className="ncare-card flex w-full items-center justify-between gap-3 border-[#14532D]/20 bg-[#F0FDF4] p-4 text-left transition-colors hover:border-[#14532D]"
+        className="ncare-card flex w-full items-center justify-between gap-2.5 border-[#14532D]/20 bg-[#F0FDF4] p-3 text-left transition-colors hover:border-[#14532D]"
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#14532D] text-2xl text-white shadow-xs">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#14532D] text-xl text-white shadow-xs">
             <span aria-hidden="true">🏥</span>
           </div>
           <div className="min-w-0">
-            <p className="text-[15.5px] font-extrabold text-[#14532D]">
+            <p className="text-[13.5px] font-extrabold text-[#14532D]">
               {te ? 'వెట్ డాక్టర్ · మెడికల్ · హ్యాచరీ' : 'Vet Doctor, Medical & Hatchery'}
             </p>
-            <p className="text-xs font-semibold text-[#4B5C50]">
+            <p className="text-[11px] font-semibold text-[#4B5C50]">
               {te
                 ? 'GPS మ్యాప్‌లో దగ్గరలో ఉన్న పూర్తి జాబితా'
                 : 'Live GPS map · Call & directions'}
             </p>
           </div>
         </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-[#14532D]" />
+        <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
       </button>
 
       {/* Plans (Free / ₹99/mo) & Partner Shop Card */}
       <button
         type="button"
         onClick={() => onNavigate('plans-shop')}
-        className="ncare-card flex w-full items-center justify-between gap-3 border-[#FF7A00]/45 bg-[#FFF8EB] p-4 text-left transition-colors hover:border-[#FF7A00]"
+        className="ncare-card flex w-full items-center justify-between gap-2.5 border-[#FF7A00]/45 bg-[#FFF8EB] p-3 text-left transition-colors hover:border-[#FF7A00]"
       >
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#FF7A00] text-2xl text-white shadow-xs">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF7A00] text-xl text-white shadow-xs">
             <span aria-hidden="true">⭐</span>
           </div>
           <div className="min-w-0">
-            <p className="text-[15.5px] font-extrabold text-[#14532D]">
+            <p className="text-[13.5px] font-extrabold text-[#14532D]">
               {te ? 'ప్రీమియం ₹99/నెల · దాణా షాప్' : 'Premium ₹99/mo · Partner Shop'}
             </p>
-            <p className="text-xs font-semibold text-[#92400E]">
+            <p className="text-[11px] font-semibold text-[#92400E]">
               {te
                 ? 'Unlimited AI స్కాన్ · వాయిస్ · మందుల కమిషన్ షాప్'
                 : 'Unlimited AI Scan · Voice · Feed & Meds'}
             </p>
           </div>
         </div>
-        <ChevronRight className="h-5 w-5 shrink-0 text-[#FF7A00]" />
+        <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#FF7A00]" />
+      </button>
+
+      {/* Naatu Kodi Farmer Community Chat Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate('community-chat')}
+        className="ncare-card flex w-full items-center justify-between gap-2.5 border-[#14532D]/25 bg-[#F0FDF4] p-3 text-left transition-colors hover:border-[#14532D]"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#14532D] text-xl text-white shadow-xs">
+            <span aria-hidden="true">💬</span>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[13.5px] font-extrabold text-[#14532D]">
+              {te ? 'రైతుల కమ్యూనిటీ చాట్' : 'Farmer Community Chat'}
+            </p>
+            <p className="text-[11px] font-semibold text-[#4B5C50]">
+              {te
+                ? 'రోగాలు · దాణా · మార్కెట్ ధరలపై లైవ్ చర్చ'
+                : 'Connect live with Naatu Kodi farmers'}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
       </button>
 
       {/* Monthly Profit Strip */}
       <button
         type="button"
         onClick={() => onNavigate('money')}
-        className="flex w-full items-center justify-between gap-3 rounded-[20px] bg-[#14532D] px-5 py-4 text-left text-white shadow-sm"
+        className="flex w-full items-center justify-between gap-2.5 rounded-[16px] bg-[#14532D] px-4 py-3 text-left text-white shadow-sm"
       >
         <div>
-          <p className="text-xs font-semibold text-[#FFE082]">
+          <p className="text-[11px] font-semibold text-[#FFE082]">
             {monthProfit >= 0
               ? te ? 'ఈ నెల లాభం · Monthly Profit' : 'This Month Profit'
               : te ? 'ఈ నెల నష్టం · Monthly Loss' : 'This Month Loss'}
           </p>
-          <p className="mt-0.5 text-2xl font-extrabold tabular-nums">
+          <p className="mt-0.5 text-xl font-extrabold tabular-nums">
             Rs. {Math.abs(monthProfit).toLocaleString('en-IN')}
           </p>
         </div>
-        <div className="flex h-11 w-11 items-center justify-center rounded-full bg-white/15 text-[#FFE082]">
-          <TrendingUp className="h-6 w-6" />
+        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/15 text-[#FFE082]">
+          <TrendingUp className="h-5 w-5" />
         </div>
       </button>
 
       {/* Today's Tasks Checklist */}
-      <section className="ncare-card p-4">
-        <h2 className="text-[16px] font-bold text-[#14532D]">
+      <section className="ncare-card p-3">
+        <h2 className="text-[14.5px] font-bold text-[#14532D]">
           {te ? 'ఈ రోజు పనులు' : "Today's Tasks"}
-          <span className="ml-1.5 text-xs font-normal text-[#4B5C50]">
+          <span className="ml-1.5 text-[11px] font-normal text-[#4B5C50]">
             {te ? 'Daily checklist' : ''}
           </span>
         </h2>
-        <div className="mt-3 space-y-2">
+        <div className="mt-2 space-y-1.5">
           {tasks.map((task) => (
             <button
               key={task.key}
               type="button"
               onClick={() => onToggleTask(task.key)}
               aria-pressed={task.done}
-              className={`flex min-h-[52px] w-full items-center gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition-colors ${
+              className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors ${
                 task.done
                   ? 'border-[#14532D]/25 bg-[#E8F5E9] text-[#14532D]'
                   : 'border-[#EAE0C8] bg-[#FFFDF7] text-[#1A1F1C]'
               }`}
             >
               {task.done ? (
-                <CheckSquare className="h-5 w-5 shrink-0 text-[#14532D]" />
+                <CheckSquare className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
               ) : (
-                <Square className="h-5 w-5 shrink-0 text-[#FF7A00]" />
+                <Square className="h-4.5 w-4.5 shrink-0 text-[#FF7A00]" />
               )}
               <div className="min-w-0">
-                <p className={`text-[15px] font-bold ${task.done ? 'line-through' : ''}`}>
+                <p className={`text-[13.5px] font-bold ${task.done ? 'line-through' : ''}`}>
                   {task.label}
                 </p>
-                <p className="text-[11px] text-[#4B5C50]">{task.sub}</p>
+                <p className="text-[10px] text-[#4B5C50]">{task.sub}</p>
               </div>
             </button>
           ))}

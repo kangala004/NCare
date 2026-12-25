@@ -1,0 +1,204 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable zero-trust primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomId(roomId) {
+      return roomId in ['general', 'disease', 'market', 'feed'];
+    }
+
+    function isValidCommunityMessage(data, roomId) {
+      return data.keys().hasAll(['roomId', 'authorId', 'authorName', 'text', 'createdAt'])
+        && data.keys().hasOnly(['roomId', 'authorId', 'authorName', 'village', 'text', 'createdAt', 'updatedAt'])
+        && data.roomId is string
+        && isValidRoomId(data.roomId)
+        && data.roomId == roomId
+        && data.authorId is string
+        && isValidId(data.authorId)
+        && data.authorName is string
+        && data.authorName.size() >= 1
+        && data.authorName.size() <= 60
+        && (!('village' in data) || (data.village is string && data.village.size() <= 60))
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 600
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidMarketAd(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'titleTe', 'titleEn', 'category', 'badge',
+          'price', 'priceUnit', 'age', 'weight', 'quantity',
+          'village', 'mandal', 'distanceKm', 'descriptionTe', 'descriptionEn',
+          'photos', 'ownerName', 'ownerPhone', 'ownerVillage',
+          'status', 'createdAtDate', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'titleTe', 'titleEn', 'category', 'breed', 'pandemType', 'badge',
+          'price', 'priceUnit', 'age', 'weight', 'quantity',
+          'village', 'mandal', 'distanceKm', 'gpsLat', 'gpsLng',
+          'descriptionTe', 'descriptionEn', 'photos',
+          'ownerName', 'ownerPhone', 'ownerVillage',
+          'status', 'createdAtDate', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && data.titleTe is string
+        && data.titleTe.size() >= 1
+        && data.titleTe.size() <= 120
+        && data.titleEn is string
+        && data.titleEn.size() >= 1
+        && data.titleEn.size() <= 120
+        && data.category in ['nattu-kodi', 'punju', 'pillalu', 'gudlu']
+        && (!('breed' in data) || (data.breed is string && data.breed.size() <= 80))
+        && (!('pandemType' in data) || (data.pandemType is string && data.pandemType.size() <= 80))
+        && data.badge is string
+        && data.badge.size() >= 1
+        && data.badge.size() <= 40
+        && data.price is number
+        && data.price >= 0
+        && data.price <= 1000000
+        && data.priceUnit in ['piece', 'kg']
+        && data.age is string
+        && data.age.size() >= 1
+        && data.age.size() <= 40
+        && data.weight is string
+        && data.weight.size() >= 1
+        && data.weight.size() <= 40
+        && data.quantity is number
+        && data.quantity >= 1
+        && data.quantity <= 10000
+        && data.village is string
+        && data.village.size() >= 1
+        && data.village.size() <= 80
+        && data.mandal is string
+        && data.mandal.size() >= 1
+        && data.mandal.size() <= 80
+        && data.distanceKm is number
+        && data.distanceKm >= 0
+        && data.distanceKm <= 1000
+        && (!('gpsLat' in data) || (data.gpsLat is number && data.gpsLat >= -90 && data.gpsLat <= 90))
+        && (!('gpsLng' in data) || (data.gpsLng is number && data.gpsLng >= -180 && data.gpsLng <= 180))
+        && data.descriptionTe is string
+        && data.descriptionTe.size() <= 600
+        && data.descriptionEn is string
+        && data.descriptionEn.size() <= 600
+        && data.photos is list
+        && data.photos.size() >= 1
+        && data.photos.size() <= 5
+        && data.photos[0] is string
+        && data.photos[0].size() >= 1
+        && data.photos[0].size() <= 160000
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 60
+        && data.ownerPhone is string
+        && data.ownerPhone.size() == 10
+        && data.ownerPhone.matches('^[6-9][0-9]{9}$')
+        && data.ownerVillage is string
+        && data.ownerVillage.size() >= 1
+        && data.ownerVillage.size() <= 80
+        && data.status in ['active', 'sold']
+        && data.createdAtDate is string
+        && data.createdAtDate.size() == 10
+        && data.createdAtDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // Real-time Naatu Kodi Farmer Community Chat rooms (public to verified farmers, zero PII)
+    match /chatRooms/{roomId}/messages/{messageId} {
+      allow get: if isVerifiedUser()
+        && isValidRoomId(roomId)
+        && isValidId(messageId);
+
+      allow list: if isVerifiedUser()
+        && isValidRoomId(roomId);
+
+      allow create: if isVerifiedUser()
+        && isValidRoomId(roomId)
+        && isValidId(messageId)
+        && isValidCommunityMessage(incoming(), roomId)
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && !('updatedAt' in incoming());
+
+      allow update: if isVerifiedUser()
+        && isValidRoomId(roomId)
+        && isValidId(messageId)
+        && isValidCommunityMessage(incoming(), roomId)
+        && existing().authorId == request.auth.uid
+        && incoming().authorId == existing().authorId
+        && incoming().roomId == existing().roomId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
+
+      allow delete: if isVerifiedUser()
+        && isValidRoomId(roomId)
+        && isValidId(messageId)
+        && existing().authorId == request.auth.uid;
+    }
+
+    // Live Naatu Kodi Marketplace Ads (visible to verified farmers; owner-only edit/sold/delete)
+    match /marketAds/{adId} {
+      allow get: if isVerifiedUser()
+        && isValidId(adId);
+
+      allow list: if isVerifiedUser();
+
+      allow create: if isVerifiedUser()
+        && isValidId(adId)
+        && isValidMarketAd(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && !('updatedAt' in incoming());
+
+      allow update: if isVerifiedUser()
+        && isValidId(adId)
+        && isValidMarketAd(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'titleTe', 'titleEn', 'category', 'breed', 'pandemType', 'badge',
+          'price', 'priceUnit', 'age', 'weight', 'quantity',
+          'village', 'mandal', 'distanceKm', 'gpsLat', 'gpsLng',
+          'descriptionTe', 'descriptionEn', 'photos',
+          'ownerName', 'ownerPhone', 'ownerVillage',
+          'status', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(adId)
+        && existing().ownerUid == request.auth.uid;
+    }
+  }
+}

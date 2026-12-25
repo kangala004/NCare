@@ -16,6 +16,11 @@ export type ScreenId =
   | 'weight'
   | 'vet-locator'
   | 'plans-shop'
+  | 'market'
+  | 'ad-detail'
+  | 'my-ads'
+  | 'ad-post'
+  | 'community-chat'
   | 'settings';
 
 export type BreedKey =
@@ -132,14 +137,67 @@ export interface FarmerProfile {
   verifiedAt: string; // YYYY-MM-DD
 }
 
+export type MarketAdCategory = 'nattu-kodi' | 'punju' | 'pillalu' | 'gudlu';
+
+export type MarketPriceUnit = 'piece' | 'kg';
+
+export interface MarketAd {
+  id: string;
+  titleTe: string;
+  titleEn: string;
+  category: MarketAdCategory;
+  breed?: string;
+  pandemType?: string;
+  badge: string; // e.g., Free Range, Healthy, Organic, Vaccinated
+  price: number;
+  priceUnit: MarketPriceUnit;
+  age: string;
+  weight: string;
+  quantity: number;
+  village: string;
+  mandal: string;
+  distanceKm: number;
+  gpsCoords?: { lat: number; lng: number };
+  descriptionTe: string;
+  descriptionEn: string;
+  photos: string[];
+  ownerName: string;
+  ownerPhone: string;
+  ownerVillage: string;
+  ownerTotalAds: number;
+  status: 'active' | 'sold';
+  isMine: boolean;
+  ownerUid?: string;
+  isCloud?: boolean;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export type EggBookingItemKey = 'eggs' | 'chicks' | 'rooster' | 'hen';
+
+export interface EggBookingRecord {
+  id: string;
+  createdAt: string; // YYYY-MM-DD
+  deliveryDate: string; // YYYY-MM-DD
+  customerName: string;
+  customerPhone: string;
+  village: string;
+  note?: string;
+  items: Record<EggBookingItemKey, number>;
+  totalAmount: number;
+  whatsappNumber: string;
+}
+
 export interface NCareStore {
   batches: Batch[];
   eggRecords: Record<string, number>; // YYYY-MM-DD -> total count
   eggBreakdowns?: Record<string, EggBreakdown>; // YYYY-MM-DD -> 3 egg types breakdown
   incubatorRecords?: IncubatorRecord[];
+  eggBookings?: EggBookingRecord[];
+  bookingWhatsAppNumber?: string;
   isPremium?: boolean;
   shopOrders?: ShopOrderRecord[];
   farmerProfile?: FarmerProfile;
+  marketAds?: MarketAd[];
   moneyEntries: MoneyEntry[];
   scanHistory: ScanHistoryRecord[];
   dailyTasks: DailyTaskState;

@@ -26,6 +26,8 @@ export const ASSETS = {
   breedChicks: '/src/assets/images/breed_chicks_1797850833044.jpg',
   droppingsScan: '/src/assets/images/droppings_scan_clean_1797850857901.jpg',
   watermark: '/assets/naatu-kodi-watermark.png',
+  logo: '/assets/aistudio/Meta_AI_ncare_logo_transparent_20261221_174458_9ea29fca.png',
+  logoEmblem: '/assets/ncare-emblem.png',
 };
 
 export const NAV_ICONS = {
@@ -40,6 +42,7 @@ export const NAV_ICONS = {
 };
 
 export const SPLASH_ASSETS = {
+  splashFull: '/assets/aistudio/Meta_AI_937289108_2204061713530408_245706604208730027_n_20261225_134835_874c38b6.webp',
   yardBg: '/assets/splash/splash-yard-bg.jpg',
   roosterWalk: '/assets/splash/rooster-walk.png',
   roosterPeck: '/assets/splash/rooster-peck.png',

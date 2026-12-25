@@ -288,7 +288,7 @@ export function PlansAndShopScreen({
                   {te ? 'రైతు ఫేవరెట్' : 'MOST POPULAR'}
                 </span>
                 <p className="mt-1.5 text-lg font-extrabold text-[#14532D]">
-                  {te ? 'NCare ప్రీమియం (Premium)' : 'NCare Premium'}
+                  {te ? 'SV Farms ప్రీమియం (Premium)' : 'SV Farms Premium'}
                 </p>
               </div>
               <div className="text-right">
@@ -374,7 +374,7 @@ export function PlansAndShopScreen({
               </div>
               <div className="text-right">
                 <p className="text-[10.5px] text-[#FFE082]">
-                  {te ? 'NCare కమిషన్ (5–10%)' : 'NCare Commission'}
+                  {te ? 'SV Farms కమిషన్ (5–10%)' : 'SV Farms Commission'}
                 </p>
                 <p className="text-xl font-extrabold text-[#4ADE80] tabular-nums">
                   ₹{totalCommission.toLocaleString('en-IN')}

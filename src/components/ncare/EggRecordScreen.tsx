@@ -1,8 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Check, Mic, Minus, Plus } from 'lucide-react';
+import { Check, MessageCircle, Mic, Minus, Plus } from 'lucide-react';
 import { EGG_TYPES, splitEggTotal } from '../../data/ncareData';
-import type { EggBreakdown, EggTypeKey, IncubatorRecord, Language } from '../../types';
+import type {
+  EggBookingRecord,
+  EggBreakdown,
+  EggTypeKey,
+  FarmerProfile,
+  IncubatorRecord,
+  Language,
+} from '../../types';
 import { addDaysISO, getTodayISO } from '../../utils/storage';
+import { EggsWhatsAppBooking } from './EggsWhatsAppBooking';
 import { IncubatorSection } from './IncubatorSection';
 
 interface EggRecordScreenProps {
@@ -11,10 +19,16 @@ interface EggRecordScreenProps {
   incubatorRecords: IncubatorRecord[];
   eggPriceEach: number;
   language: Language;
+  farmerProfile?: FarmerProfile;
+  eggBookings?: EggBookingRecord[];
+  bookingWhatsAppNumber?: string;
   onSaveEggBreakdown: (dateISO: string, breakdown: EggBreakdown) => void;
   onAddIncubator: (record: IncubatorRecord) => void;
   onUpdateIncubatorHatched: (id: string, hatchedCount: number) => void;
   onDeleteIncubator: (id: string) => void;
+  onSaveEggBooking?: (booking: EggBookingRecord) => void;
+  onDeleteEggBooking?: (id: string) => void;
+  onChangeBookingWhatsApp?: (phone: string) => void;
   onOpenVoice?: () => void;
 }
 
@@ -37,14 +51,21 @@ export function EggRecordScreen({
   incubatorRecords,
   eggPriceEach,
   language,
+  farmerProfile,
+  eggBookings = [],
+  bookingWhatsAppNumber = '9848012345',
   onSaveEggBreakdown,
   onAddIncubator,
   onUpdateIncubatorHatched,
   onDeleteIncubator,
+  onSaveEggBooking,
+  onDeleteEggBooking,
+  onChangeBookingWhatsApp,
   onOpenVoice,
 }: EggRecordScreenProps) {
   const te = language === 'te';
   const today = getTodayISO();
+  const [activeTab, setActiveTab] = useState<'records' | 'booking'>('records');
   const [selectedDate, setSelectedDate] = useState(today);
   const [activeType, setActiveType] = useState<EggTypeKey>('naatu');
   const [draft, setDraft] = useState<EggBreakdown>(() =>
@@ -145,14 +166,74 @@ export function EggRecordScreen({
     <div className="space-y-4">
       <div>
         <h1 className="text-[22px] font-bold leading-tight text-[#14532D]">
-          {te ? '🥚 గుడ్ల రికార్డు' : '🥚 Egg Record'}
+          {te ? '🥚 గుడ్ల రికార్డు & బుకింగ్' : '🥚 Eggs & Booking'}
         </h1>
         <p className="text-xs font-semibold text-[#4B5C50]">
           {te
-            ? 'నాటు కోడి · కడక్‌నాథ్ · ఇతరులు (3 రకాల గుడ్లు)'
-            : 'Track Naatu, Kadaknath & Other egg counts'}
+            ? 'నాటు కోడి గుడ్లు, పిల్లలు, కోడిపుంజు, కోడిపెట్ట WhatsApp బుకింగ్'
+            : 'Egg records & WhatsApp booking for eggs, chicks, rooster & hen'}
         </p>
       </div>
+
+      {/* 2-Tab Switcher: Egg Records vs WhatsApp Booking */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-white p-1 shadow-xs">
+        <button
+          type="button"
+          onClick={() => setActiveTab('records')}
+          className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition-colors ${
+            activeTab === 'records'
+              ? 'bg-[#14532D] text-white shadow-xs'
+              : 'text-[#4B5C50]'
+          }`}
+        >
+          <span>🥚</span>
+          <span>{te ? 'గుడ్ల రికార్డు' : 'Egg Records'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('booking')}
+          className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl text-xs font-extrabold transition-colors ${
+            activeTab === 'booking'
+              ? 'bg-[#FF7A00] text-white shadow-xs'
+              : 'text-[#14532D]'
+          }`}
+        >
+          <MessageCircle className="h-4 w-4" />
+          <span>{te ? 'WhatsApp బుకింగ్' : 'WA Booking'}</span>
+        </button>
+      </div>
+
+      {activeTab === 'booking' ? (
+        <EggsWhatsAppBooking
+          language={language}
+          defaultEggPrice={eggPriceEach}
+          farmerProfile={farmerProfile}
+          sellerWhatsAppNumber={bookingWhatsAppNumber}
+          bookings={eggBookings}
+          onChangeSellerPhone={(phone) => onChangeBookingWhatsApp?.(phone)}
+          onSaveBooking={(bk) => onSaveEggBooking?.(bk)}
+          onDeleteBooking={(id) => onDeleteEggBooking?.(id)}
+        />
+      ) : (
+        <>
+          {/* Quick WhatsApp Booking Banner */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('booking')}
+            className="flex w-full items-center justify-between gap-2 rounded-2xl border border-[#FF7A00]/40 bg-[#FFF8E1] px-3.5 py-2.5 text-left shadow-xs active:scale-[0.99]"
+          >
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-extrabold text-[#14532D]">
+                💬 {te ? 'గుడ్లు · పిల్లలు · కోడిపుంజు · కోడిపెట్ట' : 'Eggs · Chicks · Rooster · Hen'}
+              </p>
+              <p className="text-[10.5px] font-semibold text-[#6B7280]">
+                {te ? 'నేరుగా WhatsApp లో బుకింగ్ చేయండి' : 'Open WhatsApp Booking page'}
+              </p>
+            </div>
+            <span className="shrink-0 rounded-full bg-[#FF7A00] px-3 py-1.5 text-[11px] font-extrabold text-white">
+              {te ? 'బుక్ చేయండి' : 'Book'}
+            </span>
+          </button>
 
       {/* Dark Green Card on Top with Monthly Totals + 3-Type Split + 7-Day Bar Chart */}
       <section className="rounded-[22px] bg-[#14532D] p-4 text-white shadow-md">
@@ -507,6 +588,8 @@ export function EggRecordScreen({
         onUpdateHatched={onUpdateIncubatorHatched}
         onDeleteRecord={onDeleteIncubator}
       />
+        </>
+      )}
     </div>
   );
 }
