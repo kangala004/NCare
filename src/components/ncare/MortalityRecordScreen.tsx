@@ -166,7 +166,7 @@ export function MortalityRecordScreen({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `ncare-mortality-${getTodayISO()}.csv`;
+    link.download = `sv-farms-mortality-${getTodayISO()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

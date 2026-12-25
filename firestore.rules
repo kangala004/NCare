@@ -132,6 +132,43 @@ service cloud.firestore {
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
+    function isValidBuyRequest(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'ownerName', 'ownerPhone', 'category', 'quantity',
+          'budgetPerUnit', 'village', 'note', 'status', 'createdAtDate', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'ownerName', 'ownerPhone', 'category', 'quantity',
+          'budgetPerUnit', 'village', 'note', 'status', 'createdAtDate', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string
+        && isValidId(data.ownerUid)
+        && data.ownerName is string
+        && data.ownerName.size() >= 1
+        && data.ownerName.size() <= 60
+        && data.ownerPhone is string
+        && data.ownerPhone.size() == 10
+        && data.ownerPhone.matches('^[6-9][0-9]{9}$')
+        && data.category in ['nattu-kodi', 'punju', 'pillalu', 'gudlu']
+        && data.quantity is number
+        && data.quantity >= 1
+        && data.quantity <= 10000
+        && data.budgetPerUnit is number
+        && data.budgetPerUnit >= 0
+        && data.budgetPerUnit <= 1000000
+        && data.village is string
+        && data.village.size() >= 1
+        && data.village.size() <= 80
+        && data.note is string
+        && data.note.size() <= 300
+        && data.status in ['open', 'fulfilled']
+        && data.createdAtDate is string
+        && data.createdAtDate.size() == 10
+        && data.createdAtDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
     // Real-time Naatu Kodi Farmer Community Chat rooms (public to verified farmers, zero PII)
     match /chatRooms/{roomId}/messages/{messageId} {
       allow get: if isVerifiedUser()
@@ -198,6 +235,36 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser()
         && isValidId(adId)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // Live Want-to-Buy Requests (visible to verified farmers; owner-only fulfill/delete, terminal state lock)
+    match /buyRequests/{requestId} {
+      allow get: if isVerifiedUser()
+        && isValidId(requestId);
+
+      allow list: if isVerifiedUser();
+
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidBuyRequest(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time
+        && !('updatedAt' in incoming());
+
+      allow update: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidBuyRequest(incoming())
+        && existing().ownerUid == request.auth.uid
+        && existing().status == 'open'
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(requestId)
         && existing().ownerUid == request.auth.uid;
     }
   }

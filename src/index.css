@@ -178,6 +178,42 @@
   animation: ncare-sun-drift 3s ease-in-out infinite;
 }
 
+@keyframes sv-splash-progress {
+  0% {
+    width: 0%;
+  }
+  100% {
+    width: 100%;
+  }
+}
+
+.animate-sv-splash-bar {
+  animation: sv-splash-progress 2.5s linear forwards;
+}
+
+@keyframes sv-splash-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-sv-splash-rise {
+  animation: sv-splash-rise 0.55s ease-out both;
+}
+
+.font-sv-serif {
+  font-family: "Playfair Display", Georgia, serif;
+}
+
+.font-sv-script {
+  font-family: "Dancing Script", cursive;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

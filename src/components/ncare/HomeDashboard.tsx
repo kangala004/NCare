@@ -21,7 +21,10 @@ import {
   NCARE_VACCINE_PLAN,
 } from '../../data/ncareData';
 import type { Language, NCareStore, ScreenId } from '../../types';
+import { getUrgentHomeHatchAlerts } from '../../utils/broodingAlerts';
 import { addDaysISO, daysDiffFromToday, getTodayISO } from '../../utils/storage';
+import { getFeedStockSummary } from './FeedStockTrackerPanel';
+import { WeatherAlertCard } from './WeatherAlertCard';
 
 interface HomeDashboardProps {
   store: NCareStore;
@@ -241,6 +244,91 @@ export function HomeDashboard({
           </div>
         </div>
       </section>
+
+      {/* Live Weather & Nattu Kodi Heat/Rain/Cold Alert Strip */}
+      <WeatherAlertCard language={language} />
+
+      {/* Urgent Incubator Day 1–21 / Chick Brooding Alerts (only when active) */}
+      {getUrgentHomeHatchAlerts(store).map((alert) => (
+        <button
+          key={alert.id}
+          type="button"
+          onClick={() => onNavigate(alert.targetScreen)}
+          className={`flex w-full items-center justify-between gap-2.5 rounded-[16px] border px-3 py-2.5 text-left shadow-[0_2px_10px_rgba(20,83,45,0.06)] transition-transform active:scale-[0.99] ${alert.bgClass} ${alert.borderClass}`}
+        >
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/90 text-[18px] shadow-xs"
+              aria-hidden="true"
+            >
+              {alert.emoji}
+            </span>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5">
+                <span className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none ${alert.badgeClass}`}>
+                  {te ? alert.badgeTe : alert.badgeEn}
+                </span>
+              </div>
+              <p className={`mt-1 truncate text-[12.5px] font-extrabold leading-tight ${alert.textClass}`}>
+                {te ? alert.titleTe : alert.titleEn}
+              </p>
+              <p className="mt-0.5 truncate text-[10.5px] font-semibold text-[#4B5C50]">
+                {te ? alert.subTe : alert.subEn}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className={`h-4.5 w-4.5 shrink-0 ${alert.textClass}`} />
+        </button>
+      ))}
+
+      {/* Low Feed Stock Alert Strip (only when tracked & running low) */}
+      {(() => {
+        const fs = getFeedStockSummary(store.feedStock, totalAlive);
+        if (!fs.isSet || (fs.level !== 'low' && fs.level !== 'critical')) return null;
+        const critical = fs.level === 'critical';
+        return (
+          <button
+            type="button"
+            onClick={() => onNavigate('feed')}
+            className={`flex w-full items-center justify-between gap-2.5 rounded-[16px] border px-3 py-2.5 text-left shadow-[0_2px_10px_rgba(20,83,45,0.06)] transition-transform active:scale-[0.99] ${
+              critical
+                ? 'border-[#FCA5A5] bg-[#FEF2F2]'
+                : 'border-[#FDBA74] bg-[#FFF7ED]'
+            }`}
+          >
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/90 text-[18px] shadow-xs" aria-hidden="true">
+                🌾
+              </span>
+              <div className="min-w-0">
+                <span
+                  className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold leading-none text-white ${
+                    critical ? 'bg-[#DC2626]' : 'bg-[#EA580C]'
+                  }`}
+                >
+                  {critical
+                    ? te ? 'దాణా అయిపోతోంది!' : 'Feed Critical!'
+                    : te ? 'లో-స్టాక్ అలర్ట్' : 'Low Feed Stock'}
+                </span>
+                <p
+                  className={`mt-1 truncate text-[12.5px] font-extrabold leading-tight ${
+                    critical ? 'text-[#991B1B]' : 'text-[#9A3412]'
+                  }`}
+                >
+                  {te
+                    ? `మిగిలిన దాణా: ${fs.currentKg.toFixed(1)} kg (~${fs.daysLeft} రోజులు)`
+                    : `Feed left: ${fs.currentKg.toFixed(1)} kg (~${fs.daysLeft} days)`}
+                </p>
+              </div>
+            </div>
+            <ChevronRight
+              className={`h-4.5 w-4.5 shrink-0 ${
+                critical ? 'text-[#991B1B]' : 'text-[#9A3412]'
+              }`}
+            />
+          </button>
+        );
+      })()}
 
       {/* 3 Small Stat Cards in a Single Row */}
       <section className="grid grid-cols-3 gap-2">

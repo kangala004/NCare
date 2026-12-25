@@ -221,6 +221,92 @@
         "createdAtDate",
         "createdAt"
       ]
+    },
+    "BuyRequest": {
+      "title": "BuyRequest",
+      "description": "A live buyer want-to-buy request posted by a verified farmer (e.g., needing 50 Nattu Kodi eggs or 20 chicks). Contains buyer contact phone intentionally provided for direct seller Call/WhatsApp responses; zero email addresses stored.",
+      "type": "object",
+      "properties": {
+        "ownerUid": {
+          "type": "string",
+          "description": "Authenticated Firebase UID of the buyer who posted this request (immutable)",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerName": {
+          "type": "string",
+          "description": "Buyer display name",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "ownerPhone": {
+          "type": "string",
+          "description": "10-digit Indian phone number intentionally provided for direct seller Call/WhatsApp",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[6-9][0-9]{9}$"
+        },
+        "category": {
+          "type": "string",
+          "description": "Requested Nattu Kodi category",
+          "enum": ["nattu-kodi", "punju", "pillalu", "gudlu"]
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Requested quantity"
+        },
+        "budgetPerUnit": {
+          "type": "number",
+          "description": "Optional target budget per unit in INR (0 means negotiable)"
+        },
+        "village": {
+          "type": "string",
+          "description": "Village or town name",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "note": {
+          "type": "string",
+          "description": "Short request details in Telugu or English",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "description": "Request status (open or fulfilled)",
+          "enum": ["open", "fulfilled"]
+        },
+        "createdAtDate": {
+          "type": "string",
+          "description": "ISO date string YYYY-MM-DD for display",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created (immutable)"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated"
+        }
+      },
+      "required": [
+        "ownerUid",
+        "ownerName",
+        "ownerPhone",
+        "category",
+        "quantity",
+        "budgetPerUnit",
+        "village",
+        "note",
+        "status",
+        "createdAtDate",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -235,6 +321,12 @@
         "$ref": "#/entities/MarketAd"
       },
       "description": "Live marketplace listings for Nattu Kodi, Punju, Pillalu, and Gudlu synced in real time across verified farmer devices."
+    },
+    "/buyRequests/{requestId}": {
+      "schema": {
+        "$ref": "#/entities/BuyRequest"
+      },
+      "description": "Live Want-to-Buy requests posted by verified farmers seeking Nattu Kodi hens, roosters, chicks, or eggs."
     }
   }
 }

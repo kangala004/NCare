@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
+import { createOwnerListingsRouter } from './server/ownerListingsRouter';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -115,6 +116,8 @@ const RESPONSE_SCHEMA = {
 app.get('/api/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
+
+app.use('/api', createOwnerListingsRouter());
 
 const LIVE_MARKET_SCHEMA = {
   type: 'object',

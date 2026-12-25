@@ -5,6 +5,7 @@ import {
   Bell,
   Check,
   ChevronRight,
+  FileSpreadsheet,
   Globe,
   Headphones,
   Info,
@@ -13,14 +14,16 @@ import {
   PhoneCall,
   RotateCcw,
   Settings,
+  ShieldCheck,
   Signal,
   Trash2,
   Wifi,
   X,
 } from 'lucide-react';
 import { ASSETS, NAV_ICONS } from '../../data/ncareData';
-import type { FarmerProfile, Language, NCareSettings, RiskLevel, ScreenId } from '../../types';
+import type { FarmerProfile, Language, NCareSettings, NCareStore, RiskLevel, ScreenId } from '../../types';
 import { readStorage } from '../../utils/storage';
+import { BackupReportModal } from './BackupReportModal';
 import {
   LIVE_MARKET_CACHE_KEY,
   LiveMarketSheet,
@@ -28,9 +31,11 @@ import {
 } from './LiveMarketSheet';
 
 interface SettingsScreenProps {
+  store: NCareStore;
   settings: NCareSettings;
   farmerProfile?: FarmerProfile;
   onChangeSettings: (next: NCareSettings) => void;
+  onRestoreStore: (next: NCareStore) => void;
   onNavigate: (screen: ScreenId) => void;
   onResetSample: () => void;
   onClearAll: () => void;
@@ -103,9 +108,11 @@ function FeedBagIcon() {
 }
 
 export function SettingsScreen({
+  store,
   settings,
   farmerProfile,
   onChangeSettings,
+  onRestoreStore,
   onNavigate,
   onResetSample,
   onClearAll,
@@ -116,6 +123,7 @@ export function SettingsScreen({
   const te = settings.language === 'te';
   const [selectedRisk, setSelectedRisk] = useState<RiskLevel>('medium');
   const [activeModal, setActiveModal] = useState<ModalId>('none');
+  const [showBackupModal, setShowBackupModal] = useState(false);
   const [liveSheetTab, setLiveSheetTab] = useState<'none' | 'table' | 'buyers'>('none');
   const [liveSnapshot, setLiveSnapshot] = useState<LiveMarketSnapshot | null>(() =>
     readStorage<LiveMarketSnapshot | null>(LIVE_MARKET_CACHE_KEY, null)
@@ -494,7 +502,27 @@ export function SettingsScreen({
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
             </button>
 
-            {/* Row 6: Logout / Login */}
+            {/* Row 6: Backup & Report (Excel / WhatsApp / JSON) */}
+            <button
+              type="button"
+              onClick={() => setShowBackupModal(true)}
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
+            >
+              <div className="flex items-center gap-3.5">
+                <FileSpreadsheet className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
+                <div>
+                  <p className="text-[14.5px] font-bold leading-tight text-[#14532D]">
+                    {te ? 'బ్యాకప్ & రిపోర్ట్' : 'Backup & Report'}
+                  </p>
+                  <p className="text-[12px] font-medium text-[#6B7280]">
+                    Excel / WhatsApp / JSON
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
+            </button>
+
+            {/* Row 7: Logout / Login */}
             <button
               type="button"
               onClick={() => (farmerProfile?.mobile ? onLogout() : onOpenLogin())}
@@ -527,6 +555,26 @@ export function SettingsScreen({
                   farmerProfile?.mobile ? 'text-[#B91C1C]' : 'text-[#6B7280]'
                 }`}
               />
+            </button>
+
+            {/* Row 8: Admin Approval Panel (PIN-protected, Owner Only) */}
+            <button
+              type="button"
+              onClick={() => onNavigate('admin-approval')}
+              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
+            >
+              <div className="flex items-center gap-3.5">
+                <ShieldCheck className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
+                <div>
+                  <p className="text-[14.5px] font-bold leading-tight text-[#14532D]">
+                    Admin Panel / అడ్మిన్ ప్యానెల్
+                  </p>
+                  <p className="text-[12px] font-medium text-[#6B7280]">
+                    Owner Listing Approvals (PIN Only)
+                  </p>
+                </div>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
             </button>
           </div>
         </section>
@@ -600,6 +648,15 @@ export function SettingsScreen({
           initialTab={liveSheetTab}
           onClose={() => setLiveSheetTab('none')}
           onRatesUpdated={(snap) => setLiveSnapshot(snap)}
+        />
+      )}
+
+      {showBackupModal && (
+        <BackupReportModal
+          store={store}
+          language={settings.language}
+          onRestore={onRestoreStore}
+          onClose={() => setShowBackupModal(false)}
         />
       )}
 

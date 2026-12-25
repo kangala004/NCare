@@ -20,6 +20,8 @@ export type ScreenId =
   | 'ad-detail'
   | 'my-ads'
   | 'ad-post'
+  | 'owner-sell'
+  | 'admin-approval'
   | 'community-chat'
   | 'settings';
 
@@ -172,6 +174,20 @@ export interface MarketAd {
   createdAt: string; // YYYY-MM-DD
 }
 
+export interface BuyRequest {
+  id: string;
+  ownerUid: string;
+  ownerName: string;
+  ownerPhone: string;
+  category: MarketAdCategory;
+  quantity: number;
+  budgetPerUnit: number;
+  village: string;
+  note: string;
+  status: 'open' | 'fulfilled';
+  createdAtDate: string; // YYYY-MM-DD
+}
+
 export type EggBookingItemKey = 'eggs' | 'chicks' | 'rooster' | 'hen';
 
 export interface EggBookingRecord {
@@ -187,6 +203,39 @@ export interface EggBookingRecord {
   whatsappNumber: string;
 }
 
+export interface UdharPaymentLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  amount: number;
+}
+
+export interface UdharRecord {
+  id: string;
+  customerName: string;
+  phone: string; // 10-digit Indian mobile (optional)
+  itemNote: string;
+  totalAmount: number;
+  paidAmount: number;
+  date: string; // YYYY-MM-DD
+  payments?: UdharPaymentLog[];
+}
+
+export interface FeedStockLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  type: 'add' | 'use';
+  kg: number;
+  note?: string;
+}
+
+export interface FeedStockState {
+  currentKg: number;
+  dailyUseKg: number;
+  lowStockAlertDays: number;
+  lastUpdatedDate: string; // YYYY-MM-DD
+  logs?: FeedStockLog[];
+}
+
 export interface NCareStore {
   batches: Batch[];
   eggRecords: Record<string, number>; // YYYY-MM-DD -> total count
@@ -198,8 +247,83 @@ export interface NCareStore {
   shopOrders?: ShopOrderRecord[];
   farmerProfile?: FarmerProfile;
   marketAds?: MarketAd[];
+  savedAdIds?: string[];
+  reportedAdIds?: string[];
+  udharRecords?: UdharRecord[];
+  feedStock?: FeedStockState;
+  vaccineReminders?: VaccineReminder[];
   moneyEntries: MoneyEntry[];
   scanHistory: ScanHistoryRecord[];
   dailyTasks: DailyTaskState;
   settings: NCareSettings;
 }
+
+export interface VaccineReminder {
+  id: string; // `${batchId}:${vaccineDay}`
+  batchId: string;
+  batchName: string;
+  vaccineDay: number;
+  vaccineNameTe: string;
+  vaccineNameEn: string;
+  dueDate: string; // YYYY-MM-DD
+  remindTime: string; // HH:MM (24h, e.g. '08:00')
+  enabled: boolean;
+  createdAt: string; // YYYY-MM-DD
+}
+
+export type OwnerListingStatus = 'pending' | 'approved' | 'rejected';
+
+export type OwnerAvailableTime = 'morning' | 'evening' | 'full-day';
+
+export type OwnerRejectReason =
+  | 'Wrong Mobile Number'
+  | 'Wrong Location'
+  | 'Photo Clear Ledu'
+  | 'Wrong Price'
+  | 'Fake Listing'
+  | 'Other';
+
+export type OwnerPlanType = 'trial' | 'paid';
+
+export interface OwnerListing {
+  id: string;
+  ownerKey: string;
+  ownerName: string;
+  mobile: string;
+  whatsapp: string;
+  farmName: string;
+  village: string;
+  town: string;
+  district: string;
+  locationPin: { lat: number; lng: number };
+  photos: string[];
+  liveChickenPricePerKg: number;
+  eggPricePerPiece: number;
+  eggPricePerDozen: number;
+  chicksAvailable: boolean;
+  chicksPrice: number;
+  totalBirds: number;
+  availableTime: OwnerAvailableTime;
+  status: OwnerListingStatus;
+  blocked: boolean;
+  planType: OwnerPlanType;
+  submittedAt: string; // ISO datetime
+  updatedAt?: string; // ISO datetime
+  approvedAt?: string; // ISO datetime
+  trialStartDate?: string; // YYYY-MM-DD (starts on approve date!)
+  trialExpiryDate?: string; // YYYY-MM-DD (+90 days from approve date)
+  rejectReason?: OwnerRejectReason | '';
+  rejectNote?: string;
+  reApprovalRequired?: boolean;
+}
+
+export interface AdminDashboardStats {
+  pending: number;
+  approved: number;
+  rejected: number;
+  blocked: number;
+  activeTrial: number;
+  paidOwners: number;
+  total: number;
+}
+

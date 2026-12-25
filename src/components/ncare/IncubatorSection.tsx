@@ -1,7 +1,8 @@
 import { FormEvent, useState } from 'react';
-import { Minus, Plus, Trash2, X } from 'lucide-react';
+import { BellRing, ChevronDown, ChevronUp, MessageCircle, Minus, Plus, Trash2, X } from 'lucide-react';
 import { EGG_TYPES } from '../../data/ncareData';
 import type { EggTypeKey, IncubatorRecord, Language } from '../../types';
+import { BROODING_GUIDE_WEEKS, getIncubatorStage } from '../../utils/broodingAlerts';
 import { addDaysISO, formatShortDate, getTodayISO } from '../../utils/storage';
 
 interface IncubatorSectionProps {
@@ -21,6 +22,7 @@ export function IncubatorSection({
 }: IncubatorSectionProps) {
   const te = language === 'te';
   const [showForm, setShowForm] = useState(false);
+  const [showBroodingGuide, setShowBroodingGuide] = useState(false);
   const [eggType, setEggType] = useState<EggTypeKey>('naatu');
   const [startDate, setStartDate] = useState(getTodayISO());
   const [eggsPlaced, setEggsPlaced] = useState('50');
@@ -31,7 +33,7 @@ export function IncubatorSection({
   const placedNum = Math.max(0, Math.round(Number(eggsPlaced) || 0));
   const hatchedNum = Math.min(placedNum, Math.max(0, Math.round(Number(hatchedCount) || 0)));
   const notHatchedAuto = Math.max(0, placedNum - hatchedNum);
-  const expectedHatchDate = addDaysISO(startDate || getTodayISO(), 21);
+  const expectedHatchDate = addDaysISO(startDate || getTodayISO(), 20);
 
   const totals = records.reduce(
     (acc, r) => {
@@ -140,6 +142,65 @@ export function IncubatorSection({
             }}
           />
         </div>
+      </div>
+
+      {/* Collapsible Brooding & Day 1-21 Temperature Guide */}
+      <div className="rounded-2xl border border-[#FCD34D] bg-[#FFFBEB]">
+        <button
+          type="button"
+          onClick={() => setShowBroodingGuide((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left"
+        >
+          <span className="inline-flex items-center gap-1.5 text-[12px] font-extrabold text-[#92400E]">
+            <BellRing className="h-4 w-4 text-[#D97706]" />
+            {te
+              ? 'Day 1–21 అలర్ట్ & పిల్లల బ్రూడింగ్ గైడ్'
+              : 'Day 1–21 Alerts & Brooding Temp Guide'}
+          </span>
+          {showBroodingGuide ? (
+            <ChevronUp className="h-4 w-4 shrink-0 text-[#92400E]" />
+          ) : (
+            <ChevronDown className="h-4 w-4 shrink-0 text-[#92400E]" />
+          )}
+        </button>
+        {showBroodingGuide && (
+          <div className="space-y-2 border-t border-[#FDE68A] px-3 py-2.5">
+            <div className="grid grid-cols-3 gap-1.5 text-center text-[10px]">
+              <div className="rounded-lg bg-white px-1.5 py-1.5 border border-[#FDE68A]">
+                <p className="font-extrabold text-[#CA8A04]">Day 7</p>
+                <p className="font-semibold text-[#4B5C50]">{te ? 'టార్చ్ చెక్' : 'Candling'}</p>
+              </div>
+              <div className="rounded-lg bg-white px-1.5 py-1.5 border border-[#FDBA74]">
+                <p className="font-extrabold text-[#EA580C]">Day 18</p>
+                <p className="font-semibold text-[#4B5C50]">{te ? '🔒 లాక్‌డౌన్' : '🔒 Lockdown'}</p>
+              </div>
+              <div className="rounded-lg bg-white px-1.5 py-1.5 border border-[#86EFAC]">
+                <p className="font-extrabold text-[#16A34A]">Day 21</p>
+                <p className="font-semibold text-[#4B5C50]">{te ? '🐣 హ్యాచింగ్' : '🐣 Hatch Day'}</p>
+              </div>
+            </div>
+            <div className="space-y-1.5 pt-1">
+              {BROODING_GUIDE_WEEKS.map((w) => (
+                <div
+                  key={w.week}
+                  className="flex items-start justify-between gap-2 rounded-lg bg-white/90 px-2.5 py-1.5 text-[11px]"
+                >
+                  <div className="min-w-0">
+                    <span className="font-extrabold text-[#14532D]">
+                      {te ? `వారం ${w.week} (${w.days} రో.): ` : `Wk ${w.week} (D${w.days}): `}
+                    </span>
+                    <span className="font-semibold text-[#4B5C50]">
+                      {te ? w.tipTe : w.tipEn}
+                    </span>
+                  </div>
+                  <span className="shrink-0 rounded-md bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] font-extrabold text-[#C2410C] tabular-nums">
+                    {w.temp}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Add Incubator Batch Form */}
@@ -268,8 +329,26 @@ export function IncubatorSection({
             const notHatched = Math.max(0, rec.eggsPlaced - rec.hatchedCount);
             const rate =
               rec.eggsPlaced > 0 ? Math.round((rec.hatchedCount / rec.eggsPlaced) * 100) : 0;
-            const hatchDate = addDaysISO(rec.startDate, 21);
+            const hatchDate = addDaysISO(rec.startDate, 20);
+            const stage = getIncubatorStage(rec.startDate);
             const confirming = confirmDeleteId === rec.id;
+            const waText = te
+              ? `🐣 *SV Farms ఇంక్యుబేటర్ అలర్ట్*\n` +
+                `• రకం: ${meta.te}\n` +
+                `• గుడ్లు: ${rec.eggsPlaced}\n` +
+                `• దశ: ${stage.badgeTe}\n` +
+                `• టార్చ్ చెక్ (Day 7): ${stage.candlingDate}\n` +
+                `• లాక్‌డౌన్ (Day 18): ${stage.lockdownDate}\n` +
+                `• హ్యాచింగ్ (Day 21): ${stage.hatchDate}\n` +
+                `• సూచన: ${stage.actionTe}`
+              : `🐣 *SV Farms Incubator Alert*\n` +
+                `• Type: ${meta.en}\n` +
+                `• Eggs: ${rec.eggsPlaced}\n` +
+                `• Stage: ${stage.badgeEn}\n` +
+                `• Candling (Day 7): ${stage.candlingDate}\n` +
+                `• Lockdown (Day 18): ${stage.lockdownDate}\n` +
+                `• Hatch Day (Day 21): ${stage.hatchDate}\n` +
+                `• Action: ${stage.actionEn}`;
 
             return (
               <div
@@ -321,6 +400,46 @@ export function IncubatorSection({
                         {te ? 'తొలగించు' : 'Delete'}
                       </button>
                     )}
+                  </div>
+                </div>
+
+                {/* Live Day 1–21 Stage Alert Banner */}
+                <div
+                  className={`mt-2.5 rounded-xl border p-2.5 ${stage.bgClass} ${stage.borderClass}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold ${stage.badgeClass}`}
+                    >
+                      {te ? stage.badgeTe : stage.badgeEn}
+                    </span>
+                    <div className="flex items-center gap-2 text-[10px] font-extrabold text-[#374151] tabular-nums">
+                      {stage.tempText !== '—' && <span>🌡 {stage.tempText}</span>}
+                      {stage.humidityText !== '—' && <span>💧 {stage.humidityText}</span>}
+                    </div>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/80">
+                    <div
+                      className="h-full rounded-full bg-[#14532D] transition-all"
+                      style={{ width: `${stage.progressPct}%` }}
+                    />
+                  </div>
+                  <p className={`mt-1.5 text-[11px] font-bold leading-snug ${stage.textClass}`}>
+                    {te ? stage.actionTe : stage.actionEn}
+                  </p>
+                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/5 pt-1.5 text-[9.5px] font-bold text-[#4B5C50]">
+                    <span className="truncate">
+                      D7: {stage.candlingDate.slice(5)} · D18: {stage.lockdownDate.slice(5)} · D21: {stage.hatchDate.slice(5)}
+                    </span>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(waText)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#16A34A] px-2 py-0.5 text-[9.5px] font-extrabold text-white"
+                    >
+                      <MessageCircle className="h-2.5 w-2.5" />
+                      <span>WhatsApp</span>
+                    </a>
                   </div>
                 </div>
 

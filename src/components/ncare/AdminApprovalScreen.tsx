@@ -1,0 +1,965 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  Ban,
+  CheckCircle2,
+  Clock,
+  Crown,
+  Eye,
+  Lock,
+  LogOut,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { buildTelUrl } from '../../data/marketAdsData';
+import type {
+  AdminDashboardStats,
+  Language,
+  OwnerListing,
+  OwnerRejectReason,
+} from '../../types';
+import {
+  adminApproveListing,
+  adminDeleteListing,
+  adminRejectListing,
+  adminSetListingPlan,
+  adminToggleBlockListing,
+  AVAILABLE_TIME_LABELS,
+  buildOwnerWhatsAppUrl,
+  fetchAdminListings,
+  fetchAdminStatus,
+  formatDateOnly,
+  formatDateTimeLabel,
+  loginAdmin,
+  logoutAdmin,
+  REJECT_REASONS,
+  setupAdminPin,
+} from '../../utils/ownerListingsApi';
+import { LocationPinPicker } from './LocationPinPicker';
+
+interface AdminApprovalScreenProps {
+  language: Language;
+  onBack: () => void;
+  onListingsMutated: () => void;
+}
+
+type AdminFilter = 'pending' | 'approved' | 'rejected' | 'trial' | 'paid' | 'blocked';
+
+const EMPTY_STATS: AdminDashboardStats = {
+  pending: 0,
+  approved: 0,
+  rejected: 0,
+  blocked: 0,
+  activeTrial: 0,
+  paidOwners: 0,
+  total: 0,
+};
+
+export function AdminApprovalScreen({
+  language,
+  onBack,
+  onListingsMutated,
+}: AdminApprovalScreenProps) {
+  const te = language === 'te';
+
+  // Admin auth status & in-memory token (NEVER saved to localStorage!)
+  const [statusLoading, setStatusLoading] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [pinConfiguredInEnv, setPinConfiguredInEnv] = useState(false);
+  const [token, setToken] = useState<string>('');
+  const [pinInput, setPinInput] = useState('');
+  const [confirmPinInput, setConfirmPinInput] = useState('');
+  const [authError, setAuthError] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Dashboard state
+  const [listings, setListings] = useState<OwnerListing[]>([]);
+  const [stats, setStats] = useState<AdminDashboardStats>(EMPTY_STATS);
+  const [filter, setFilter] = useState<AdminFilter>('pending');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loadingList, setLoadingList] = useState(false);
+  const [actionBusyId, setActionBusyId] = useState<string | null>(null);
+  const [toast, setToast] = useState('');
+
+  // Detail & Reject modals
+  const [selectedOwner, setSelectedOwner] = useState<OwnerListing | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<OwnerListing | null>(null);
+  const [rejectReason, setRejectReason] = useState<OwnerRejectReason>('Wrong Mobile Number');
+  const [rejectNote, setRejectNote] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const showToast = (msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(''), 3000);
+  };
+
+  useEffect(() => {
+    let active = true;
+    fetchAdminStatus()
+      .then((s) => {
+        if (!active) return;
+        setPinConfiguredInEnv(s.pinConfigured);
+        setNeedsSetup(!s.pinConfigured && !s.hasFallbackPin);
+      })
+      .catch(() => {
+        if (!active) return;
+        setAuthError('Could not connect to Admin server.');
+      })
+      .finally(() => {
+        if (active) setStatusLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const refreshListings = async (activeToken: string) => {
+    setLoadingList(true);
+    try {
+      const data = await fetchAdminListings(activeToken);
+      setListings(data.listings);
+      setStats(data.stats);
+      setSelectedOwner((prev) =>
+        prev ? data.listings.find((l) => l.id === prev.id) || null : null
+      );
+    } catch (err) {
+      setToken('');
+      setAuthError(err instanceof Error ? err.message : 'Session expired.');
+    } finally {
+      setLoadingList(false);
+    }
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    const cleanPin = pinInput.trim();
+    if (cleanPin.length < 4) {
+      setAuthError('కనీసం 4 అంకెలు / అక్షరాల PIN నమోదు చేయండి.');
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      if (needsSetup) {
+        if (cleanPin !== confirmPinInput.trim()) {
+          setAuthError('రెండు PIN లు ఒకేలా ఉండాలి / PINs do not match.');
+          setAuthBusy(false);
+          return;
+        }
+        const newToken = await setupAdminPin(cleanPin);
+        setToken(newToken);
+        setNeedsSetup(false);
+        setPinInput('');
+        setConfirmPinInput('');
+        await refreshListings(newToken);
+      } else {
+        const newToken = await loginAdmin(cleanPin);
+        setToken(newToken);
+        setPinInput('');
+        await refreshListings(newToken);
+      }
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Login failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    const activeToken = token;
+    setToken('');
+    setListings([]);
+    setSelectedOwner(null);
+    setRejectTarget(null);
+    if (activeToken) {
+      await logoutAdmin(activeToken);
+    }
+  };
+
+  const handleApprove = async (item: OwnerListing) => {
+    if (!token) return;
+    setActionBusyId(item.id);
+    try {
+      const res = await adminApproveListing(token, item.id);
+      setListings((prev) => prev.map((l) => (l.id === item.id ? res.listing : l)));
+      setStats(res.stats);
+      setSelectedOwner(res.listing);
+      onListingsMutated();
+      showToast(`✅ ${item.farmName} APPROVED! 3-Month Trial started.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Approve failed');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleConfirmReject = async () => {
+    if (!token || !rejectTarget) return;
+    setActionBusyId(rejectTarget.id);
+    try {
+      const res = await adminRejectListing(token, rejectTarget.id, rejectReason, rejectNote.trim());
+      setListings((prev) => prev.map((l) => (l.id === rejectTarget.id ? res.listing : l)));
+      setStats(res.stats);
+      if (selectedOwner?.id === rejectTarget.id) setSelectedOwner(res.listing);
+      setRejectTarget(null);
+      setRejectNote('');
+      onListingsMutated();
+      showToast(`❌ ${rejectTarget.farmName} Rejected (${rejectReason})`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Reject failed');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleToggleBlock = async (item: OwnerListing) => {
+    if (!token) return;
+    setActionBusyId(item.id);
+    try {
+      const nextBlocked = !item.blocked;
+      const res = await adminToggleBlockListing(token, item.id, nextBlocked);
+      setListings((prev) => prev.map((l) => (l.id === item.id ? res.listing : l)));
+      setStats(res.stats);
+      setSelectedOwner(res.listing);
+      onListingsMutated();
+      showToast(
+        nextBlocked
+          ? `🚫 ${item.farmName} hidden from buyers`
+          : `✅ ${item.farmName} visible to buyers again`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Action failed');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleTogglePlan = async (item: OwnerListing) => {
+    if (!token) return;
+    setActionBusyId(item.id);
+    try {
+      const nextPlan = item.planType === 'paid' ? 'trial' : 'paid';
+      const res = await adminSetListingPlan(token, item.id, nextPlan);
+      setListings((prev) => prev.map((l) => (l.id === item.id ? res.listing : l)));
+      setStats(res.stats);
+      setSelectedOwner(res.listing);
+      onListingsMutated();
+      showToast(nextPlan === 'paid' ? 'Marked as Paid Owner' : 'Moved to Free Trial');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Plan update failed');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const handleDelete = async (id: string) => {
+    if (!token) return;
+    setActionBusyId(id);
+    try {
+      const res = await adminDeleteListing(token, id);
+      setListings((prev) => prev.filter((l) => l.id !== id));
+      setStats(res.stats);
+      setSelectedOwner(null);
+      setConfirmDeleteId(null);
+      onListingsMutated();
+      showToast('Listing deleted');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Delete failed');
+    } finally {
+      setActionBusyId(null);
+    }
+  };
+
+  const filteredListings = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const q = searchQuery.trim().toLowerCase();
+
+    return listings.filter((item) => {
+      if (filter === 'pending' && item.status !== 'pending') return false;
+      if (filter === 'approved' && !(item.status === 'approved' && !item.blocked)) return false;
+      if (filter === 'rejected' && item.status !== 'rejected') return false;
+      if (filter === 'blocked' && !item.blocked) return false;
+      if (
+        filter === 'trial' &&
+        !(
+          item.status === 'approved' &&
+          !item.blocked &&
+          item.planType === 'trial' &&
+          Boolean(item.trialExpiryDate && item.trialExpiryDate >= today)
+        )
+      ) {
+        return false;
+      }
+      if (filter === 'paid' && !(item.status === 'approved' && item.planType === 'paid')) {
+        return false;
+      }
+
+      if (!q) return true;
+      return (
+        item.ownerName.toLowerCase().includes(q) ||
+        item.farmName.toLowerCase().includes(q) ||
+        item.village.toLowerCase().includes(q) ||
+        item.town.toLowerCase().includes(q) ||
+        item.district.toLowerCase().includes(q) ||
+        item.mobile.includes(q)
+      );
+    });
+  }, [listings, filter, searchQuery]);
+
+  // PIN LOGIN / FIRST-RUN SETUP GATE
+  if (!token) {
+    return (
+      <div className="min-h-screen bg-[#FFFDF0] px-4 pb-24 pt-3">
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#14532D]/20 bg-white text-[#14532D] shadow-xs"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div>
+            <h1 className="text-[18px] font-extrabold text-[#14532D]">
+              Admin Panel / అడ్మిన్ ప్యానెల్
+            </h1>
+            <p className="text-[11px] font-semibold text-[#16A34A]">
+              SV Farms — Only Admin Access / మీకు మాత్రమే
+            </p>
+          </div>
+        </div>
+
+        <div className="mx-auto mt-10 max-w-[380px] rounded-3xl border border-[#14532D]/20 bg-white p-5 shadow-md">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#14532D] text-[#FFFDF0]">
+            <Lock className="h-7 w-7" />
+          </div>
+
+          <h2 className="mt-3 text-center text-[18px] font-extrabold text-[#14532D]">
+            {needsSetup
+              ? 'Secret Admin PIN సెట్ చేయండి'
+              : 'Admin Secret PIN Login'}
+          </h2>
+          <p className="mt-1 text-center text-[12px] font-semibold text-[#14532D]/75">
+            {needsSetup
+              ? 'First-run setup: Set your secret PIN now (or set ADMIN_PIN in .env / Secrets anytime).'
+              : pinConfiguredInEnv
+                ? 'Enter the secret ADMIN_PIN configured in your environment.'
+                : 'Enter your secret Admin PIN / మీ రహస్య PIN నమోదు చేయండి.'}
+          </p>
+
+          {statusLoading ? (
+            <p className="mt-6 text-center text-xs font-bold text-[#16A34A]">
+              Checking security...
+            </p>
+          ) : (
+            <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3">
+              <label className="block space-y-1">
+                <span className="text-[11.5px] font-bold text-[#14532D]">
+                  {needsSetup ? 'New Secret PIN / కొత్త PIN' : 'Secret PIN / రహస్య PIN'}
+                </span>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  required
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value)}
+                  placeholder="••••••"
+                  className="h-12 w-full rounded-xl border border-[#14532D]/25 bg-[#FFFDF0] px-3 text-center text-[18px] font-extrabold tracking-[0.25em] text-[#14532D]"
+                />
+              </label>
+
+              {needsSetup && (
+                <label className="block space-y-1">
+                  <span className="text-[11.5px] font-bold text-[#14532D]">
+                    Confirm Secret PIN / మళ్లీ PIN
+                  </span>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    required
+                    value={confirmPinInput}
+                    onChange={(e) => setConfirmPinInput(e.target.value)}
+                    placeholder="••••••"
+                    className="h-12 w-full rounded-xl border border-[#14532D]/25 bg-[#FFFDF0] px-3 text-center text-[18px] font-extrabold tracking-[0.25em] text-[#14532D]"
+                  />
+                </label>
+              )}
+
+              {authError && (
+                <p className="rounded-xl border border-[#F97316] bg-[#F97316]/10 px-3 py-2 text-center text-[11.5px] font-bold text-[#14532D]">
+                  {authError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[13.5px] font-extrabold text-[#FFFDF0] shadow-xs disabled:opacity-60"
+              >
+                <ShieldCheck className="h-4.5 w-4.5" />
+                <span>
+                  {authBusy
+                    ? 'Verifying...'
+                    : needsSetup
+                      ? 'Save PIN & Open Admin'
+                      : 'Unlock Admin Panel / తెరవండి'}
+                </span>
+              </button>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const statCards: Array<{
+    id: AdminFilter;
+    labelEn: string;
+    labelTe: string;
+    count: number;
+    icon: typeof Clock;
+    activeClass: string;
+    iconColor: string;
+  }> = [
+    {
+      id: 'pending',
+      labelEn: 'Pending Approval',
+      labelTe: 'పెండింగ్ ఆమోదం',
+      count: stats.pending,
+      icon: Clock,
+      activeClass: 'border-[#F97316] bg-[#F97316] text-[#FFFDF0]',
+      iconColor: 'text-[#F97316]',
+    },
+    {
+      id: 'approved',
+      labelEn: 'Approved Owners',
+      labelTe: 'ఆమోదించినవి',
+      count: stats.approved,
+      icon: CheckCircle2,
+      activeClass: 'border-[#16A34A] bg-[#16A34A] text-[#FFFDF0]',
+      iconColor: 'text-[#16A34A]',
+    },
+    {
+      id: 'rejected',
+      labelEn: 'Rejected',
+      labelTe: 'తిరస్కరించినవి',
+      count: stats.rejected,
+      icon: XCircle,
+      activeClass: 'border-[#B91C1C] bg-[#B91C1C] text-[#FFFDF0]',
+      iconColor: 'text-[#B91C1C]',
+    },
+    {
+      id: 'trial',
+      labelEn: 'Active Trial',
+      labelTe: 'యాక్టివ్ ట్రయల్',
+      count: stats.activeTrial,
+      icon: Sparkles,
+      activeClass: 'border-[#14532D] bg-[#14532D] text-[#FFFDF0]',
+      iconColor: 'text-[#16A34A]',
+    },
+    {
+      id: 'paid',
+      labelEn: 'Paid Owners',
+      labelTe: 'పెయిడ్ ఓనర్లు',
+      count: stats.paidOwners,
+      icon: Crown,
+      activeClass: 'border-[#F97316] bg-[#14532D] text-[#FFFDF0]',
+      iconColor: 'text-[#F97316]',
+    },
+    {
+      id: 'blocked',
+      labelEn: 'Hidden / Blocked',
+      labelTe: 'దాచినవి',
+      count: stats.blocked,
+      icon: Ban,
+      activeClass: 'border-[#14532D] bg-[#14532D] text-[#FFFDF0]',
+      iconColor: 'text-[#14532D]',
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#FFFDF0] pb-24">
+      {/* Header */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#14532D]/15 bg-[#FFFDF0]/95 px-3.5 py-2.5 backdrop-blur-md">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label="Back"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#14532D]/20 bg-white text-[#14532D] shadow-xs"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="truncate text-[16.5px] font-extrabold leading-tight text-[#14532D]">
+              Admin Approval / అడ్మిన్ ప్యానెల్
+            </h1>
+            <p className="text-[10.5px] font-semibold text-[#16A34A]">
+              SV Farms Owner Verification ({stats.total})
+            </p>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-[#14532D]/25 bg-white px-2.5 text-[11px] font-extrabold text-[#14532D]"
+        >
+          <LogOut className="h-3.5 w-3.5" />
+          <span>Lock</span>
+        </button>
+      </header>
+
+      <div className="space-y-3 px-3.5 pt-3">
+        {toast && (
+          <div className="rounded-xl border border-[#16A34A]/40 bg-[#14532D] px-3 py-2 text-center text-[12px] font-bold text-[#FFFDF0] shadow-xs">
+            {toast}
+          </div>
+        )}
+
+        {/* Dashboard Summary Cards */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {statCards.map((card) => {
+            const Icon = card.icon;
+            const active = filter === card.id;
+            return (
+              <button
+                key={card.id}
+                type="button"
+                onClick={() => setFilter(card.id)}
+                className={`flex items-center justify-between rounded-2xl border p-3 text-left shadow-xs transition-colors ${
+                  active ? card.activeClass : 'border-[#14532D]/15 bg-white text-[#14532D]'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] font-extrabold">{card.labelEn}</p>
+                  <p className={`truncate text-[9.5px] font-semibold ${active ? 'opacity-90' : 'text-[#14532D]/70'}`}>
+                    {card.labelTe}
+                  </p>
+                  <p className="mt-1 text-[20px] font-extrabold leading-none tabular-nums">
+                    {card.count}
+                  </p>
+                </div>
+                <Icon className={`h-6 w-6 shrink-0 ${active ? 'text-[#FFFDF0]' : card.iconColor}`} />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Search Bar: Owner Name, Village, Mobile */}
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#14532D]/60" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search Owner Name, Village, Mobile / పేరు, ఊరు, నంబర్..."
+            className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-white pl-9 pr-9 text-[12.5px] font-semibold text-[#14532D]"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#14532D]/60"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Listings */}
+        {loadingList ? (
+          <div className="rounded-2xl border border-[#14532D]/15 bg-white p-6 text-center text-[12.5px] font-bold text-[#14532D]">
+            Loading owner listings...
+          </div>
+        ) : filteredListings.length === 0 ? (
+          <div className="rounded-2xl border border-[#14532D]/15 bg-white p-6 text-center">
+            <p className="text-[13px] font-extrabold text-[#14532D]">
+              ఈ విభాగంలో లిస్టింగ్‌లు లేవు
+            </p>
+            <p className="mt-0.5 text-[11.5px] font-semibold text-[#14532D]/70">
+              No owner listings in this filter.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {filteredListings.map((item) => (
+              <article
+                key={item.id}
+                className="overflow-hidden rounded-2xl border border-[#14532D]/15 bg-white p-3 shadow-xs"
+              >
+                <button
+                  type="button"
+                  onClick={() => setSelectedOwner(item)}
+                  className="flex w-full items-start gap-3 text-left"
+                >
+                  {item.photos[0] && (
+                    <img
+                      src={item.photos[0]}
+                      alt={item.farmName}
+                      className="h-20 w-20 shrink-0 rounded-xl border border-[#14532D]/15 object-cover"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <h3 className="truncate text-[14.5px] font-extrabold text-[#14532D]">
+                        {item.ownerName}
+                      </h3>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-extrabold text-[#FFFDF0] ${
+                          item.blocked
+                            ? 'bg-[#14532D]'
+                            : item.status === 'approved'
+                              ? 'bg-[#16A34A]'
+                              : item.status === 'rejected'
+                                ? 'bg-[#B91C1C]'
+                                : 'bg-[#F97316]'
+                        }`}
+                      >
+                        {item.blocked ? 'BLOCKED' : item.status.toUpperCase()}
+                      </span>
+                    </div>
+                    <p className="truncate text-[12px] font-bold text-[#16A34A]">
+                      {item.farmName}
+                    </p>
+                    <p className="flex items-center gap-1 truncate text-[11px] font-semibold text-[#14532D]/80">
+                      <MapPin className="h-3 w-3 shrink-0 text-[#F97316]" />
+                      <span>
+                        {item.village}
+                        {item.district ? `, ${item.district}` : ''}
+                      </span>
+                    </p>
+                    <p className="text-[11px] font-bold text-[#14532D] tabular-nums">
+                      📞 {item.mobile} · WA {item.whatsapp}
+                    </p>
+                    <p className="text-[11.5px] font-extrabold text-[#F97316] tabular-nums">
+                      కోడి ₹{item.liveChickenPricePerKg}/kg · గుడ్డు ₹{item.eggPricePerPiece}
+                    </p>
+                    <p className="text-[10px] font-semibold text-[#14532D]/65">
+                      Submitted: {formatDateTimeLabel(item.submittedAt, te)}
+                    </p>
+                  </div>
+                </button>
+
+                {/* Quick Admin Action Row */}
+                <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-[#14532D]/10 pt-2.5">
+                  <a
+                    href={buildTelUrl(item.mobile)}
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-[#14532D]/20 bg-[#FFFDF0] text-[10.5px] font-extrabold text-[#14532D]"
+                  >
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>Call</span>
+                  </a>
+                  <a
+                    href={buildOwnerWhatsAppUrl(
+                      item.whatsapp,
+                      `నమస్కారం ${item.ownerName}, మీ SV Farms (${item.farmName}) లిస్టింగ్ గురించి.`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-[#16A34A]/30 bg-[#16A34A]/10 text-[10.5px] font-extrabold text-[#14532D]"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 text-[#16A34A]" />
+                    <span>WA</span>
+                  </a>
+                  <button
+                    type="button"
+                    disabled={actionBusyId === item.id || (item.status === 'approved' && !item.blocked)}
+                    onClick={() => void handleApprove(item)}
+                    className="inline-flex min-h-[36px] items-center justify-center rounded-xl bg-[#16A34A] text-[10.5px] font-extrabold text-[#FFFDF0] disabled:opacity-45"
+                  >
+                    APPROVE
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionBusyId === item.id}
+                    onClick={() => {
+                      setRejectTarget(item);
+                      setRejectReason('Wrong Mobile Number');
+                      setRejectNote('');
+                    }}
+                    className="inline-flex min-h-[36px] items-center justify-center rounded-xl bg-[#DC2626] text-[10.5px] font-extrabold text-[#FFFDF0] disabled:opacity-45"
+                  >
+                    REJECT
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* FULL OWNER DETAIL + LOCATION MAP MODAL */}
+      {selectedOwner && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/55 sm:items-center sm:p-4"
+          onClick={() => setSelectedOwner(null)}
+        >
+          <div
+            className="max-h-[92dvh] w-full max-w-[430px] overflow-y-auto rounded-t-3xl bg-[#FFFDF0] p-4 shadow-2xl sm:rounded-3xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="truncate text-[17px] font-extrabold text-[#14532D]">
+                  {selectedOwner.farmName}
+                </h2>
+                <p className="text-[11.5px] font-bold text-[#16A34A]">
+                  {selectedOwner.ownerName} · {selectedOwner.status.toUpperCase()}
+                  {selectedOwner.blocked ? ' (BLOCKED)' : ''}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOwner(null)}
+                aria-label="Close"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#14532D]/20 bg-white text-[#14532D]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Photos Grid */}
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {selectedOwner.photos.map((photo, idx) => (
+                <img
+                  key={idx}
+                  src={photo}
+                  alt={`Farm ${idx + 1}`}
+                  className="h-32 w-36 shrink-0 rounded-xl border border-[#14532D]/15 object-cover"
+                />
+              ))}
+            </div>
+
+            {/* Full Details Card */}
+            <div className="mt-3 space-y-1.5 rounded-2xl border border-[#14532D]/15 bg-white p-3.5 text-[12px] font-semibold text-[#14532D]">
+              <p><strong>Mobile:</strong> {selectedOwner.mobile}</p>
+              <p><strong>WhatsApp:</strong> {selectedOwner.whatsapp}</p>
+              <p>
+                <strong>Address:</strong> {selectedOwner.village}
+                {selectedOwner.town ? `, ${selectedOwner.town}` : ''}, {selectedOwner.district}
+              </p>
+              <p>
+                <strong>Live Chicken:</strong> ₹{selectedOwner.liveChickenPricePerKg} / kg
+              </p>
+              <p>
+                <strong>Egg Price:</strong> ₹{selectedOwner.eggPricePerPiece}/pc · ₹
+                {selectedOwner.eggPricePerDozen}/dozen
+              </p>
+              <p>
+                <strong>Chicks:</strong>{' '}
+                {selectedOwner.chicksAvailable
+                  ? `Yes (₹${selectedOwner.chicksPrice}/chick)`
+                  : 'No'}
+              </p>
+              <p><strong>Total Birds:</strong> {selectedOwner.totalBirds}</p>
+              <p>
+                <strong>Available Time:</strong>{' '}
+                {AVAILABLE_TIME_LABELS[selectedOwner.availableTime].en} /{' '}
+                {AVAILABLE_TIME_LABELS[selectedOwner.availableTime].te}
+              </p>
+              <p><strong>Submitted:</strong> {formatDateTimeLabel(selectedOwner.submittedAt, te)}</p>
+              {selectedOwner.approvedAt && (
+                <p><strong>Approved:</strong> {formatDateTimeLabel(selectedOwner.approvedAt, te)}</p>
+              )}
+              {selectedOwner.trialExpiryDate && (
+                <p className="text-[#F97316]">
+                  <strong>Trial Expiry:</strong> {formatDateOnly(selectedOwner.trialExpiryDate, te)}{' '}
+                  ({selectedOwner.planType.toUpperCase()})
+                </p>
+              )}
+              {selectedOwner.rejectReason && (
+                <p className="text-[#B91C1C]">
+                  <strong>Reject Reason:</strong> {selectedOwner.rejectReason}{' '}
+                  {selectedOwner.rejectNote ? `— ${selectedOwner.rejectNote}` : ''}
+                </p>
+              )}
+            </div>
+
+            {/* Location Map */}
+            <div className="mt-3">
+              <p className="mb-1.5 text-[12px] font-extrabold text-[#14532D]">
+                Farm Location Map / లొకేషన్ మ్యాప్
+              </p>
+              <LocationPinPicker
+                value={selectedOwner.locationPin}
+                onChange={() => {}}
+                language={language}
+                readOnly
+                label={selectedOwner.farmName}
+                heightClass="h-[190px]"
+              />
+            </div>
+
+            {/* Full Actions */}
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <a
+                href={buildTelUrl(selectedOwner.mobile)}
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#14532D]/25 bg-white text-[12px] font-extrabold text-[#14532D]"
+              >
+                <Phone className="h-4 w-4" />
+                <span>Call Owner</span>
+              </a>
+              <a
+                href={buildOwnerWhatsAppUrl(
+                  selectedOwner.whatsapp,
+                  `నమస్కారం ${selectedOwner.ownerName}, SV Farms Admin నుండి.`
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#16A34A]/15 text-[12px] font-extrabold text-[#14532D]"
+              >
+                <MessageCircle className="h-4 w-4 text-[#16A34A]" />
+                <span>WhatsApp Owner</span>
+              </a>
+
+              <button
+                type="button"
+                disabled={actionBusyId === selectedOwner.id}
+                onClick={() => void handleApprove(selectedOwner)}
+                className="min-h-[44px] rounded-xl bg-[#16A34A] text-[12.5px] font-extrabold text-[#FFFDF0]"
+              >
+                APPROVE / ఆమోదించు
+              </button>
+              <button
+                type="button"
+                disabled={actionBusyId === selectedOwner.id}
+                onClick={() => {
+                  setRejectTarget(selectedOwner);
+                  setRejectReason('Wrong Mobile Number');
+                  setRejectNote('');
+                }}
+                className="min-h-[44px] rounded-xl bg-[#DC2626] text-[12.5px] font-extrabold text-[#FFFDF0]"
+              >
+                REJECT / తిరస్కరించు
+              </button>
+
+              {selectedOwner.status === 'approved' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleBlock(selectedOwner)}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border border-[#14532D]/25 bg-white text-[11.5px] font-extrabold text-[#14532D]"
+                  >
+                    {selectedOwner.blocked ? <Eye className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
+                    <span>{selectedOwner.blocked ? 'Unhide / Show' : 'Hide / Block'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleTogglePlan(selectedOwner)}
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#F97316] text-[11.5px] font-extrabold text-[#FFFDF0]"
+                  >
+                    <Crown className="h-4 w-4" />
+                    <span>
+                      {selectedOwner.planType === 'paid' ? 'Set Trial' : 'Mark Paid'}
+                    </span>
+                  </button>
+                </>
+              )}
+            </div>
+
+            {/* Delete */}
+            <div className="mt-3 flex justify-end">
+              {confirmDeleteId === selectedOwner.id ? (
+                <button
+                  type="button"
+                  onClick={() => void handleDelete(selectedOwner.id)}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#DC2626] px-3 text-[11px] font-extrabold text-[#FFFDF0]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Confirm Delete</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDeleteId(selectedOwner.id)}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#B91C1C]/30 bg-white px-3 text-[11px] font-bold text-[#B91C1C]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Listing</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REJECT REASON MODAL */}
+      {rejectTarget && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => setRejectTarget(null)}
+        >
+          <div
+            className="w-full max-w-[390px] rounded-3xl bg-[#FFFDF0] p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[16px] font-extrabold text-[#14532D]">
+              Reject Reason / తిరస్కరణ కారణం
+            </h3>
+            <p className="mt-0.5 text-[11.5px] font-semibold text-[#14532D]/75">
+              {rejectTarget.farmName} ({rejectTarget.ownerName})
+            </p>
+
+            <div className="mt-3 space-y-1.5">
+              {REJECT_REASONS.map((r) => {
+                const selected = rejectReason === r.value;
+                return (
+                  <button
+                    key={r.value}
+                    type="button"
+                    onClick={() => setRejectReason(r.value)}
+                    className={`flex w-full items-center justify-between rounded-xl border px-3 py-2.5 text-left text-[12px] font-bold ${
+                      selected
+                        ? 'border-[#DC2626] bg-[#DC2626] text-[#FFFDF0]'
+                        : 'border-[#14532D]/20 bg-white text-[#14532D]'
+                    }`}
+                  >
+                    <span>{r.value}</span>
+                    <span className={`text-[10.5px] ${selected ? 'opacity-90' : 'text-[#14532D]/70'}`}>
+                      {r.te}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <textarea
+              rows={2}
+              value={rejectNote}
+              onChange={(e) => setRejectNote(e.target.value)}
+              placeholder="Optional note / అదనపు వివరణ..."
+              className="mt-3 w-full rounded-xl border border-[#14532D]/20 bg-white p-2.5 text-[12px] font-semibold text-[#14532D]"
+            />
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRejectTarget(null)}
+                className="min-h-[42px] rounded-xl border border-[#14532D]/25 bg-white text-[12.5px] font-extrabold text-[#14532D]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmReject()}
+                className="min-h-[42px] rounded-xl bg-[#DC2626] text-[12.5px] font-extrabold text-[#FFFDF0]"
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

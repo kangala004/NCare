@@ -3,12 +3,16 @@ import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  Flag,
+  Heart,
+  IndianRupee,
   LocateFixed,
   MapPin,
   MessageCircle,
   Navigation,
   Phone,
   Share2,
+  ShieldCheck,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -26,17 +30,33 @@ import { requestCurrentGps } from '../../utils/gps';
 
 interface AdDetailsScreenProps {
   ad: MarketAd;
+  isSaved?: boolean;
+  isReported?: boolean;
   language: Language;
+  onToggleSave?: () => void;
+  onReport?: () => void;
   onBack: () => void;
 }
 
-export function AdDetailsScreen({ ad, language, onBack }: AdDetailsScreenProps) {
+export function AdDetailsScreen({
+  ad,
+  isSaved = false,
+  isReported = false,
+  language,
+  onToggleSave,
+  onReport,
+  onBack,
+}: AdDetailsScreenProps) {
   const te = language === 'te';
   const [photoIdx, setPhotoIdx] = useState(0);
   const [shareNote, setShareNote] = useState('');
   const [buyerGps, setBuyerGps] = useState<{ lat: number; lng: number } | null>(null);
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsMsg, setGpsMsg] = useState('');
+  const [showOffer, setShowOffer] = useState(false);
+  const [offerPrice, setOfferPrice] = useState(String(Math.max(1, Math.round(ad.price * 0.9))));
+  const [offerQty, setOfferQty] = useState('1');
+  const [confirmReport, setConfirmReport] = useState(false);
 
   const photos = ad.photos.length > 0 ? ad.photos : [''];
   const currentPhoto = photos[Math.min(photoIdx, photos.length - 1)];
@@ -119,14 +139,30 @@ export function AdDetailsScreen({ ad, language, onBack }: AdDetailsScreenProps) 
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={handleShare}
-          aria-label="Share ad"
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#EAE0C8] bg-white text-[#14532D] shadow-xs"
-        >
-          <Share2 className="h-4.5 w-4.5" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {onToggleSave && (
+            <button
+              type="button"
+              onClick={onToggleSave}
+              aria-label={isSaved ? 'Remove from saved' : 'Save ad'}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#EAE0C8] bg-white shadow-xs"
+            >
+              <Heart
+                className={`h-4.5 w-4.5 ${
+                  isSaved ? 'fill-[#DC2626] text-[#DC2626]' : 'text-[#14532D]'
+                }`}
+              />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleShare}
+            aria-label="Share ad"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#EAE0C8] bg-white text-[#14532D] shadow-xs"
+          >
+            <Share2 className="h-4.5 w-4.5" />
+          </button>
+        </div>
       </header>
 
       {shareNote && (
@@ -380,6 +416,133 @@ export function AdDetailsScreen({ ad, language, onBack }: AdDetailsScreenProps) 
             </p>
             <p className="mt-0.5 text-[9.5px] font-bold text-[#6B7280]">Total Ads</p>
           </div>
+        </section>
+
+        {/* Make Offer / Negotiate via WhatsApp */}
+        <section className="ncare-card p-3.5">
+          <button
+            type="button"
+            onClick={() => setShowOffer((v) => !v)}
+            className="flex w-full items-center justify-between gap-2 text-left"
+          >
+            <span className="inline-flex items-center gap-2 text-[14px] font-extrabold text-[#14532D]">
+              <IndianRupee className="h-4 w-4 text-[#FF7A00]" />
+              {te ? 'మీ ధర అడగండి (Make Offer)' : 'Make an Offer on WhatsApp'}
+            </span>
+            <span className="rounded-lg bg-[#FFF3E0] px-2.5 py-1 text-[11px] font-extrabold text-[#C2410C]">
+              {showOffer ? (te ? 'మూసివేయి' : 'Hide') : te ? 'ఆఫర్' : 'Offer'}
+            </span>
+          </button>
+          {showOffer && (() => {
+            const safeOffer = Math.max(1, Math.round(Number(offerPrice) || ad.price));
+            const safeQty = Math.max(1, Math.min(Math.max(1, ad.quantity), Math.round(Number(offerQty) || 1)));
+            const totalOffer = safeOffer * safeQty;
+            const phoneDigits = ad.ownerPhone.replace(/\D/g, '').slice(-10);
+            const offerMsg = te
+              ? `నమస్కారం ${ad.ownerName} గారు 🙏\nSV Farms మార్కెట్‌లో మీ ప్రకటన చూశాను: *${ad.titleTe}*\n• నా ఆఫర్ ధర: ₹${safeOffer} (${unit.te})\n• కావాల్సినవి: ${safeQty}\n• మొత్తం: *₹${totalOffer.toLocaleString('en-IN')}*\nఈ ధరకు ఇస్తారా? దయచేసి చెప్పండి.`
+              : `Namaskaram ${ad.ownerName} garu 🙏\nI saw your listing on SV Farms Market: *${ad.titleEn}*\n• My Offer: ₹${safeOffer} ${unit.en}\n• Quantity: ${safeQty}\n• Total: *₹${totalOffer.toLocaleString('en-IN')}*\nPlease let me know if available.`;
+            const offerHref = `https://wa.me/91${phoneDigits}?text=${encodeURIComponent(offerMsg)}`;
+            return (
+              <div className="mt-3 space-y-2.5 border-t border-[#F0E8D4] pt-3">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="mb-0.5 block text-[10.5px] font-bold text-[#4B5C50]">
+                      {te ? `మీ ధర (₹ ${unit.te})` : `Offer Price (₹ ${unit.en})`}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={offerPrice}
+                      onChange={(e) => setOfferPrice(e.target.value)}
+                      className="min-h-[40px] w-full rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-[14px] font-extrabold tabular-nums"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-0.5 block text-[10.5px] font-bold text-[#4B5C50]">
+                      {te ? `సంఖ్య (గరిష్టం ${ad.quantity})` : `Qty (max ${ad.quantity})`}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={Math.max(1, ad.quantity)}
+                      value={offerQty}
+                      onChange={(e) => setOfferQty(e.target.value)}
+                      className="min-h-[40px] w-full rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-[14px] font-extrabold tabular-nums"
+                    />
+                  </div>
+                </div>
+                <a
+                  href={offerHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-[#16A34A] text-[13px] font-extrabold text-white shadow-xs"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>
+                    {te
+                      ? `₹${totalOffer.toLocaleString('en-IN')} ఆఫర్ WhatsApp లో పంపండి`
+                      : `Send ₹${totalOffer.toLocaleString('en-IN')} Offer on WhatsApp`}
+                  </span>
+                </a>
+              </div>
+            );
+          })()}
+        </section>
+
+        {/* Buyer Safety Tip & Report Ad */}
+        <section className="rounded-[16px] border border-[#BBF7D0] bg-[#F0FDF4] p-3.5">
+          <div className="flex items-start gap-2.5">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#14532D]" />
+            <div className="min-w-0 flex-1">
+              <p className="text-[12.5px] font-extrabold text-[#14532D]">
+                {te ? 'కొనుగోలుదారులకు సేఫ్టీ సూచన' : 'Buyer Safety Tip'}
+              </p>
+              <p className="mt-0.5 text-[11px] font-semibold leading-snug text-[#374151]">
+                {te
+                  ? 'కోడిని నేరుగా చూసి ఆరోగ్యం నిర్ధారించుకున్న తర్వాతే డబ్బు ఇవ్వండి. ముందుగా ఆన్‌లైన్‌లో అడ్వాన్స్ పంపకండి.'
+                  : 'Inspect birds in person before paying. Avoid sending advance money online.'}
+              </p>
+            </div>
+          </div>
+
+          {onReport && (
+            <div className="mt-2.5 flex justify-end border-t border-[#DCFCE7] pt-2">
+              {isReported ? (
+                <span className="text-[11px] font-bold text-[#B91C1C]">
+                  ✓ {te ? 'రిపోర్ట్ నమోదు చేయబడింది' : 'Reported'}
+                </span>
+              ) : confirmReport ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReport(false)}
+                    className="rounded-lg border border-[#EAE0C8] bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#4B5C50]"
+                  >
+                    {te ? 'రద్దు' : 'Cancel'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onReport();
+                      setConfirmReport(false);
+                    }}
+                    className="rounded-lg bg-[#DC2626] px-2.5 py-1 text-[10.5px] font-extrabold text-white"
+                  >
+                    {te ? 'అవును, రిపోర్ట్ చేయి' : 'Confirm Report'}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReport(true)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#B91C1C]"
+                >
+                  <Flag className="h-3 w-3" />
+                  <span>{te ? 'ప్రకటన రిపోర్ట్ చేయండి' : 'Report this Ad'}</span>
+                </button>
+              )}
+            </div>
+          )}
         </section>
       </div>
 

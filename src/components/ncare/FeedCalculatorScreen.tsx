@@ -1,20 +1,31 @@
 import { useState } from 'react';
 import { Minus, Plus, Wheat } from 'lucide-react';
 import { ASSETS } from '../../data/ncareData';
-import type { Language } from '../../types';
+import type { FeedStockState, Language } from '../../types';
+import { FeedStockTrackerPanel, getFeedStockSummary } from './FeedStockTrackerPanel';
 
 interface NCareFeedCalculatorProps {
   defaultBirds: number;
   defaultPricePerKg: number;
+  feedStock: FeedStockState | undefined;
   language: Language;
+  onAddStock: (kg: number, costRs: number, addExpense: boolean, note: string) => void;
+  onUseStock: (kg: number, note: string) => void;
+  onUpdateStockSettings: (dailyUseKg: number, lowStockAlertDays: number) => void;
 }
 
 export function NCareFeedCalculator({
   defaultBirds,
   defaultPricePerKg,
+  feedStock,
   language,
+  onAddStock,
+  onUseStock,
+  onUpdateStockSettings,
 }: NCareFeedCalculatorProps) {
   const te = language === 'te';
+  const [activeTab, setActiveTab] = useState<'stock' | 'calc'>('stock');
+  const stockSummary = getFeedStockSummary(feedStock, defaultBirds);
   const [birds, setBirds] = useState(Math.max(10, defaultBirds || 146));
   const [ageWeeks, setAgeWeeks] = useState(6);
   const [pricePerKg, setPricePerKg] = useState(defaultPricePerKg || 32);
@@ -46,22 +57,75 @@ export function NCareFeedCalculator({
 
   return (
     <div className="space-y-4">
-      <div className="ncare-card flex items-center justify-between gap-3 p-4">
+      <div className="ncare-card flex items-center justify-between gap-3 p-3.5">
         <div>
-          <h1 className="text-[22px] font-bold text-[#14532D]">
-            {te ? 'మేత కాలిక్యులేటర్' : 'Feed Calculator'}
+          <h1 className="text-[19px] font-bold leading-tight text-[#14532D]">
+            {te ? 'దాణా స్టాక్ & కాలిక్యులేటర్' : 'Feed Stock & Calculator'}
           </h1>
-          <p className="text-xs font-semibold text-[#4B5C50]">
-            {te ? 'Feed Calculator · సరైన మేత' : 'Daily quantity & cost'}
+          <p className="text-[11px] font-semibold text-[#4B5C50]">
+            {te ? 'మిగిలిన kg · రోజులు · లో-స్టాక్ అలర్ట్' : 'Track stock, days left & daily mix'}
           </p>
         </div>
         <img
           src={ASSETS.feedGrains}
           alt="Poultry feed grains"
-          className="h-14 w-16 rounded-2xl border border-[#EAE0C8] object-cover"
+          className="h-12 w-14 shrink-0 rounded-xl border border-[#EAE0C8] object-cover"
         />
       </div>
 
+      {/* Tab Switcher */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-[#FFF8E1]/70 p-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('stock')}
+          className={`min-h-[38px] rounded-xl text-[12.5px] font-extrabold transition-colors ${
+            activeTab === 'stock'
+              ? 'bg-[#14532D] text-white shadow-xs'
+              : 'text-[#4B5C50]'
+          }`}
+        >
+          {te ? 'దాణా స్టాక్' : 'Feed Stock'}
+          {stockSummary.isSet && (
+            <span
+              className={`ml-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                stockSummary.level === 'critical'
+                  ? 'bg-[#DC2626] text-white'
+                  : stockSummary.level === 'low'
+                    ? 'bg-[#FF7A00] text-white'
+                    : activeTab === 'stock'
+                      ? 'bg-white/25 text-white'
+                      : 'bg-[#DCFCE7] text-[#14532D]'
+              }`}
+            >
+              {Math.round(stockSummary.currentKg)}kg
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('calc')}
+          className={`min-h-[38px] rounded-xl text-[12.5px] font-extrabold transition-colors ${
+            activeTab === 'calc'
+              ? 'bg-[#FF7A00] text-white shadow-xs'
+              : 'text-[#9A3412]'
+          }`}
+        >
+          {te ? 'కాలిక్యులేటర్' : 'Calculator'}
+        </button>
+      </div>
+
+      {activeTab === 'stock' ? (
+        <FeedStockTrackerPanel
+          feedStock={feedStock}
+          aliveBirds={defaultBirds}
+          defaultPricePerKg={defaultPricePerKg}
+          language={language}
+          onAddStock={onAddStock}
+          onUseStock={onUseStock}
+          onUpdateSettings={onUpdateStockSettings}
+        />
+      ) : (
+        <>
       <section className="ncare-card space-y-4 p-4">
         <div>
           <label htmlFor="fc-birds" className="block text-sm font-bold text-[#14532D]">
@@ -175,6 +239,8 @@ export function NCareFeedCalculator({
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
+  Heart,
   LayoutGrid,
   LocateFixed,
   Map as MapIcon,
@@ -13,6 +14,8 @@ import {
   SlidersHorizontal,
   X,
 } from 'lucide-react';
+import { ApprovedFarmsBuyNearMe } from './ApprovedFarmsBuyNearMe';
+import { BuyRequestsPanel } from './BuyRequestsPanel';
 import { MarketAdsMap } from './MarketAdsMap';
 import {
   buildTelUrl,
@@ -22,23 +25,30 @@ import {
   MARKET_BADGES,
   MARKET_CATEGORIES,
   MARKET_LOCATION_PRESETS,
+  PANDEM_TYPE_OPTIONS,
   resolveAdCoords,
 } from '../../data/marketAdsData';
-import type { Language, MarketAd, MarketAdCategory } from '../../types';
+import type { FarmerProfile, Language, MarketAd, MarketAdCategory, OwnerListing } from '../../types';
 import { requestCurrentGps } from '../../utils/gps';
 
 interface MarketScreenProps {
   ads: MarketAd[];
+  savedAdIds?: string[];
   language: Language;
   cloudSignedIn?: boolean;
   cloudAdsCount?: number;
   cloudSigningIn?: boolean;
   cloudError?: string;
+  currentUid?: string;
+  farmerProfile?: FarmerProfile;
   onCloudSignIn?: () => void;
+  onToggleSaveAd?: (adId: string) => void;
   onBack: () => void;
   onSelectAd: (adId: string) => void;
   onOpenMyAds: () => void;
   onOpenAdPost: () => void;
+  approvedFarms?: OwnerListing[];
+  onOpenOwnerSell?: () => void;
 }
 
 const RADIUS_OPTIONS: Array<{ value: number; label: string }> = [
@@ -51,18 +61,25 @@ const RADIUS_OPTIONS: Array<{ value: number; label: string }> = [
 
 export function MarketScreen({
   ads,
+  savedAdIds = [],
   language,
   cloudSignedIn = false,
   cloudAdsCount = 0,
   cloudSigningIn = false,
   cloudError = '',
+  currentUid,
+  farmerProfile,
   onCloudSignIn,
+  onToggleSaveAd,
   onBack,
   onSelectAd,
   onOpenMyAds,
   onOpenAdPost,
+  approvedFarms = [],
+  onOpenOwnerSell,
 }: MarketScreenProps) {
   const te = language === 'te';
+  const [marketTab, setMarketTab] = useState<'sell' | 'buy'>('sell');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | MarketAdCategory>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('all'); // specific village/town filter
@@ -72,9 +89,11 @@ export function MarketScreen({
   );
   const [radiusKm, setRadiusKm] = useState(50);
   const [selectedBadge, setSelectedBadge] = useState<string>('all');
+  const [selectedPandemType, setSelectedPandemType] = useState<string>('all');
+  const [onlySaved, setOnlySaved] = useState(false);
   const [maxPrice, setMaxPrice] = useState<number>(3000);
   const [sortBy, setSortBy] = useState<'distance' | 'price-low' | 'price-high'>('distance');
-  const [viewMode, setViewMode] = useState<'location' | 'grid' | 'map'>('location');
+  const [viewMode, setViewMode] = useState<'grid' | 'location' | 'map'>('grid');
   const [showFilters, setShowFilters] = useState(false);
   const [showLocationSheet, setShowLocationSheet] = useState(false);
   const [gpsLoading, setGpsLoading] = useState(false);
@@ -116,13 +135,42 @@ export function MarketScreen({
     return Array.from(map.values()).sort((a, b) => a.minDist - b.minDist);
   }, [adsWithDistance]);
 
+  // Compute Today's Average Market Rates from active listings
+  const avgRates = useMemo(() => {
+    const keys: Array<{ id: MarketAdCategory; emoji: string; te: string; en: string }> = [
+      { id: 'nattu-kodi', emoji: '🐓', te: 'నాటుకోడి', en: 'Hen' },
+      { id: 'punju', emoji: '🦚', te: 'కోడిపుంజు', en: 'Rooster' },
+      { id: 'pillalu', emoji: '🐥', te: 'పిల్లలు', en: 'Chicks' },
+      { id: 'gudlu', emoji: '🥚', te: 'గుడ్లు', en: 'Eggs' },
+    ];
+    return keys
+      .map((k) => {
+        const list = adsWithDistance.filter((a) => a.category === k.id && a.price > 0);
+        if (list.length === 0) return null;
+        const avg = Math.round(list.reduce((s, a) => s + a.price, 0) / list.length);
+        return { ...k, avg, count: list.length };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [adsWithDistance]);
+
+  const activeSavedCount = useMemo(
+    () => adsWithDistance.filter((ad) => savedAdIds.includes(ad.id)).length,
+    [adsWithDistance, savedAdIds]
+  );
+
   const activeAds = useMemo(() => {
     const q = query.trim().toLowerCase();
     return adsWithDistance
+      .filter((ad) => (onlySaved ? savedAdIds.includes(ad.id) : true))
       .filter((ad) => (selectedCategory === 'all' ? true : ad.category === selectedCategory))
       .filter((ad) => (selectedLocation === 'all' ? true : ad.village === selectedLocation))
-      .filter((ad) => (selectedLocation === 'all' ? ad.computedDistanceKm <= radiusKm : true))
+      .filter((ad) =>
+        selectedLocation === 'all' && !onlySaved ? ad.computedDistanceKm <= radiusKm : true
+      )
       .filter((ad) => (selectedBadge === 'all' ? true : ad.badge === selectedBadge))
+      .filter((ad) =>
+        selectedPandemType === 'all' ? true : ad.pandemType === selectedPandemType
+      )
       .filter((ad) => ad.price <= maxPrice)
       .filter((ad) => {
         if (!q) return true;
@@ -144,11 +192,14 @@ export function MarketScreen({
       });
   }, [
     adsWithDistance,
+    onlySaved,
+    savedAdIds,
     query,
     selectedCategory,
     selectedLocation,
     radiusKm,
     selectedBadge,
+    selectedPandemType,
     maxPrice,
     sortBy,
   ]);
@@ -212,11 +263,29 @@ export function MarketScreen({
 
   const renderAdCard = (ad: (typeof activeAds)[number]) => {
     const unit = formatPriceUnit(ad.priceUnit);
+    const isSaved = savedAdIds.includes(ad.id);
     return (
       <article
         key={ad.id}
-        className="ncare-card flex flex-col overflow-hidden transition-transform active:scale-[0.99]"
+        className="ncare-card relative flex flex-col overflow-hidden transition-transform active:scale-[0.99]"
       >
+        {onToggleSaveAd && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSaveAd(ad.id);
+            }}
+            aria-label={isSaved ? 'Remove from saved' : 'Save ad'}
+            className="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-white/90 shadow-xs backdrop-blur-xs"
+          >
+            <Heart
+              className={`h-3.5 w-3.5 ${
+                isSaved ? 'fill-[#DC2626] text-[#DC2626]' : 'text-[#4B5C50]'
+              }`}
+            />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => onSelectAd(ad.id)}
@@ -326,28 +395,76 @@ export function MarketScreen({
           </div>
         </div>
 
-        {/* Top-right My Ads small button row */}
+        {/* Top-right Sell & My Ads button row */}
         <div className="mt-2 flex items-center justify-between gap-2">
-          <span className="text-[11px] font-bold text-[#4B5C50]">
+          <span className="truncate text-[11px] font-bold text-[#4B5C50]">
             {activeAds.length} {te ? 'ప్రకటనలు' : 'ads'} · {groupedByLocation.length}{' '}
             {te ? 'ప్రాంతాలు' : 'locations'}
           </span>
-          <button
-            type="button"
-            onClick={onOpenMyAds}
-            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[#14532D]/25 bg-white px-3 py-1 text-[11px] font-extrabold text-[#14532D] shadow-xs active:bg-[#E8F5E9]"
-          >
-            <span>My Ads నా ప్రకటనలు</span>
-            {myAdsCount > 0 && (
-              <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#FF7A00] px-1 text-[9.5px] font-extrabold text-white">
-                {myAdsCount}
-              </span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {onOpenOwnerSell && (
+              <button
+                type="button"
+                onClick={onOpenOwnerSell}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-[#F97316] px-3 py-1 text-[11px] font-extrabold text-[#FFFDF0] shadow-xs active:scale-[0.98]"
+              >
+                <span>Sell / నేను అమ్ముతాను</span>
+              </button>
             )}
-          </button>
+            <button
+              type="button"
+              onClick={onOpenMyAds}
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-[#14532D]/25 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-[#14532D] shadow-xs active:bg-[#E8F5E9]"
+            >
+              <span>My Ads</span>
+              {myAdsCount > 0 && (
+                <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#14532D] px-1 text-[9.5px] font-extrabold text-white">
+                  {myAdsCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
       </header>
 
       <div className="space-y-3 px-3.5 pt-3">
+        {/* For Sale / Want to Buy Tab Switcher */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-[#FFF8E1]/80 p-1">
+          <button
+            type="button"
+            onClick={() => setMarketTab('sell')}
+            className={`min-h-[38px] rounded-xl text-[12px] font-extrabold transition-colors ${
+              marketTab === 'sell'
+                ? 'bg-[#14532D] text-white shadow-xs'
+                : 'text-[#4B5C50]'
+            }`}
+          >
+            🐓 {te ? 'అమ్మకానికి (Ads)' : 'For Sale'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setMarketTab('buy')}
+            className={`min-h-[38px] rounded-xl text-[12px] font-extrabold transition-colors ${
+              marketTab === 'buy'
+                ? 'bg-[#FF7A00] text-white shadow-xs'
+                : 'text-[#9A3412]'
+            }`}
+          >
+            📋 {te ? 'కొనుగోలు అవసరం' : 'Want to Buy'}
+          </button>
+        </div>
+
+        {marketTab === 'buy' ? (
+          <BuyRequestsPanel
+            language={language}
+            cloudSignedIn={cloudSignedIn}
+            currentUid={currentUid}
+            farmerProfile={farmerProfile}
+            cloudSigningIn={cloudSigningIn}
+            onCloudSignIn={onCloudSignIn}
+          />
+        ) : (
+          <>
         {/* Live Firebase Market Sync Bar */}
         {cloudSignedIn ? (
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] px-3 py-2 text-[11px] font-bold text-[#14532D]">
@@ -388,6 +505,39 @@ export function MarketScreen({
           </div>
         )}
 
+        {/* Today's Average Market Rates Strip */}
+        {avgRates.length > 0 && (
+          <section className="ncare-card p-2.5">
+            <p className="mb-1.5 text-[10.5px] font-extrabold text-[#14532D]">
+              📊 {te ? 'ఈ రోజు సగటు మార్కెట్ ధర (Avg Rate)' : "Today's Avg Market Rate"}
+            </p>
+            <div className="grid grid-cols-4 gap-1.5">
+              {avgRates.map((item) => {
+                const active = selectedCategory === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setSelectedCategory(active ? 'all' : item.id)}
+                    className={`rounded-xl border px-1 py-1.5 text-center transition-colors ${
+                      active
+                        ? 'border-[#14532D] bg-[#E8F5E9]'
+                        : 'border-[#F2E9D2] bg-[#FFFDF7]'
+                    }`}
+                  >
+                    <p className="truncate text-[9.5px] font-bold text-[#4B5C50]">
+                      {item.emoji} {te ? item.te : item.en}
+                    </p>
+                    <p className="mt-0.5 text-[12px] font-extrabold text-[#FF7A00] tabular-nums">
+                      ₹{item.avg}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
         {/* Search Bar */}
         <div className="flex min-h-[48px] items-center gap-2.5 rounded-2xl border border-[#EAE0C8] bg-white px-3.5 shadow-xs focus-within:border-[#14532D]">
           <Search className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
@@ -410,33 +560,52 @@ export function MarketScreen({
           )}
         </div>
 
-        {/* Location Chip & Filter Button */}
-        <div className="flex items-center justify-between gap-2">
+        {/* Location Chip, Saved Filter & Filter Button */}
+        <div className="flex items-center justify-between gap-1.5">
           <button
             type="button"
             onClick={() => setShowLocationSheet(true)}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-[#EAE0C8] bg-white px-3 text-[12px] font-extrabold text-[#14532D] shadow-xs"
+            className="inline-flex min-h-[36px] min-w-0 items-center gap-1 rounded-full border border-[#EAE0C8] bg-white px-2.5 text-[11.5px] font-extrabold text-[#14532D] shadow-xs"
           >
-            <MapPin className="h-4 w-4 text-[#FF7A00]" />
-            <span>
-              {selectedLocation !== 'all' ? selectedLocation : centerLabel} •{' '}
-              {radiusKm >= 999 ? 'All km' : `${radiusKm} km`}
+            <MapPin className="h-3.5 w-3.5 shrink-0 text-[#FF7A00]" />
+            <span className="truncate">
+              {selectedLocation !== 'all' ? selectedLocation : centerLabel} ·{' '}
+              {radiusKm >= 999 ? 'All' : `${radiusKm}km`}
             </span>
-            <ChevronDown className="h-3.5 w-3.5 text-[#6B7280]" />
+            <ChevronDown className="h-3 w-3 shrink-0 text-[#6B7280]" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => setShowFilters((s) => !s)}
-            className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-[12px] font-extrabold shadow-xs ${
-              showFilters || selectedBadge !== 'all' || maxPrice < 3000 || sortBy !== 'distance'
-                ? 'border-[#14532D] bg-[#14532D] text-white'
-                : 'border-[#EAE0C8] bg-white text-[#14532D]'
-            }`}
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
-            <span>ఫిల్టర్ Filter</span>
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOnlySaved((v) => !v)}
+              className={`inline-flex min-h-[36px] items-center gap-1 rounded-full border px-2.5 text-[11px] font-extrabold shadow-xs ${
+                onlySaved
+                  ? 'border-[#DC2626] bg-[#FEF2F2] text-[#DC2626]'
+                  : 'border-[#EAE0C8] bg-white text-[#4B5C50]'
+              }`}
+            >
+              <Heart className={`h-3.5 w-3.5 ${onlySaved ? 'fill-[#DC2626]' : ''}`} />
+              <span className="tabular-nums">{activeSavedCount}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowFilters((s) => !s)}
+              className={`inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3 text-[11.5px] font-extrabold shadow-xs ${
+                showFilters ||
+                selectedBadge !== 'all' ||
+                selectedPandemType !== 'all' ||
+                maxPrice < 3000 ||
+                sortBy !== 'distance'
+                  ? 'border-[#14532D] bg-[#14532D] text-white'
+                  : 'border-[#EAE0C8] bg-white text-[#14532D]'
+              }`}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{te ? 'ఫిల్టర్' : 'Filter'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Expandable Filter Panel */}
@@ -498,6 +667,28 @@ export function MarketScreen({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* 23 Pandem Kodi Types Dropdown Filter */}
+            <div>
+              <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
+                🐓 {te ? 'పందెం కోడి రకం (23 Pandem Types)' : 'Pandem Kodi Breed Filter'}
+              </p>
+              <select
+                value={selectedPandemType}
+                onChange={(e) => setSelectedPandemType(e.target.value)}
+                aria-label="Filter by Pandem Kodi type"
+                className="min-h-[40px] w-full rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-[12.5px] font-bold text-[#14532D]"
+              >
+                <option value="all">
+                  {te ? 'అన్ని రకాలు (All Types)' : 'All Pandem Types'}
+                </option>
+                {PANDEM_TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.te} · {opt.en}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="flex items-center justify-between gap-3">
@@ -619,6 +810,16 @@ export function MarketScreen({
           <div className="grid shrink-0 grid-cols-3 rounded-xl border border-[#EAE0C8] bg-white p-0.5 shadow-xs">
             <button
               type="button"
+              onClick={() => setViewMode('grid')}
+              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-extrabold ${
+                viewMode === 'grid' ? 'bg-[#14532D] text-white' : 'text-[#4B5C50]'
+              }`}
+            >
+              <LayoutGrid className="h-3 w-3" />
+              <span>Grid</span>
+            </button>
+            <button
+              type="button"
               onClick={() => setViewMode('location')}
               className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-extrabold ${
                 viewMode === 'location' ? 'bg-[#14532D] text-white' : 'text-[#4B5C50]'
@@ -637,18 +838,17 @@ export function MarketScreen({
               <MapIcon className="h-3 w-3" />
               <span>Map</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              className={`inline-flex items-center justify-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-extrabold ${
-                viewMode === 'grid' ? 'bg-[#14532D] text-white' : 'text-[#4B5C50]'
-              }`}
-            >
-              <LayoutGrid className="h-3 w-3" />
-              <span>Grid</span>
-            </button>
           </div>
         </div>
+
+        {/* Admin-Approved Owner Farms — Buy Near Me (PENDING/REJECTED/BLOCKED never shown here) */}
+        <ApprovedFarmsBuyNearMe
+          listings={approvedFarms}
+          centerCoords={centerCoords}
+          radiusKm={radiusKm}
+          searchQuery={query}
+          language={language}
+        />
 
         {/* Ad Cards: Location-wise Grouped OR Flat 2-Column Grid */}
         {activeAds.length === 0 ? (
@@ -667,6 +867,8 @@ export function MarketScreen({
                 setSelectedCategory('all');
                 setSelectedLocation('all');
                 setSelectedBadge('all');
+                setSelectedPandemType('all');
+                setOnlySaved(false);
                 setRadiusKm(999);
                 setMaxPrice(3000);
               }}
@@ -745,6 +947,8 @@ export function MarketScreen({
           <div className="grid grid-cols-2 gap-2.5">
             {activeAds.map(renderAdCard)}
           </div>
+        )}
+          </>
         )}
       </div>
 
@@ -864,14 +1068,16 @@ export function MarketScreen({
       )}
 
       {/* Floating Orange + Ad Post Button above bottom navigation */}
-      <button
-        type="button"
-        onClick={onOpenAdPost}
-        className="fixed bottom-[76px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white bg-[#FF7A00] px-4 py-2 text-[12px] font-extrabold text-white shadow-[0_6px_18px_rgba(255,122,0,0.42)] transition-transform active:scale-95"
-      >
-        <Plus className="h-4 w-4" strokeWidth={3} />
-        <span>Ad Post ప్రకటన పెట్టండి</span>
-      </button>
+      {marketTab === 'sell' && (
+        <button
+          type="button"
+          onClick={onOpenAdPost}
+          className="fixed bottom-[76px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white bg-[#FF7A00] px-4 py-2 text-[12px] font-extrabold text-white shadow-[0_6px_18px_rgba(255,122,0,0.42)] transition-transform active:scale-95"
+        >
+          <Plus className="h-4 w-4" strokeWidth={3} />
+          <span>Ad Post ప్రకటన పెట్టండి</span>
+        </button>
+      )}
     </div>
   );
 }

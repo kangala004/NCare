@@ -13,8 +13,17 @@ import {
   saveMarketAdToCloud,
   toggleMarketAdSoldInCloud,
 } from './utils/marketAdsSync';
+import {
+  fetchApprovedOwnerListings,
+  getCachedApprovedListings,
+} from './utils/ownerListingsApi';
+import {
+  formatTime12h,
+  notifyDueSavedRemindersOnceToday,
+} from './utils/vaccineReminders';
 import { AdDetailsScreen } from './components/ncare/AdDetailsScreen';
 import { AdPostScreen } from './components/ncare/AdPostScreen';
+import { AdminApprovalScreen } from './components/ncare/AdminApprovalScreen';
 import { AIDoctorHome } from './components/ncare/AIDoctorHome';
 import { AIScanCameraScreen } from './components/ncare/AIScanCameraScreen';
 import { AIScanResultScreen } from './components/ncare/AIScanResultScreen';
@@ -29,6 +38,7 @@ import { MoneyScreen } from './components/ncare/MoneyScreen';
 import { MortalityRecordScreen } from './components/ncare/MortalityRecordScreen';
 import { MyAdsScreen } from './components/ncare/MyAdsScreen';
 import { OfflineDiseaseCheckScreen } from './components/ncare/OfflineDiseaseCheckScreen';
+import { OwnerSellScreen } from './components/ncare/OwnerSellScreen';
 import { PlansAndShopScreen } from './components/ncare/PlansAndShopScreen';
 import { RoosterLogo } from './components/ncare/RoosterLogo';
 import { SettingsScreen } from './components/ncare/SettingsScreen';
@@ -58,10 +68,13 @@ import type {
   MoneyEntry,
   NCareSettings,
   NCareStore,
+  OwnerListing,
   ScanHistoryRecord,
   ScanType,
   ScreenId,
   ShopOrderRecord,
+  VaccineReminder,
+  UdharRecord,
 } from './types';
 import { addDaysISO, daysDiffFromToday, getTodayISO, readStorage, writeStorage } from './utils/storage';
 import type { ParsedVoiceCommand } from './utils/teluguVoiceParser';
@@ -109,6 +122,27 @@ export default function App() {
     result: AIScanResultData;
     alreadySaved: boolean;
   } | null>(null);
+
+  const [approvedFarms, setApprovedFarms] = useState<OwnerListing[]>(() =>
+    getCachedApprovedListings()
+  );
+
+  const refreshApprovedFarms = useCallback(async () => {
+    const list = await fetchApprovedOwnerListings();
+    setApprovedFarms(list);
+  }, []);
+
+  useEffect(() => {
+    void refreshApprovedFarms();
+  }, [refreshApprovedFarms]);
+
+  useEffect(() => {
+    notifyDueSavedRemindersOnceToday(
+      store.vaccineReminders || [],
+      store.batches,
+      store.settings.language === 'te'
+    );
+  }, [store.vaccineReminders, store.batches, store.settings.language]);
 
   const language = store.settings.language;
   const te = language === 'te';
@@ -592,6 +626,191 @@ export default function App() {
     }));
   };
 
+  const handleAddUdhar = (record: UdharRecord) => {
+    setStore((prev) => ({
+      ...prev,
+      udharRecords: [record, ...(prev.udharRecords || [])],
+    }));
+    setVoiceToast(te ? 'ఉధార్ రికార్డు సేవ్ అయింది!' : 'Udhar record saved!');
+    window.setTimeout(() => setVoiceToast(''), 2400);
+  };
+
+  const handleCollectUdhar = (id: string, amount: number, addToIncome: boolean) => {
+    const today = getTodayISO();
+    setStore((prev) => {
+      const target = (prev.udharRecords || []).find((u) => u.id === id);
+      if (!target) return prev;
+      const remaining = Math.max(0, target.totalAmount - target.paidAmount);
+      const safeAmt = Math.min(remaining, Math.max(0, Math.round(amount)));
+      if (safeAmt <= 0) return prev;
+
+      const updatedUdhar = (prev.udharRecords || []).map((u) =>
+        u.id === id
+          ? {
+              ...u,
+              paidAmount: u.paidAmount + safeAmt,
+              payments: [
+                ...(u.payments || []),
+                { id: `pay-${Date.now()}`, date: today, amount: safeAmt },
+              ],
+            }
+          : u
+      );
+
+      const nextMoney = addToIncome
+        ? [
+            {
+              id: `m-ud-${Date.now()}`,
+              date: today,
+              type: 'income' as const,
+              category: 'other' as const,
+              amount: safeAmt,
+              note: te
+                ? `ఉధార్ వసూలు: ${target.customerName}`
+                : `Udhar received: ${target.customerName}`,
+            },
+            ...prev.moneyEntries,
+          ]
+        : prev.moneyEntries;
+
+      return {
+        ...prev,
+        udharRecords: updatedUdhar,
+        moneyEntries: nextMoney,
+      };
+    });
+    setVoiceToast(
+      te
+        ? `₹${Math.round(amount).toLocaleString('en-IN')} వసూలు సేవ్ అయింది!`
+        : `₹${Math.round(amount).toLocaleString('en-IN')} collection saved!`
+    );
+    window.setTimeout(() => setVoiceToast(''), 2600);
+  };
+
+  const handleDeleteUdhar = (id: string) => {
+    setStore((prev) => ({
+      ...prev,
+      udharRecords: (prev.udharRecords || []).filter((u) => u.id !== id),
+    }));
+  };
+
+  const handleAddFeedStock = (
+    kg: number,
+    costRs: number,
+    addExpense: boolean,
+    note: string
+  ) => {
+    const today = getTodayISO();
+    const safeKg = Math.max(0.5, Number(kg) || 0);
+    setStore((prev) => {
+      const alive = prev.batches.reduce((s, b) => s + b.aliveCount, 0);
+      const defaultDaily = Math.max(1, Number(((alive || 50) * 0.095).toFixed(1)));
+      const cur = prev.feedStock;
+      const nextStock = {
+        currentKg: Number(((cur?.currentKg || 0) + safeKg).toFixed(1)),
+        dailyUseKg: cur?.dailyUseKg || defaultDaily,
+        lowStockAlertDays: cur?.lowStockAlertDays || 5,
+        lastUpdatedDate: today,
+        logs: [
+          { id: `fs-${Date.now()}`, date: today, type: 'add' as const, kg: safeKg, note },
+          ...(cur?.logs || []),
+        ].slice(0, 30),
+      };
+      const nextMoney =
+        addExpense && costRs > 0
+          ? [
+              {
+                id: `m-fs-${Date.now()}`,
+                date: today,
+                type: 'expense' as const,
+                category: 'feed' as const,
+                amount: Math.round(costRs),
+                note: note || (te ? `దాణా +${safeKg} kg` : `Feed +${safeKg} kg`),
+              },
+              ...prev.moneyEntries,
+            ]
+          : prev.moneyEntries;
+      return { ...prev, feedStock: nextStock, moneyEntries: nextMoney };
+    });
+    setVoiceToast(te ? `+${safeKg} kg దాణా స్టాక్ సేవ్ అయింది!` : `+${safeKg} kg feed added!`);
+    window.setTimeout(() => setVoiceToast(''), 2400);
+  };
+
+  const handleUseFeedStock = (kg: number, note: string) => {
+    const today = getTodayISO();
+    const safeKg = Math.max(0.5, Number(kg) || 0);
+    setStore((prev) => {
+      const alive = prev.batches.reduce((s, b) => s + b.aliveCount, 0);
+      const defaultDaily = Math.max(1, Number(((alive || 50) * 0.095).toFixed(1)));
+      const cur = prev.feedStock;
+      const nextKg = Math.max(0, Number(((cur?.currentKg || 0) - safeKg).toFixed(1)));
+      return {
+        ...prev,
+        feedStock: {
+          currentKg: nextKg,
+          dailyUseKg: cur?.dailyUseKg || defaultDaily,
+          lowStockAlertDays: cur?.lowStockAlertDays || 5,
+          lastUpdatedDate: today,
+          logs: [
+            { id: `fs-${Date.now()}`, date: today, type: 'use' as const, kg: safeKg, note },
+            ...(cur?.logs || []),
+          ].slice(0, 30),
+        },
+      };
+    });
+    setVoiceToast(te ? `-${safeKg} kg దాణా తగ్గించబడింది!` : `-${safeKg} kg feed deducted!`);
+    window.setTimeout(() => setVoiceToast(''), 2400);
+  };
+
+  const handleUpdateFeedStockSettings = (dailyUseKg: number, lowStockAlertDays: number) => {
+    const today = getTodayISO();
+    setStore((prev) => {
+      const cur = prev.feedStock;
+      return {
+        ...prev,
+        feedStock: {
+          currentKg: cur?.currentKg || 0,
+          dailyUseKg: Math.max(0.5, Number(dailyUseKg.toFixed(1))),
+          lowStockAlertDays: Math.max(1, Math.round(lowStockAlertDays)),
+          lastUpdatedDate: today,
+          logs: cur?.logs || [],
+        },
+      };
+    });
+  };
+
+  const handleToggleSaveAd = (adId: string) => {
+    const current = store.savedAdIds || [];
+    const exists = current.includes(adId);
+    setStore((prev) => {
+      const prevIds = prev.savedAdIds || [];
+      return {
+        ...prev,
+        savedAdIds: prevIds.includes(adId)
+          ? prevIds.filter((id) => id !== adId)
+          : [adId, ...prevIds],
+      };
+    });
+    setVoiceToast(
+      exists
+        ? te ? 'సేవ్ చేసిన జాబితా నుండి తీసివేయబడింది' : 'Removed from Saved'
+        : te ? 'ప్రకటన సేవ్ చేయబడింది ❤️' : 'Saved to Favorites ❤️'
+    );
+    window.setTimeout(() => setVoiceToast(''), 2000);
+  };
+
+  const handleReportAd = (adId: string) => {
+    setStore((prev) => {
+      const current = prev.reportedAdIds || [];
+      if (current.includes(adId)) return prev;
+      return { ...prev, reportedAdIds: [...current, adId] };
+    });
+    setVoiceToast(
+      te ? 'రిపోర్ట్ నమోదు అయింది. జాగ్రత్తగా వ్యవహరించండి.' : 'Report noted. Please trade safely.'
+    );
+    window.setTimeout(() => setVoiceToast(''), 2600);
+  };
+
   const handleSaveScanToHistory = () => {
     if (!pendingScan) return;
     const record: ScanHistoryRecord = {
@@ -630,15 +849,40 @@ export default function App() {
     });
   };
 
+  const handleSaveVaccineReminder = (reminder: VaccineReminder) => {
+    setStore((prev) => {
+      const existing = prev.vaccineReminders || [];
+      const idx = existing.findIndex((r) => r.id === reminder.id);
+      const next =
+        idx >= 0
+          ? existing.map((r) => (r.id === reminder.id ? reminder : r))
+          : [reminder, ...existing];
+      return { ...prev, vaccineReminders: next };
+    });
+  };
+
+  const handleRemoveVaccineReminder = (reminderId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      vaccineReminders: (prev.vaccineReminders || []).filter((r) => r.id !== reminderId),
+    }));
+  };
+
   // Compute upcoming vaccine alerts for the Bell popover
   const dueAlerts = store.batches.flatMap((b) =>
     NCARE_VACCINE_PLAN.filter((v) => !b.completedVaccines.includes(v.day))
-      .map((v) => ({
-        batchId: b.id,
-        batchName: b.name,
-        vaccineName: te ? v.nameTe : v.nameEn,
-        diff: daysDiffFromToday(addDaysISO(b.startDate, v.day - 1)),
-      }))
+      .map((v) => {
+        const rem = (store.vaccineReminders || []).find(
+          (r) => r.id === `${b.id}:${v.day}` && r.enabled
+        );
+        return {
+          batchId: b.id,
+          batchName: b.name,
+          vaccineName: te ? v.nameTe : v.nameEn,
+          diff: daysDiffFromToday(addDaysISO(b.startDate, v.day - 1)),
+          remindTime: rem?.remindTime,
+        };
+      })
       .filter((a) => a.diff <= 7)
   );
 
@@ -663,7 +907,9 @@ export default function App() {
     screen === 'market' ||
     screen === 'ad-detail' ||
     screen === 'my-ads' ||
-    screen === 'ad-post';
+    screen === 'ad-post' ||
+    screen === 'owner-sell' ||
+    screen === 'admin-approval';
   const hasCustomHeader = screen === 'settings' || isMarketFlow || screen === 'community-chat';
   const isMarketActive = isMarketFlow;
   const isMoneyActive = screen === 'money';
@@ -703,6 +949,20 @@ export default function App() {
     ? marketAds.find((a) => a.id === editingAdId) || null
     : null;
 
+  if (authStage === 'splash') {
+    return (
+      <SplashLoginScreen
+        mode="splash"
+        language={language}
+        initialProfile={store.farmerProfile}
+        onToggleLanguage={toggleLanguage}
+        onSplashDone={handleSplashDone}
+        onComplete={handleLoginComplete}
+        onSkip={() => setAuthStage('app')}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#EBE6D5] sm:py-4">
       {/* Play Store Mobile Phone Width Shell */}
@@ -716,7 +976,7 @@ export default function App() {
             src={ASSETS.watermark}
             alt=""
             draggable={false}
-            className="w-[300px] max-w-[78%] object-contain opacity-[0.085] mix-blend-multiply"
+            className="w-[190px] max-w-[48%] object-contain opacity-[0.085] mix-blend-multiply"
           />
         </div>
 
@@ -736,10 +996,10 @@ export default function App() {
             </span>
           </div>
         )}
-        {/* Splash & Login (Name, Mobile Number, OTP) */}
-        {authStage !== 'app' ? (
+        {/* Login (Name, Mobile Number, OTP) */}
+        {authStage === 'login' ? (
           <SplashLoginScreen
-            mode={authStage === 'splash' ? 'splash' : 'login'}
+            mode="login"
             language={language}
             initialProfile={store.farmerProfile}
             onToggleLanguage={toggleLanguage}
@@ -825,6 +1085,7 @@ export default function App() {
                       >
                         <span className="font-bold text-[#1A1F1C]">
                           {a.batchName} · {a.vaccineName}
+                          {a.remindTime ? ` (🔔 ${formatTime12h(a.remindTime)})` : ''}
                         </span>
                         <span className="font-bold text-[#FF7A00]">
                           {a.diff < 0
@@ -958,6 +1219,10 @@ export default function App() {
               batches={store.batches}
               initialBatchId={vaccineBatchId}
               language={language}
+              farmerProfile={store.farmerProfile}
+              reminders={store.vaccineReminders || []}
+              onSaveReminder={handleSaveVaccineReminder}
+              onRemoveReminder={handleRemoveVaccineReminder}
               onToggleVaccine={handleToggleVaccine}
             />
           )}
@@ -966,7 +1231,11 @@ export default function App() {
             <NCareFeedCalculator
               defaultBirds={totalAliveBirds}
               defaultPricePerKg={store.settings.feedPricePerKg}
+              feedStock={store.feedStock}
               language={language}
+              onAddStock={handleAddFeedStock}
+              onUseStock={handleUseFeedStock}
+              onUpdateStockSettings={handleUpdateFeedStockSettings}
             />
           )}
 
@@ -1051,22 +1320,31 @@ export default function App() {
 
           {screen === 'money' && (
             <MoneyScreen
+              store={store}
               entries={store.moneyEntries}
+              udharRecords={store.udharRecords || []}
               language={language}
               onAddEntry={handleAddMoney}
               onDeleteEntry={handleDeleteMoney}
+              onAddUdhar={handleAddUdhar}
+              onCollectUdhar={handleCollectUdhar}
+              onDeleteUdhar={handleDeleteUdhar}
             />
           )}
 
           {screen === 'market' && (
             <MarketScreen
               ads={marketAds}
+              savedAdIds={store.savedAdIds || []}
               language={language}
               cloudSignedIn={Boolean(cloudUser && cloudUser.emailVerified)}
               cloudAdsCount={cloudAds.length}
               cloudSigningIn={cloudSigningIn}
               cloudError={cloudError}
+              currentUid={cloudUser?.uid}
+              farmerProfile={store.farmerProfile}
               onCloudSignIn={handleCloudSignIn}
+              onToggleSaveAd={handleToggleSaveAd}
               onBack={() => navigate('home')}
               onSelectAd={(id) => {
                 setSelectedAdId(id);
@@ -1078,13 +1356,19 @@ export default function App() {
                 setEditingAdId(null);
                 navigate('ad-post');
               }}
+              approvedFarms={approvedFarms}
+              onOpenOwnerSell={() => navigate('owner-sell')}
             />
           )}
 
           {screen === 'ad-detail' && activeAd && (
             <AdDetailsScreen
               ad={activeAd}
+              isSaved={(store.savedAdIds || []).includes(activeAd.id)}
+              isReported={(store.reportedAdIds || []).includes(activeAd.id)}
               language={language}
+              onToggleSave={() => handleToggleSaveAd(activeAd.id)}
+              onReport={() => handleReportAd(activeAd.id)}
               onBack={() => navigate(adDetailBackScreen)}
             />
           )}
@@ -1126,6 +1410,33 @@ export default function App() {
             />
           )}
 
+          {screen === 'owner-sell' && (
+            <OwnerSellScreen
+              language={language}
+              farmerProfile={store.farmerProfile}
+              onBack={() => {
+                void refreshApprovedFarms();
+                navigate('market');
+              }}
+              onListingChanged={() => {
+                void refreshApprovedFarms();
+              }}
+            />
+          )}
+
+          {screen === 'admin-approval' && (
+            <AdminApprovalScreen
+              language={language}
+              onBack={() => {
+                void refreshApprovedFarms();
+                navigate('settings');
+              }}
+              onListingsMutated={() => {
+                void refreshApprovedFarms();
+              }}
+            />
+          )}
+
           {screen === 'community-chat' && (
             <CommunityChatScreen
               language={language}
@@ -1136,9 +1447,15 @@ export default function App() {
 
           {screen === 'settings' && (
             <SettingsScreen
+              store={store}
               settings={store.settings}
               farmerProfile={store.farmerProfile}
               onChangeSettings={handleUpdateSettings}
+              onRestoreStore={(next) => {
+                setStore(next);
+                setVoiceToast(te ? 'బ్యాకప్ రీస్టోర్ అయింది!' : 'Backup restored!');
+                window.setTimeout(() => setVoiceToast(''), 2800);
+              }}
               onNavigate={navigate}
               onResetSample={handleResetSample}
               onClearAll={handleClearAll}

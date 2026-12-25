@@ -186,7 +186,7 @@ export function WeightTrackingScreen({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ncare-weight-${activeBatch.id}-${getTodayISO()}.csv`;
+    a.download = `sv-farms-weight-${activeBatch.id}-${getTodayISO()}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);

@@ -1,13 +1,20 @@
 import { FormEvent, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Download, Trash2 } from 'lucide-react';
-import type { Language, MoneyEntry } from '../../types';
+import { ArrowDownLeft, ArrowUpRight, Download, MessageCircle, Trash2 } from 'lucide-react';
+import type { Language, MoneyEntry, NCareStore, UdharRecord } from '../../types';
+import { buildWhatsAppFarmReport } from '../../utils/farmReport';
 import { formatShortDate, getTodayISO } from '../../utils/storage';
+import { UdharTrackerPanel } from './UdharTrackerPanel';
 
 interface MoneyScreenProps {
+  store: NCareStore;
   entries: MoneyEntry[];
+  udharRecords: UdharRecord[];
   language: Language;
   onAddEntry: (entry: MoneyEntry) => void;
   onDeleteEntry: (id: string) => void;
+  onAddUdhar: (record: UdharRecord) => void;
+  onCollectUdhar: (id: string, amount: number, addToIncome: boolean) => void;
+  onDeleteUdhar: (id: string) => void;
 }
 
 const CATEGORIES: Record<MoneyEntry['category'], { te: string; en: string }> = {
@@ -19,19 +26,30 @@ const CATEGORIES: Record<MoneyEntry['category'], { te: string; en: string }> = {
 };
 
 export function MoneyScreen({
+  store,
   entries,
+  udharRecords,
   language,
   onAddEntry,
   onDeleteEntry,
+  onAddUdhar,
+  onCollectUdhar,
+  onDeleteUdhar,
 }: MoneyScreenProps) {
   const te = language === 'te';
   const monthPrefix = getTodayISO().slice(0, 7);
 
+  const [activeTab, setActiveTab] = useState<'ledger' | 'udhar'>('ledger');
   const [formOpen, setFormOpen] = useState<'none' | 'income' | 'expense'>('none');
   const [category, setCategory] = useState<MoneyEntry['category']>('egg-sale');
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [date, setDate] = useState(getTodayISO());
+
+  const pendingUdharTotal = udharRecords.reduce(
+    (sum, u) => sum + Math.max(0, u.totalAmount - u.paidAmount),
+    0
+  );
 
   const monthEntries = entries.filter((e) => e.date.startsWith(monthPrefix));
   const income = monthEntries
@@ -81,42 +99,105 @@ export function MoneyScreen({
       item.amount,
       `"${item.note.replace(/"/g, '""')}"`,
     ]);
-    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
+    const csv = `\uFEFF${[header.join(','), ...rows.map((r) => r.join(','))].join('\n')}`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `ncare-money-${getTodayISO()}.csv`;
+    a.download = `sv-farms-money-${getTodayISO()}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
 
+  const whatsappReportUrl = `https://wa.me/?text=${encodeURIComponent(
+    buildWhatsAppFarmReport(store, te)
+  )}`;
+
   const sorted = [...entries].sort((a, b) => b.date.localeCompare(a.date));
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-[22px] font-bold leading-tight text-[#14532D]">
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h1 className="truncate text-[18px] font-bold leading-tight text-[#14532D]">
             {te ? 'డబ్బు & లాభనష్టాలు' : 'Income & Expense'}
           </h1>
-          <p className="text-xs font-semibold text-[#4B5C50]">
+          <p className="text-[11px] font-semibold text-[#4B5C50]">
             {te ? 'Money · ఈ నెల లెక్క' : 'Monthly summary'}
           </p>
         </div>
 
+        <div className="flex shrink-0 items-center gap-1.5">
+          <a
+            href={whatsappReportUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#FF7A00] px-2.5 text-[11px] font-extrabold text-white shadow-xs"
+          >
+            <MessageCircle className="h-3.5 w-3.5" />
+            <span>{te ? 'షేర్' : 'Share'}</span>
+          </a>
+          <button
+            type="button"
+            onClick={exportCsv}
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#EAE0C8] bg-white px-2.5 text-[11px] font-bold text-[#14532D]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Excel</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Money Ledger / Udhar Credit Tab Switcher */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-[#FFF8E1]/70 p-1">
         <button
           type="button"
-          onClick={exportCsv}
-          className="inline-flex min-h-[40px] items-center gap-1 rounded-xl border border-[#EAE0C8] bg-white px-3 text-xs font-bold text-[#14532D]"
+          onClick={() => setActiveTab('ledger')}
+          className={`min-h-[38px] rounded-xl text-[12.5px] font-extrabold transition-colors ${
+            activeTab === 'ledger'
+              ? 'bg-[#14532D] text-white shadow-xs'
+              : 'text-[#4B5C50]'
+          }`}
         >
-          <Download className="h-4 w-4" />
-          <span>CSV</span>
+          {te ? 'లెక్కలు (లాభనష్టాలు)' : 'Income & Expense'}
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('udhar')}
+          className={`min-h-[38px] rounded-xl text-[12.5px] font-extrabold transition-colors ${
+            activeTab === 'udhar'
+              ? 'bg-[#FF7A00] text-white shadow-xs'
+              : 'text-[#9A3412]'
+          }`}
+        >
+          {te ? 'ఉధార్ / బాకీ' : 'Udhar / Due'}
+          {pendingUdharTotal > 0 && (
+            <span
+              className={`ml-1.5 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums ${
+                activeTab === 'udhar'
+                  ? 'bg-white/25 text-white'
+                  : 'bg-[#FFEDD5] text-[#C2410C]'
+              }`}
+            >
+              ₹{pendingUdharTotal.toLocaleString('en-IN')}
+            </span>
+          )}
         </button>
       </div>
 
+      {activeTab === 'udhar' ? (
+        <UdharTrackerPanel
+          records={udharRecords}
+          farmerName={store.farmerProfile?.name}
+          language={language}
+          onAddUdhar={onAddUdhar}
+          onCollectPayment={onCollectUdhar}
+          onDeleteUdhar={onDeleteUdhar}
+        />
+      ) : (
+        <>
       {/* Green-Orange Donut Chart Card matching reference Phone 8 */}
       <section className="ncare-card p-4">
         <div className="flex items-center gap-4">
@@ -311,6 +392,8 @@ export function MoneyScreen({
           );
         })}
       </section>
+        </>
+      )}
     </div>
   );
 }
