@@ -21,8 +21,20 @@ interface WeightTrackingScreenProps {
   onDeleteWeightLog: (batchId: string, logId: string) => void;
 }
 
-// Standard village free-range native country chicken target weight (grams) by week
-function getTargetWeightGrams(week: number): number {
+// Breed-specific target weight curves (grams) by week for native/dual-purpose breeds
+const BREED_WEIGHT_MULTIPLIER: Record<string, number> = {
+  aseel: 1.25,
+  kadaknath: 0.85,
+  local: 1.0,
+  giriraja: 1.35,
+  vanaraja: 1.3,
+  sonali: 1.05,
+  'naatu-hen': 0.95,
+  chicks: 1.0,
+  other: 1.0,
+};
+
+function getTargetWeightGrams(week: number, breed?: string): number {
   const milestones: Array<[number, number]> = [
     [0, 35],
     [1, 65],
@@ -35,20 +47,27 @@ function getTargetWeightGrams(week: number): number {
     [16, 1700],
     [20, 2000],
   ];
-  if (week <= 0) return 35;
-  for (let i = 1; i < milestones.length; i++) {
-    const [w1, g1] = milestones[i - 1];
-    const [w2, g2] = milestones[i];
-    if (week <= w2) {
-      const ratio = (week - w1) / (w2 - w1);
-      return Math.round(g1 + (g2 - g1) * ratio);
+  const mult = breed ? (BREED_WEIGHT_MULTIPLIER[breed] ?? 1.0) : 1.0;
+  let base = 35;
+  if (week > 0) {
+    base = 2000 + Math.round((week - 20) * 40);
+    for (let i = 1; i < milestones.length; i++) {
+      const [w1, g1] = milestones[i - 1];
+      const [w2, g2] = milestones[i];
+      if (week <= w2) {
+        const ratio = (week - w1) / (w2 - w1);
+        base = g1 + (g2 - g1) * ratio;
+        break;
+      }
     }
   }
-  return 2000 + Math.round((week - 20) * 40);
+  return Math.round(base * mult);
 }
 
 function csvCell(val: string | number): string {
-  return `"${String(val).replace(/"/g, '""')}"`;
+  let s = String(val);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
 }
 
 export function WeightTrackingScreen({
@@ -110,14 +129,14 @@ export function WeightTrackingScreen({
       ? Math.round((latest.avgGrams - prev.avgGrams) / Math.max(1, latest.week - prev.week))
       : 0;
   const latestTarget = latest
-    ? getTargetWeightGrams(latest.week)
-    : getTargetWeightGrams(suggestedWeek);
+    ? getTargetWeightGrams(latest.week, activeBatch.breed)
+    : getTargetWeightGrams(suggestedWeek, activeBatch.breed);
   const targetPct =
     latest && latestTarget > 0
       ? Math.round((latest.avgGrams / latestTarget) * 100)
       : 0;
 
-  // Chart calculations (Actual solid green vs Benchmark dashed orange)
+  // Chart calculations (Actual solid green vs Breed-specific Target dashed orange)
   const maxWeek = Math.max(
     4,
     ...sortedWeights.map((w) => w.week)
@@ -127,7 +146,7 @@ export function WeightTrackingScreen({
   const maxGrams = Math.max(
     500,
     ...sortedWeights.map((w) => w.avgGrams),
-    getTargetWeightGrams(maxWeek)
+    getTargetWeightGrams(maxWeek, activeBatch.breed)
   );
 
   const toX = (week: number) => 42 + ((week - minWeek) / weekSpan) * 304;
@@ -144,13 +163,13 @@ export function WeightTrackingScreen({
     (_, i) => minWeek + (i / Math.max(1, Math.min(10, Math.max(2, maxWeek)) - 1)) * weekSpan
   );
   const targetPolyline = targetWeeks
-    .map((w) => `${toX(w)},${toY(getTargetWeightGrams(w))}`)
+    .map((w) => `${toX(w)},${toY(getTargetWeightGrams(w, activeBatch.breed))}`)
     .join(' ');
 
   const openNewForm = () => {
     setFormWeek(String(suggestedWeek));
     setFormDate(getTodayISO());
-    setFormGrams(latest ? String(latest.avgGrams + 150) : String(getTargetWeightGrams(suggestedWeek)));
+    setFormGrams(latest ? String(latest.avgGrams + 150) : String(getTargetWeightGrams(suggestedWeek, activeBatch.breed)));
     setShowForm((p) => !p);
   };
 
@@ -178,7 +197,7 @@ export function WeightTrackingScreen({
         csvCell(w.week),
         csvCell(w.date),
         csvCell(w.avgGrams),
-        csvCell(getTargetWeightGrams(w.week)),
+        csvCell(getTargetWeightGrams(w.week, activeBatch.breed)),
       ].join(',')
     );
     const csv = `\uFEFF${[header, ...rows].join('\n')}`;
@@ -521,7 +540,7 @@ export function WeightTrackingScreen({
                 .slice(0, sortedWeights.findIndex((x) => x.id === w.id))
                 .pop();
               const diff = prevEntry ? w.avgGrams - prevEntry.avgGrams : null;
-              const target = getTargetWeightGrams(w.week);
+              const target = getTargetWeightGrams(w.week, activeBatch.breed);
               const onTrack = w.avgGrams >= target * 0.92;
               const confirming = confirmDeleteId === w.id;
 

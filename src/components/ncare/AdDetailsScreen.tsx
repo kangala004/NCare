@@ -13,6 +13,7 @@ import {
   Phone,
   Share2,
   ShieldCheck,
+  Star,
   UserCheck,
 } from 'lucide-react';
 import {
@@ -24,7 +25,7 @@ import {
   getCategoryLabel,
   resolveAdCoords,
 } from '../../data/marketAdsData';
-import type { Language, MarketAd } from '../../types';
+import type { Language, MarketAd, SellerRating } from '../../types';
 import { MarketAdsMap } from './MarketAdsMap';
 import { requestCurrentGps } from '../../utils/gps';
 
@@ -33,6 +34,10 @@ interface AdDetailsScreenProps {
   isSaved?: boolean;
   isReported?: boolean;
   language: Language;
+  currentUid?: string;
+  cloudSignedIn?: boolean;
+  sellerRatings?: SellerRating[];
+  onRateSeller?: (sellerUid: string, rating: number, comment: string) => void;
   onToggleSave?: () => void;
   onReport?: () => void;
   onBack: () => void;
@@ -43,6 +48,10 @@ export function AdDetailsScreen({
   isSaved = false,
   isReported = false,
   language,
+  currentUid,
+  cloudSignedIn = false,
+  sellerRatings = [],
+  onRateSeller,
   onToggleSave,
   onReport,
   onBack,
@@ -57,6 +66,27 @@ export function AdDetailsScreen({
   const [offerPrice, setOfferPrice] = useState(String(Math.max(1, Math.round(ad.price * 0.9))));
   const [offerQty, setOfferQty] = useState('1');
   const [confirmReport, setConfirmReport] = useState(false);
+
+  const matchingRatings = ad.ownerUid
+    ? sellerRatings.filter((r) => r.sellerUid === ad.ownerUid)
+    : [];
+  const avgSellerRating =
+    matchingRatings.length > 0
+      ? matchingRatings.reduce((s, r) => s + r.rating, 0) / matchingRatings.length
+      : null;
+  const myExistingRating = currentUid
+    ? matchingRatings.find((r) => r.raterUid === currentUid)
+    : undefined;
+  const [ratingDraft, setRatingDraft] = useState<number>(myExistingRating?.rating || 0);
+  const [ratingComment, setRatingComment] = useState<string>(myExistingRating?.comment || '');
+  const [ratingSaved, setRatingSaved] = useState(false);
+
+  const canRateSeller =
+    cloudSignedIn &&
+    Boolean(ad.ownerUid) &&
+    Boolean(currentUid) &&
+    ad.ownerUid !== currentUid &&
+    Boolean(onRateSeller);
 
   const photos = ad.photos.length > 0 ? ad.photos : [''];
   const currentPhoto = photos[Math.min(photoIdx, photos.length - 1)];
@@ -95,7 +125,8 @@ export function AdDetailsScreen({
 
   const handleShare = async () => {
     const pandemPart = ad.pandemType ? ` | ${ad.pandemType}` : '';
-    const shareText = `${ad.titleTe} (${ad.titleEn})${pandemPart} - ₹${ad.price} ${unit.en} | ${ad.village}, ${ad.mandal} | Call: +91 ${ad.ownerPhone}`;
+    const title = te ? ad.titleTe : ad.titleEn || ad.titleTe;
+    const shareText = `${title}${pandemPart} - ₹${ad.price} ${te ? unit.te : unit.en} | ${ad.village}${ad.mandal ? `, ${ad.mandal}` : ''}`;
     if (navigator.share) {
       try {
         await navigator.share({
@@ -133,9 +164,8 @@ export function AdDetailsScreen({
           </button>
           <div className="min-w-0">
             <h1 className="truncate text-[18px] font-extrabold leading-tight text-[#14532D]">
-              ప్రకటన వివరాలు
+              {te ? 'ప్రకటన వివరాలు' : 'Ad Details'}
             </h1>
-            <p className="text-[11px] font-semibold text-[#4B5C50]">Ad Details</p>
           </div>
         </div>
 
@@ -248,21 +278,20 @@ export function AdDetailsScreen({
             <p className="text-[26px] font-extrabold leading-none text-[#FF7A00] tabular-nums">
               ₹{ad.price.toLocaleString('en-IN')}{' '}
               <span className="text-[12.5px] font-bold text-[#92400E]">
-                {unit.te} · {unit.en}
+                {te ? unit.te : unit.en}
               </span>
             </p>
             <span className="shrink-0 rounded-full bg-[#FFF8E1] px-2.5 py-1 text-[11px] font-extrabold text-[#14532D]">
-              {cat.emoji} {cat.te}
+              {cat.emoji} {te ? cat.te : cat.en}
             </span>
           </div>
           <h2 className="mt-2 text-[20px] font-extrabold leading-snug text-[#14532D]">
-            {ad.titleTe}
+            {te ? ad.titleTe : ad.titleEn || ad.titleTe}
           </h2>
-          <p className="text-xs font-semibold text-[#6B7280]">{ad.titleEn}</p>
           {ad.pandemType && (
             <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-[#FF7A00]/40 bg-[#FFF8E1] px-3 py-1">
               <span className="text-[11px] font-bold text-[#92400E]">
-                పందెం రకం / Pandem Type:
+                {te ? 'పందెం రకం:' : 'Pandem Type:'}
               </span>
               <span className="text-[12px] font-extrabold text-[#14532D]">
                 {ad.pandemType}
@@ -287,10 +316,7 @@ export function AdDetailsScreen({
           ].map((item) => (
             <div key={item.enLabel} className="ncare-card p-3 text-center">
               <p className="text-[12px] font-bold text-[#4B5C50]">
-                {item.teLabel}{' '}
-                <span className="text-[10px] font-semibold text-[#6B7280]">
-                  {item.enLabel}
-                </span>
+                {te ? item.teLabel : item.enLabel}
               </p>
               <p className="mt-1 text-[15px] font-extrabold text-[#14532D] tabular-nums">
                 {item.value}
@@ -308,13 +334,13 @@ export function AdDetailsScreen({
               </div>
               <div className="min-w-0">
                 <p className="text-[11px] font-bold text-[#6B7280]">
-                  స్థానం / Location (GPS)
+                  {te ? 'స్థానం (GPS)' : 'Location (GPS)'}
                 </p>
                 <p className="truncate text-[15px] font-extrabold text-[#14532D]">
-                  {ad.village}, {ad.mandal}
+                  {ad.village}{ad.mandal && ad.mandal !== ad.village ? `, ${ad.mandal}` : ''}
                 </p>
                 <p className="text-xs font-bold text-[#FF7A00]">
-                  {displayDistanceKm} km away
+                  {te ? `${displayDistanceKm} కి.మీ దూరం` : `${displayDistanceKm} km away`}
                   {buyerGps ? (te ? ' (మీ GPS నుండి)' : ' from your GPS') : ''}
                 </p>
                 {adCoords && (
@@ -332,7 +358,7 @@ export function AdDetailsScreen({
               className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-xl border border-[#14532D]/20 bg-[#FFF8E1] px-3 text-xs font-extrabold text-[#14532D]"
             >
               <Navigation className="h-3.5 w-3.5" />
-              <span>Directions</span>
+              <span>{te ? 'దారి చూడు' : 'Directions'}</span>
             </a>
           </div>
 
@@ -379,43 +405,120 @@ export function AdDetailsScreen({
           )}
         </section>
 
-        {/* Description Card in Telugu + English */}
-        <section className="ncare-card p-4">
+        {/* Description Card */}
+        <section className="ncare-card space-y-2.5 p-4">
           <h3 className="text-[15px] font-extrabold text-[#14532D]">
-            వివరణ{' '}
-            <span className="text-[11px] font-semibold text-[#6B7280]">Description</span>
+            {te ? 'వివరణ' : 'Description'}
           </h3>
-          <p className="mt-2 text-[14px] font-medium leading-relaxed text-[#1A1F1C]">
-            {ad.descriptionTe}
+          <p className="text-[14px] font-medium leading-relaxed text-[#1A1F1C]">
+            {te ? ad.descriptionTe || ad.descriptionEn : ad.descriptionEn || ad.descriptionTe}
           </p>
-          {ad.descriptionEn && (
-            <p className="mt-2 border-t border-[#F0E8D4] pt-2 text-[12px] font-medium leading-relaxed text-[#4B5C50]">
-              {ad.descriptionEn}
-            </p>
+          {ad.healthStatus && (
+            <div className="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] p-3">
+              <p className="flex items-center gap-1.5 text-[11.5px] font-extrabold text-[#14532D]">
+                <ShieldCheck className="h-4 w-4 text-[#16A34A]" />
+                <span>{te ? 'అమ్మకందారు చెబుతున్నది' : 'Seller says'}</span>
+              </p>
+              <p className="mt-1 text-[12.5px] font-semibold text-[#1A1F1C]">
+                {ad.healthStatus}
+              </p>
+            </div>
           )}
         </section>
 
-        {/* Owner Card */}
-        <section className="ncare-card flex items-center justify-between gap-3 p-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#14532D] text-white shadow-xs">
-              <UserCheck className="h-6 w-6" />
+        {/* Owner Card (phone number intentionally hidden) + Seller Rating */}
+        <section className="ncare-card space-y-3 p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#14532D] text-white shadow-xs">
+                <UserCheck className="h-6 w-6" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-[16px] font-extrabold text-[#14532D]">
+                  {ad.ownerName}
+                </p>
+                <p className="text-xs font-semibold text-[#4B5C50]">
+                  {te ? 'రైతు' : 'Farmer'}{ad.ownerVillage ? ` · ${ad.ownerVillage}` : ''}
+                </p>
+                {avgSellerRating !== null ? (
+                  <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-extrabold text-[#92400E]">
+                    <Star className="h-3.5 w-3.5 fill-[#FACC15] text-[#EAB308]" />
+                    <span>{avgSellerRating.toFixed(1)}</span>
+                    <span className="text-[#6B7280]">({matchingRatings.length})</span>
+                  </p>
+                ) : (
+                  <p className="mt-0.5 text-[10.5px] font-semibold text-[#6B7280]">
+                    {te ? 'ఇంకా రేటింగ్ లేదు' : 'No ratings yet'}
+                  </p>
+                )}
+              </div>
             </div>
-            <div className="min-w-0">
-              <p className="truncate text-[16px] font-extrabold text-[#14532D]">
-                {ad.ownerName}
+            <div className="shrink-0 rounded-xl bg-[#FFF8E1] px-3 py-1.5 text-center">
+              <p className="text-[15px] font-extrabold leading-none text-[#14532D] tabular-nums">
+                {ad.ownerTotalAds}
               </p>
-              <p className="text-xs font-semibold text-[#4B5C50]">
-                Farmer · {ad.ownerVillage}
+              <p className="mt-0.5 text-[9.5px] font-bold text-[#6B7280]">
+                {te ? 'ప్రకటనలు' : 'Ads'}
               </p>
             </div>
           </div>
-          <div className="shrink-0 rounded-xl bg-[#FFF8E1] px-3 py-1.5 text-center">
-            <p className="text-[15px] font-extrabold leading-none text-[#14532D] tabular-nums">
-              {ad.ownerTotalAds}
-            </p>
-            <p className="mt-0.5 text-[9.5px] font-bold text-[#6B7280]">Total Ads</p>
-          </div>
+
+          {canRateSeller && ad.ownerUid && (
+            <div className="border-t border-[#F0E8D4] pt-2.5">
+              <p className="text-[11.5px] font-extrabold text-[#14532D]">
+                {te ? 'అమ్మకందారు రేటింగ్ ఇవ్వండి' : 'Rate this seller'}
+              </p>
+              <div className="mt-1.5 flex items-center gap-1.5">
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => {
+                      setRatingDraft(star);
+                      setRatingSaved(false);
+                    }}
+                    aria-label={`${star} star`}
+                    className="p-1"
+                  >
+                    <Star
+                      className={`h-6 w-6 ${
+                        star <= ratingDraft
+                          ? 'fill-[#FACC15] text-[#EAB308]'
+                          : 'text-[#D7CCB0]'
+                      }`}
+                    />
+                  </button>
+                ))}
+              </div>
+              {ratingDraft > 0 && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={200}
+                    value={ratingComment}
+                    onChange={(e) => setRatingComment(e.target.value)}
+                    placeholder={te ? 'చిన్న అభిప్రాయం (ఐచ్ఛికం)' : 'Short note (optional)'}
+                    className="min-h-[38px] flex-1 rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-2.5 text-xs font-semibold"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRateSeller?.(ad.ownerUid!, ratingDraft, ratingComment);
+                      setRatingSaved(true);
+                    }}
+                    className="min-h-[38px] shrink-0 rounded-xl bg-[#14532D] px-3 text-xs font-extrabold text-white"
+                  >
+                    {te ? 'సేవ్' : 'Save'}
+                  </button>
+                </div>
+              )}
+              {ratingSaved && (
+                <p className="mt-1 text-[11px] font-bold text-[#16A34A]">
+                  ✓ {te ? 'రేటింగ్ సేవ్ అయింది' : 'Rating saved'}
+                </p>
+              )}
+            </div>
+          )}
         </section>
 
         {/* Make Offer / Negotiate via WhatsApp */}
@@ -427,7 +530,7 @@ export function AdDetailsScreen({
           >
             <span className="inline-flex items-center gap-2 text-[14px] font-extrabold text-[#14532D]">
               <IndianRupee className="h-4 w-4 text-[#FF7A00]" />
-              {te ? 'మీ ధర అడగండి (Make Offer)' : 'Make an Offer on WhatsApp'}
+              {te ? 'మీ ధర అడగండి' : 'Make an Offer'}
             </span>
             <span className="rounded-lg bg-[#FFF3E0] px-2.5 py-1 text-[11px] font-extrabold text-[#C2410C]">
               {showOffer ? (te ? 'మూసివేయి' : 'Hide') : te ? 'ఆఫర్' : 'Offer'}
@@ -489,19 +592,19 @@ export function AdDetailsScreen({
           })()}
         </section>
 
-        {/* Buyer Safety Tip & Report Ad */}
-        <section className="rounded-[16px] border border-[#BBF7D0] bg-[#F0FDF4] p-3.5">
+        {/* Buyer Safety Warning & Report Ad */}
+        <section className="rounded-[16px] border border-[#FDBA74] bg-[#FFF3E0] p-3.5">
           <div className="flex items-start gap-2.5">
-            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#14532D]" />
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C2410C]" />
             <div className="min-w-0 flex-1">
-              <p className="text-[12.5px] font-extrabold text-[#14532D]">
-                {te ? 'కొనుగోలుదారులకు సేఫ్టీ సూచన' : 'Buyer Safety Tip'}
+              <p className="text-[13px] font-extrabold text-[#9A3412]">
+                అడ్వాన్స్ డబ్బు పంపవద్దు. నేరుగా చూసి కొనండి.
               </p>
-              <p className="mt-0.5 text-[11px] font-semibold leading-snug text-[#374151]">
-                {te
-                  ? 'కోడిని నేరుగా చూసి ఆరోగ్యం నిర్ధారించుకున్న తర్వాతే డబ్బు ఇవ్వండి. ముందుగా ఆన్‌లైన్‌లో అడ్వాన్స్ పంపకండి.'
-                  : 'Inspect birds in person before paying. Avoid sending advance money online.'}
-              </p>
+              {!te && (
+                <p className="mt-0.5 text-[11px] font-bold leading-snug text-[#7C2D12]">
+                  Do not send advance money. Inspect birds in person before buying.
+                </p>
+              )}
             </div>
           </div>
 
@@ -553,7 +656,7 @@ export function AdDetailsScreen({
           className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[13.5px] font-extrabold text-white shadow-sm"
         >
           <Phone className="h-4.5 w-4.5" />
-          <span>Call Owner</span>
+          <span>{te ? 'కాల్ చేయి' : 'Call'}</span>
         </a>
         <a
           href={buildWhatsAppUrl(ad)}
@@ -562,7 +665,7 @@ export function AdDetailsScreen({
           className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[13.5px] font-extrabold text-white shadow-sm"
         >
           <MessageCircle className="h-4.5 w-4.5" />
-          <span>WhatsApp Owner</span>
+          <span>{te ? 'వాట్సాప్' : 'WhatsApp'}</span>
         </a>
       </div>
     </div>

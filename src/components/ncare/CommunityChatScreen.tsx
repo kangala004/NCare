@@ -1,7 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
-  signInWithPopup,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -22,22 +21,27 @@ import {
   ArrowLeft,
   Check,
   Edit3,
+  Flag,
   Loader2,
   LogOut,
   MapPin,
   MessageCircle,
+  Mic,
+  MicOff,
   Send,
+  ShieldAlert,
   Trash2,
   Users,
   X,
 } from 'lucide-react';
+import { setDoc } from 'firebase/firestore';
 import {
   auth,
   db,
-  googleProvider,
   handleFirestoreError,
   OperationType,
 } from '../../firebase';
+import { t } from '../../i18n/translations';
 import type { FarmerProfile, Language } from '../../types';
 
 export type ChatRoomId = 'general' | 'disease' | 'market' | 'feed';
@@ -65,27 +69,7 @@ const CHAT_ROOMS: Array<{
   { id: 'feed', te: 'దాణా & పెంపకం', en: 'Feed', emoji: '🌽' },
 ];
 
-const CHAT_PROFILE_KEY = 'ncare_chat_display_prefs_v1';
-
-function readChatPrefs(): { name?: string; village?: string } {
-  try {
-    const raw = window.localStorage.getItem(CHAT_PROFILE_KEY);
-    return raw ? (JSON.parse(raw) as { name?: string; village?: string }) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveChatPrefs(name: string, village: string) {
-  try {
-    window.localStorage.setItem(
-      CHAT_PROFILE_KEY,
-      JSON.stringify({ name: name.trim(), village: village.trim() })
-    );
-  } catch {
-    // ignore storage quota errors
-  }
-}
+// Display name and village come from Firestore-synced farmerProfile (no localStorage).
 
 function formatMessageTime(ts?: Timestamp | null): string {
   if (!ts || typeof ts.toDate !== 'function') return '';
@@ -102,22 +86,54 @@ function isQuotaError(err: unknown): boolean {
   return msg.includes('quota') || msg.includes('resource-exhausted');
 }
 
+const BLOCKED_MODERATION_TERMS = [
+  'scam',
+  'fraud',
+  'send advance',
+  'otp',
+  'password',
+  'cvv',
+  'lottery',
+  'free money',
+];
+
+function containsBlockedContent(text: string): boolean {
+  const lower = text.toLowerCase();
+  return BLOCKED_MODERATION_TERMS.some((term) => lower.includes(term));
+}
+
+interface SpeechRecLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  start: () => void;
+  stop: () => void;
+  onresult: ((e: { results: ArrayLike<{ 0: { transcript: string } }> }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+}
+
+type ChatSpeechWindow = Window & {
+  SpeechRecognition?: new () => SpeechRecLike;
+  webkitSpeechRecognition?: new () => SpeechRecLike;
+};
+
 interface CommunityChatScreenProps {
   language: Language;
   farmerProfile?: FarmerProfile;
   onBack: () => void;
+  onOpenLogin?: () => void;
 }
 
 export function CommunityChatScreen({
   language,
   farmerProfile,
   onBack,
+  onOpenLogin,
 }: CommunityChatScreenProps) {
   const te = language === 'te';
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [signingIn, setSigningIn] = useState(false);
-  const [authError, setAuthError] = useState('');
 
   const [activeRoom, setActiveRoom] = useState<ChatRoomId>('general');
   const [messages, setMessages] = useState<CommunityMessageDoc[]>([]);
@@ -130,14 +146,15 @@ export function CommunityChatScreen({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
 
-  const savedPrefs = useRef(readChatPrefs());
-  const [displayName, setDisplayName] = useState(
-    savedPrefs.current.name || farmerProfile?.name || ''
-  );
-  const [village, setVillage] = useState(savedPrefs.current.village || '');
+  const [displayName, setDisplayName] = useState(farmerProfile?.name || '');
+  const [village, setVillage] = useState(farmerProfile?.village || '');
   const [showProfileEdit, setShowProfileEdit] = useState(false);
+  const [reportedIds, setReportedIds] = useState<string[]>([]);
+  const [reportNotice, setReportNotice] = useState('');
+  const [listening, setListening] = useState(false);
 
   const endRef = useRef<HTMLDivElement | null>(null);
+  const recRef = useRef<SpeechRecLike | null>(null);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (nextUser) => {
@@ -223,27 +240,6 @@ export function CommunityChatScreen({
     return unsubscribe;
   }, [authReady, user, activeRoom, te]);
 
-  const handleGoogleSignIn = async () => {
-    setSigningIn(true);
-    setAuthError('');
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const code = String((err as { code?: string })?.code || '');
-      if (code === 'auth/popup-closed-by-user') {
-        setAuthError(te ? 'లాగిన్ విండో మూసివేయబడింది.' : 'Sign-in popup closed.');
-      } else {
-        setAuthError(
-          te
-            ? 'Google లాగిన్ కాలేదు. మళ్లీ ప్రయత్నించండి.'
-            : 'Google sign-in failed. Please try again.'
-        );
-      }
-    } finally {
-      setSigningIn(false);
-    }
-  };
-
   const handleSignOut = async () => {
     try {
       await signOut(auth);
@@ -259,6 +255,15 @@ export function CommunityChatScreen({
     const cleanText = draft.trim().slice(0, 600);
     if (!cleanText) return;
 
+    if (containsBlockedContent(cleanText)) {
+      setChatError(
+        te
+          ? 'భద్రతా కారణాల వల్ల OTP/పాస్‌వర్డ్/మోసపూరిత సందేశాలు అనుమతించబడవు.'
+          : 'For farmer safety, OTP, password, or scam-like text is blocked.'
+      );
+      return;
+    }
+
     const cleanName = (
       displayName.trim() ||
       farmerProfile?.name?.trim() ||
@@ -268,7 +273,6 @@ export function CommunityChatScreen({
     const cleanVillage = village.trim().slice(0, 60);
     const path = `chatRooms/${activeRoom}/messages`;
 
-    saveChatPrefs(cleanName, cleanVillage);
     setSending(true);
     setChatError('');
 
@@ -351,6 +355,66 @@ export function CommunityChatScreen({
     }
   };
 
+  const handleReportMsg = async (msg: CommunityMessageDoc) => {
+    if (!user || msg.authorId === user.uid || reportedIds.includes(msg.id)) return;
+    const reportId = `rep_${msg.id}_${user.uid}`.slice(0, 120);
+    try {
+      await setDoc(doc(db, 'chatReports', reportId), {
+        roomId: msg.roomId,
+        messageId: msg.id,
+        reporterUid: user.uid,
+        reason: 'Reported by community member as inappropriate or spam',
+        createdAt: serverTimestamp(),
+      });
+      setReportedIds((prev) => [...prev, msg.id]);
+      setReportNotice(
+        te
+          ? 'రిపోర్ట్ నమోదైంది. మోడరేషన్ బృందం పరిశీలిస్తుంది.'
+          : 'Report submitted for moderation review.'
+      );
+      window.setTimeout(() => setReportNotice(''), 2800);
+    } catch {
+      setChatError(te ? 'రిపోర్ట్ పంపడం విఫలమైంది.' : 'Could not submit report.');
+    }
+  };
+
+  const handleToggleVoice = () => {
+    if (listening && recRef.current) {
+      recRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const w = window as ChatSpeechWindow;
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setChatError(
+        te
+          ? 'ఈ బ్రౌజర్‌లో వాయిస్ సపోర్ట్ అందుబాటులో లేదు.'
+          : 'Voice dictation is not supported in this browser.'
+      );
+      return;
+    }
+    try {
+      const rec = new SpeechRec();
+      rec.lang = te ? 'te-IN' : 'en-IN';
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      rec.onresult = (ev) => {
+        const spoken = ev.results?.[0]?.[0]?.transcript?.trim();
+        if (spoken) {
+          setDraft((prev) => `${prev ? `${prev} ` : ''}${spoken}`.slice(0, 600));
+        }
+      };
+      rec.onerror = () => setListening(false);
+      rec.onend = () => setListening(false);
+      recRef.current = rec;
+      setListening(true);
+      rec.start();
+    } catch {
+      setListening(false);
+    }
+  };
+
   const roomMeta = CHAT_ROOMS.find((r) => r.id === activeRoom) || CHAT_ROOMS[0];
 
   return (
@@ -369,11 +433,8 @@ export function CommunityChatScreen({
             </button>
             <div className="min-w-0">
               <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#14532D]">
-                రైతుల కమ్యూనిటీ చాట్
+                {t(language, 'chatTitle')}
               </h1>
-              <p className="truncate text-[11px] font-semibold text-[#4B5C50]">
-                Naatu Kodi Farmers Live Chat
-              </p>
             </div>
           </div>
 
@@ -421,10 +482,7 @@ export function CommunityChatScreen({
             </div>
             <button
               type="button"
-              onClick={() => {
-                saveChatPrefs(displayName, village);
-                setShowProfileEdit(false);
-              }}
+              onClick={() => setShowProfileEdit(false)}
               className="mt-2 w-full rounded-xl bg-[#14532D] py-1.5 text-[11px] font-extrabold text-white"
             >
               {te ? 'పేరు సేవ్ చేయండి' : 'Save Chat Name'}
@@ -449,14 +507,7 @@ export function CommunityChatScreen({
                   }`}
                 >
                   <span className="text-[11.5px] font-extrabold leading-tight">
-                    {room.emoji} {room.te}
-                  </span>
-                  <span
-                    className={`text-[9px] font-semibold leading-tight ${
-                      active ? 'text-[#FFE082]' : 'text-[#6B7280]'
-                    }`}
-                  >
-                    {room.en}
+                    {room.emoji} {te ? room.te : room.en}
                   </span>
                 </button>
               );
@@ -485,9 +536,7 @@ export function CommunityChatScreen({
                   : 'Connect with Naatu Kodi Farmers!'}
               </h2>
               <p className="mt-1.5 text-xs font-semibold leading-relaxed text-[#4B5C50]">
-                {te
-                  ? 'రోగాలు, టీకాలు, దాణా మరియు మార్కెట్ ధరలపై ఇతర రైతులతో రియల్-టైమ్‌లో చర్చించండి. మీ ఫోన్ నంబర్ లేదా ఈమెయిల్ చాట్‌లో కనిపించదు.'
-                  : 'Discuss poultry health, vaccines, feed & market rates in real time with fellow farmers. Your email and phone number stay private.'}
+                {t(language, 'chatSignInNeeded')}
               </p>
             </div>
 
@@ -498,40 +547,41 @@ export function CommunityChatScreen({
                   className="rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-2.5 py-2"
                 >
                   <p className="text-xs font-extrabold text-[#14532D]">
-                    {r.emoji} {r.te}
+                    {r.emoji} {te ? r.te : r.en}
                   </p>
-                  <p className="text-[10px] font-semibold text-[#6B7280]">{r.en}</p>
                 </div>
               ))}
             </div>
 
-            {authError && (
-              <p className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs font-bold text-[#B91C1C]">
-                {authError}
-              </p>
-            )}
-
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={signingIn}
-              className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[15px] font-extrabold text-white shadow-[0_8px_20px_rgba(255,122,0,0.35)] disabled:opacity-60"
-            >
-              {signingIn ? (
-                <Loader2 className="h-5 w-5 animate-spin" />
-              ) : (
+            {onOpenLogin && (
+              <button
+                type="button"
+                onClick={onOpenLogin}
+                className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[15px] font-extrabold text-white shadow-[0_8px_20px_rgba(255,122,0,0.35)]"
+              >
                 <MessageCircle className="h-5 w-5" />
-              )}
-              <span>
-                {signingIn
-                  ? te ? 'లాగిన్ అవుతోంది...' : 'Signing in...'
-                  : te ? 'Google తో చాట్‌లో చేరండి' : 'Join Chat with Google'}
-              </span>
-            </button>
+                <span>{t(language, 'loginHeading')}</span>
+              </button>
+            )}
           </section>
         ) : (
           /* Live Message Stream */
           <div className="space-y-2.5">
+            <div className="flex items-center gap-1.5 rounded-xl border border-[#FDBA74] bg-[#FFF8EB] px-2.5 py-1.5 text-[10.5px] font-bold text-[#9A3412]">
+              <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {te
+                  ? 'గౌరవంగా మాట్లాడండి · ఫోన్/OTP పంచుకోవద్దు · అనుమానిత మెసేజ్‌ను రిపోర్ట్ చేయండి.'
+                  : 'Keep chat respectful · Never share OTP · Report spam or unsafe posts.'}
+              </span>
+            </div>
+
+            {reportNotice && (
+              <div className="rounded-xl border border-[#86EFAC] bg-[#DCFCE7] px-3 py-2 text-xs font-extrabold text-[#14532D]">
+                {reportNotice}
+              </div>
+            )}
+
             {chatError && (
               <div className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs font-extrabold text-[#B91C1C]">
                 {chatError}
@@ -664,6 +714,26 @@ export function CommunityChatScreen({
                             </button>
                           </div>
                         )}
+                        {!isMine && (
+                          <button
+                            type="button"
+                            onClick={() => handleReportMsg(msg)}
+                            disabled={reportedIds.includes(msg.id)}
+                            aria-label={te ? 'రిపోర్ట్ చేయి' : 'Report message'}
+                            className={`inline-flex items-center gap-0.5 text-[9.5px] font-bold ${
+                              reportedIds.includes(msg.id)
+                                ? 'text-[#9CA3AF]'
+                                : 'text-[#DC2626]/75 hover:text-[#DC2626]'
+                            }`}
+                          >
+                            <Flag className="h-2.5 w-2.5" />
+                            <span>
+                              {reportedIds.includes(msg.id)
+                                ? te ? 'రిపోర్ట్' : 'Reported'
+                                : te ? 'రిపోర్ట్' : 'Report'}
+                            </span>
+                          </button>
+                        )}
                       </div>
                     </article>
                   </div>
@@ -679,17 +749,31 @@ export function CommunityChatScreen({
       {user && (
         <form
           onSubmit={handleSend}
-          className="fixed bottom-[74px] left-1/2 z-30 flex w-full max-w-[430px] -translate-x-1/2 items-center gap-2 border-t border-[#EAE0C8] bg-[#FFF8E1]/95 px-3 py-2.5 backdrop-blur-md"
+          className="fixed bottom-[74px] left-1/2 z-30 flex w-full max-w-[430px] -translate-x-1/2 items-center gap-1.5 border-t border-[#EAE0C8] bg-[#FFF8E1]/95 px-3 py-2.5 backdrop-blur-md"
         >
+          <button
+            type="button"
+            onClick={handleToggleVoice}
+            aria-label={te ? 'తెలుగు వాయిస్ మెసేజ్' : 'Telugu voice message'}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full shadow-xs ${
+              listening
+                ? 'bg-[#DC2626] text-white animate-pulse'
+                : 'border border-[#14532D]/25 bg-white text-[#14532D]'
+            }`}
+          >
+            {listening ? <MicOff className="h-4.5 w-4.5" /> : <Mic className="h-4.5 w-4.5" />}
+          </button>
           <input
             type="text"
             maxLength={600}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             placeholder={
-              te
-                ? `${roomMeta.te} లో మెసేజ్ రాయండి...`
-                : `Message ${roomMeta.en}...`
+              listening
+                ? te ? 'మాట్లాడండి...' : 'Listening...'
+                : te
+                  ? `${roomMeta.te} లో మెసేజ్ రాయండి...`
+                  : `Message ${roomMeta.en}...`
             }
             className="min-h-[44px] flex-1 rounded-full border border-[#EAE0C8] bg-white px-4 text-[13.5px] font-semibold text-[#1A1F1C] placeholder:text-[#6B7280] focus:border-[#14532D] focus:outline-none"
           />

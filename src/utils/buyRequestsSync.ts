@@ -77,7 +77,7 @@ export async function createBuyRequestInCloud(input: CreateBuyRequestInput): Pro
     category: VALID_CATEGORIES.includes(input.category) ? input.category : 'nattu-kodi',
     quantity: clampNum(input.quantity, 1, 10000, 1),
     budgetPerUnit: clampNum(input.budgetPerUnit, 0, 1000000, 0),
-    village: clampStr(input.village, 80, 'Warangal'),
+    village: clampStr(input.village, 80, ''),
     note: clampStr(input.note, 300, ''),
     status: 'open' as const,
     createdAtDate: getTodayISO(),

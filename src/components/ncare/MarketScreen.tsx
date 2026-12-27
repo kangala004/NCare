@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ChevronDown,
@@ -11,7 +11,9 @@ import {
   Phone,
   Plus,
   Search,
+  ShieldAlert,
   SlidersHorizontal,
+  Star,
   X,
 } from 'lucide-react';
 import { ApprovedFarmsBuyNearMe } from './ApprovedFarmsBuyNearMe';
@@ -23,13 +25,24 @@ import {
   calcDistanceKm,
   formatPriceUnit,
   MARKET_BADGES,
+  MARKET_BREED_OPTIONS,
   MARKET_CATEGORIES,
   MARKET_LOCATION_PRESETS,
   PANDEM_TYPE_OPTIONS,
   resolveAdCoords,
 } from '../../data/marketAdsData';
-import type { FarmerProfile, Language, MarketAd, MarketAdCategory, OwnerListing } from '../../types';
+import { t } from '../../i18n/translations';
+import type {
+  FarmerProfile,
+  Language,
+  MarketAd,
+  MarketAdCategory,
+  MarketRateSubmission,
+  OwnerListing,
+  SellerRating,
+} from '../../types';
 import { requestCurrentGps } from '../../utils/gps';
+import { formatShortDate, getTodayISO } from '../../utils/storage';
 
 interface MarketScreenProps {
   ads: MarketAd[];
@@ -49,6 +62,9 @@ interface MarketScreenProps {
   onOpenAdPost: () => void;
   approvedFarms?: OwnerListing[];
   onOpenOwnerSell?: () => void;
+  marketRates?: MarketRateSubmission[];
+  sellerRatings?: SellerRating[];
+  onSubmitMarketRate?: (rate: Omit<MarketRateSubmission, 'id' | 'ownerUid'>) => void;
 }
 
 const RADIUS_OPTIONS: Array<{ value: number; label: string }> = [
@@ -77,17 +93,21 @@ export function MarketScreen({
   onOpenAdPost,
   approvedFarms = [],
   onOpenOwnerSell,
+  marketRates = [],
+  sellerRatings = [],
+  onSubmitMarketRate,
 }: MarketScreenProps) {
   const te = language === 'te';
   const [marketTab, setMarketTab] = useState<'sell' | 'buy'>('sell');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | MarketAdCategory>('all');
+  const [selectedBreed, setSelectedBreed] = useState<string>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('all'); // specific village/town filter
-  const [centerLabel, setCenterLabel] = useState<string>('Kothagudem');
+  const [centerLabel, setCenterLabel] = useState<string>('');
   const [centerCoords, setCenterCoords] = useState<{ lat: number; lng: number }>(
-    { lat: MARKET_LOCATION_PRESETS[0].lat, lng: MARKET_LOCATION_PRESETS[0].lng }
+    { lat: 16.9, lng: 79.8 }
   );
-  const [radiusKm, setRadiusKm] = useState(50);
+  const [radiusKm, setRadiusKm] = useState(999);
   const [selectedBadge, setSelectedBadge] = useState<string>('all');
   const [selectedPandemType, setSelectedPandemType] = useState<string>('all');
   const [onlySaved, setOnlySaved] = useState(false);
@@ -96,10 +116,32 @@ export function MarketScreen({
   const [viewMode, setViewMode] = useState<'grid' | 'location' | 'map'>('grid');
   const [showFilters, setShowFilters] = useState(false);
   const [showLocationSheet, setShowLocationSheet] = useState(false);
+  const [showRateModal, setShowRateModal] = useState(false);
+  const [rateArea, setRateArea] = useState(farmerProfile?.village || '');
+  const [rateHen, setRateHen] = useState('');
+  const [rateRooster, setRateRooster] = useState('');
+  const [rateChick, setRateChick] = useState('');
+  const [rateEgg, setRateEgg] = useState('');
+  const [rateError, setRateError] = useState('');
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsMessage, setGpsMessage] = useState('');
 
   const myAdsCount = useMemo(() => ads.filter((a) => a.isMine).length, [ads]);
+
+  useEffect(() => {
+    requestCurrentGps(
+      (coords) => {
+        setCenterCoords(coords);
+        setCenterLabel(te ? 'నా GPS' : 'My GPS');
+      },
+      () => {
+        // Stay on All Locations gracefully without hardcoding a town
+      },
+      te,
+      { highAccuracy: false }
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Attach dynamically recalculated km distance relative to active center (selected town or live GPS)
   const adsWithDistance = useMemo(() => {
@@ -135,23 +177,66 @@ export function MarketScreen({
     return Array.from(map.values()).sort((a, b) => a.minDist - b.minDist);
   }, [adsWithDistance]);
 
-  // Compute Today's Average Market Rates from active listings
-  const avgRates = useMemo(() => {
-    const keys: Array<{ id: MarketAdCategory; emoji: string; te: string; en: string }> = [
-      { id: 'nattu-kodi', emoji: '🐓', te: 'నాటుకోడి', en: 'Hen' },
-      { id: 'punju', emoji: '🦚', te: 'కోడిపుంజు', en: 'Rooster' },
-      { id: 'pillalu', emoji: '🐥', te: 'పిల్లలు', en: 'Chicks' },
-      { id: 'gudlu', emoji: '🥚', te: 'గుడ్లు', en: 'Eggs' },
+  // Compute Today's Average Market Rates (prefer user-submitted local rates by area, fallback to active ads)
+  const { avgRates, lastRateDate } = useMemo(() => {
+    const areaFilter = (selectedLocation !== 'all' ? selectedLocation : '').trim().toLowerCase();
+    const scopedRates = areaFilter
+      ? marketRates.filter((r) => r.area.toLowerCase().includes(areaFilter))
+      : marketRates;
+    const pool = scopedRates.length > 0 ? scopedRates : marketRates;
+    const latestDate = pool
+      .map((r) => r.date)
+      .filter(Boolean)
+      .sort()
+      .pop();
+
+    const avgNum = (vals: Array<number | undefined>) => {
+      const nums = vals.filter((v): v is number => typeof v === 'number' && v > 0);
+      return nums.length > 0 ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : null;
+    };
+
+    const items: Array<{ id: MarketAdCategory; emoji: string; te: string; en: string; avg: number; count: number; unit: string }> = [];
+    const specs: Array<{
+      id: MarketAdCategory;
+      emoji: string;
+      te: string;
+      en: string;
+      unit: string;
+      pick: (r: MarketRateSubmission) => number | undefined;
+    }> = [
+      { id: 'nattu-kodi', emoji: '🐓', te: 'నాటుకోడి', en: 'Hen', unit: '/kg', pick: (r) => r.henPerKg },
+      { id: 'punju', emoji: '🦚', te: 'పుంజు', en: 'Rooster', unit: '/kg', pick: (r) => r.roosterPerKg },
+      { id: 'pillalu', emoji: '🐥', te: 'పిల్లలు', en: 'Chicks', unit: '/pc', pick: (r) => r.chickEach },
+      { id: 'gudlu', emoji: '🥚', te: 'గుడ్లు', en: 'Eggs', unit: '/pc', pick: (r) => r.eggEach },
     ];
-    return keys
-      .map((k) => {
-        const list = adsWithDistance.filter((a) => a.category === k.id && a.price > 0);
-        if (list.length === 0) return null;
-        const avg = Math.round(list.reduce((s, a) => s + a.price, 0) / list.length);
-        return { ...k, avg, count: list.length };
-      })
-      .filter((x): x is NonNullable<typeof x> => x !== null);
-  }, [adsWithDistance]);
+
+    for (const s of specs) {
+      const submittedVals = pool.map(s.pick).filter((v): v is number => typeof v === 'number' && v > 0);
+      const fromRates = avgNum(submittedVals);
+      if (fromRates !== null) {
+        items.push({ id: s.id, emoji: s.emoji, te: s.te, en: s.en, avg: fromRates, count: submittedVals.length, unit: s.unit });
+        continue;
+      }
+      const list = adsWithDistance.filter((a) => a.category === s.id && a.price > 0);
+      if (list.length > 0) {
+        const avg = Math.round(list.reduce((sum, a) => sum + a.price, 0) / list.length);
+        items.push({ id: s.id, emoji: s.emoji, te: s.te, en: s.en, avg, count: list.length, unit: '' });
+      }
+    }
+
+    return { avgRates: items, lastRateDate: latestDate };
+  }, [marketRates, selectedLocation, adsWithDistance]);
+
+  const sellerRatingMap = useMemo(() => {
+    const map = new Map<string, { sum: number; count: number }>();
+    for (const r of sellerRatings) {
+      const cur = map.get(r.sellerUid) || { sum: 0, count: 0 };
+      cur.sum += r.rating;
+      cur.count += 1;
+      map.set(r.sellerUid, cur);
+    }
+    return map;
+  }, [sellerRatings]);
 
   const activeSavedCount = useMemo(
     () => adsWithDistance.filter((ad) => savedAdIds.includes(ad.id)).length,
@@ -163,6 +248,7 @@ export function MarketScreen({
     return adsWithDistance
       .filter((ad) => (onlySaved ? savedAdIds.includes(ad.id) : true))
       .filter((ad) => (selectedCategory === 'all' ? true : ad.category === selectedCategory))
+      .filter((ad) => (selectedBreed === 'all' ? true : ad.breed === selectedBreed))
       .filter((ad) => (selectedLocation === 'all' ? true : ad.village === selectedLocation))
       .filter((ad) =>
         selectedLocation === 'all' && !onlySaved ? ad.computedDistanceKm <= radiusKm : true
@@ -196,6 +282,7 @@ export function MarketScreen({
     savedAdIds,
     query,
     selectedCategory,
+    selectedBreed,
     selectedLocation,
     radiusKm,
     selectedBadge,
@@ -264,6 +351,7 @@ export function MarketScreen({
   const renderAdCard = (ad: (typeof activeAds)[number]) => {
     const unit = formatPriceUnit(ad.priceUnit);
     const isSaved = savedAdIds.includes(ad.id);
+    const ratingInfo = ad.ownerUid ? sellerRatingMap.get(ad.ownerUid) : undefined;
     return (
       <article
         key={ad.id}
@@ -313,11 +401,11 @@ export function MarketScreen({
             <p className="text-[14.5px] font-extrabold leading-tight text-[#FF7A00] tabular-nums">
               ₹{ad.price.toLocaleString('en-IN')}{' '}
               <span className="text-[9.5px] font-bold text-[#92400E]">
-                {unit.en}
+                {te ? unit.te : unit.en}
               </span>
             </p>
             <h3 className="mt-0.5 line-clamp-2 text-[12px] font-extrabold leading-snug text-[#14532D]">
-              {ad.titleTe}
+              {te ? ad.titleTe : ad.titleEn || ad.titleTe}
             </h3>
             {ad.pandemType && (
               <span className="mt-1 inline-flex w-fit max-w-full items-center truncate rounded-full border border-[#FF7A00]/35 bg-[#FFF8E1] px-1.5 py-0.5 text-[9px] font-extrabold text-[#14532D]">
@@ -327,10 +415,17 @@ export function MarketScreen({
             <p className="mt-0.5 text-[10px] font-semibold text-[#4B5C50]">
               {ad.age} · {ad.weight}
             </p>
+            {ratingInfo && (
+              <p className="mt-0.5 inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-[#92400E]">
+                <Star className="h-2.5 w-2.5 fill-[#FACC15] text-[#EAB308]" />
+                <span>{(ratingInfo.sum / ratingInfo.count).toFixed(1)}</span>
+                <span className="text-[#6B7280]">({ratingInfo.count})</span>
+              </p>
+            )}
             <p className="mt-0.5 flex items-center gap-1 truncate text-[9.5px] font-bold text-[#6B7280]">
               <MapPin className="h-2.5 w-2.5 shrink-0 text-[#FF7A00]" />
               <span className="truncate">
-                {ad.village} · {ad.computedDistanceKm} km away
+                {ad.village} · {ad.computedDistanceKm} km
               </span>
             </p>
           </div>
@@ -343,7 +438,7 @@ export function MarketScreen({
             className="flex min-h-[30px] items-center justify-center gap-1 rounded-lg bg-[#14532D] px-1 text-[10px] font-extrabold text-white"
           >
             <Phone className="h-2.5 w-2.5 shrink-0" />
-            <span>Call</span>
+            <span>{t(language, 'call')}</span>
           </a>
           <a
             href={buildWhatsAppUrl(ad)}
@@ -352,7 +447,7 @@ export function MarketScreen({
             className="flex min-h-[30px] items-center justify-center gap-1 rounded-lg bg-[#FF7A00] px-1 text-[10px] font-extrabold text-white"
           >
             <MessageCircle className="h-2.5 w-2.5 shrink-0" />
-            <span>WhatsApp</span>
+            <span>{t(language, 'whatsapp')}</span>
           </a>
         </div>
       </article>
@@ -375,11 +470,8 @@ export function MarketScreen({
             </button>
             <div className="min-w-0">
               <h1 className="truncate text-[17px] font-extrabold leading-tight text-[#14532D]">
-                మార్కెట్
+                {t(language, 'marketTitle')}
               </h1>
-              <p className="truncate text-[10px] font-semibold text-[#4B5C50]">
-                Market Place - Near You
-              </p>
             </div>
           </div>
 
@@ -390,7 +482,7 @@ export function MarketScreen({
             </span>
             <div className="leading-none">
               <p className="text-[11px] font-extrabold text-[#14532D]">SV Farms</p>
-              <p className="text-[8.5px] font-bold text-[#FF7A00]">Kothagudem</p>
+              <p className="text-[8.5px] font-bold text-[#FF7A00]">{t(language, 'appSubtitle')}</p>
             </div>
           </div>
         </div>
@@ -399,7 +491,7 @@ export function MarketScreen({
         <div className="mt-2 flex items-center justify-between gap-2">
           <span className="truncate text-[11px] font-bold text-[#4B5C50]">
             {activeAds.length} {te ? 'ప్రకటనలు' : 'ads'} · {groupedByLocation.length}{' '}
-            {te ? 'ప్రాంతాలు' : 'locations'}
+            {te ? 'ప్రాంతాలు' : 'areas'}
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
             {onOpenOwnerSell && (
@@ -408,7 +500,7 @@ export function MarketScreen({
                 onClick={onOpenOwnerSell}
                 className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-[#F97316] px-3 py-1 text-[11px] font-extrabold text-[#FFFDF0] shadow-xs active:scale-[0.98]"
               >
-                <span>Sell / నేను అమ్ముతాను</span>
+                <span>{t(language, 'sellFarmBtn')}</span>
               </button>
             )}
             <button
@@ -416,7 +508,7 @@ export function MarketScreen({
               onClick={onOpenMyAds}
               className="inline-flex min-h-[32px] items-center gap-1 rounded-full border border-[#14532D]/25 bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-[#14532D] shadow-xs active:bg-[#E8F5E9]"
             >
-              <span>My Ads</span>
+              <span>{t(language, 'myAdsBtn')}</span>
               {myAdsCount > 0 && (
                 <span className="flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#14532D] px-1 text-[9.5px] font-extrabold text-white">
                   {myAdsCount}
@@ -439,7 +531,7 @@ export function MarketScreen({
                 : 'text-[#4B5C50]'
             }`}
           >
-            🐓 {te ? 'అమ్మకానికి (Ads)' : 'For Sale'}
+            🐓 {te ? 'అమ్మకానికి' : 'For Sale'}
           </button>
           <button
             type="button"
@@ -450,7 +542,7 @@ export function MarketScreen({
                 : 'text-[#9A3412]'
             }`}
           >
-            📋 {te ? 'కొనుగోలు అవసరం' : 'Want to Buy'}
+            📋 {t(language, 'buyRequestsBtn')}
           </button>
         </div>
 
@@ -481,13 +573,13 @@ export function MarketScreen({
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#EAE0C8] bg-white px-3 py-2 shadow-xs">
             <div className="min-w-0">
               <p className="truncate text-[11.5px] font-extrabold text-[#14532D]">
-                {te ? 'లైవ్ మార్కెట్ సింక్ (అందరి ఫోన్లలో)' : 'Live Market Sync'}
+                {te ? 'లైవ్ మార్కెట్ సింక్' : 'Live Market Sync'}
               </p>
               <p className="truncate text-[10px] font-semibold text-[#4B5C50]">
                 {cloudError ||
                   (te
-                    ? 'రైతుల లైవ్ యాడ్స్ చూడటానికి లాగిన్ చేయండి'
-                    : 'Sign in with Google for live farmer ads')}
+                    ? 'లైవ్ ప్రకటనల కోసం ఫోన్ నంబర్‌తో లాగిన్ అవ్వండి'
+                    : 'Sign in with phone number for live ads')}
               </p>
             </div>
             {onCloudSignIn && (
@@ -497,20 +589,60 @@ export function MarketScreen({
                 onClick={onCloudSignIn}
                 className="shrink-0 rounded-xl bg-[#14532D] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-xs disabled:opacity-60"
               >
-                {cloudSigningIn
-                  ? te ? '...' : '...'
-                  : te ? 'Google లాగిన్' : 'Sign In'}
+                {cloudSigningIn ? '...' : te ? 'లాగిన్' : 'Sign In'}
               </button>
             )}
           </div>
         )}
 
-        {/* Today's Average Market Rates Strip */}
-        {avgRates.length > 0 && (
-          <section className="ncare-card p-2.5">
-            <p className="mb-1.5 text-[10.5px] font-extrabold text-[#14532D]">
-              📊 {te ? 'ఈ రోజు సగటు మార్కెట్ ధర (Avg Rate)' : "Today's Avg Market Rate"}
+        {/* Mandatory Safety Warning */}
+        <div className="flex items-start gap-2 rounded-2xl border border-[#FDBA74] bg-[#FFF3E0] px-3 py-2.5 text-[#9A3412]">
+          <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#C2410C]" />
+          <div className="leading-snug">
+            <p className="text-[12px] font-extrabold">
+              అడ్వాన్స్ డబ్బు పంపవద్దు. నేరుగా చూసి కొనండి.
             </p>
+            {!te && (
+              <p className="text-[10.5px] font-semibold text-[#7C2D12]">
+                Do not send advance money. Inspect in person before buying.
+              </p>
+            )}
+          </div>
+        </div>
+
+        {/* Today's Average Market Rates Strip + Submit Price */}
+        <section className="ncare-card p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[11.5px] font-extrabold text-[#14532D]">
+                {te ? 'ఈ రోజు సగటు మార్కెట్ ధర' : "Today's Avg Market Rate"}
+              </p>
+              {lastRateDate && (
+                <p className="text-[9.5px] font-semibold text-[#6B7280]">
+                  {te ? `చివరి అప్‌డేట్: ${formatShortDate(lastRateDate, language)}` : `Updated ${formatShortDate(lastRateDate, language)}`}
+                </p>
+              )}
+            </div>
+            {onSubmitMarketRate && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!cloudSignedIn && onCloudSignIn) {
+                    onCloudSignIn();
+                    return;
+                  }
+                  setRateArea(farmerProfile?.village || (selectedLocation !== 'all' ? selectedLocation : ''));
+                  setRateError('');
+                  setShowRateModal(true);
+                }}
+                className="inline-flex min-h-[30px] shrink-0 items-center gap-1 rounded-xl bg-[#14532D] px-2.5 text-[10.5px] font-extrabold text-white"
+              >
+                <Plus className="h-3 w-3" />
+                <span>{te ? 'ధర ఇవ్వండి' : 'Submit Price'}</span>
+              </button>
+            )}
+          </div>
+          {avgRates.length > 0 ? (
             <div className="grid grid-cols-4 gap-1.5">
               {avgRates.map((item) => {
                 const active = selectedCategory === item.id;
@@ -530,13 +662,20 @@ export function MarketScreen({
                     </p>
                     <p className="mt-0.5 text-[12px] font-extrabold text-[#FF7A00] tabular-nums">
                       ₹{item.avg}
+                      <span className="text-[8.5px] font-semibold text-[#92400E]">{item.unit}</span>
                     </p>
                   </button>
                 );
               })}
             </div>
-          </section>
-        )}
+          ) : (
+            <p className="text-[11px] font-semibold text-[#6B7280]">
+              {te
+                ? 'ఇంకా ధరలు నమోదు కాలేదు. మీ ప్రాంతపు నేటి ధరను ఇవ్వండి.'
+                : 'No local rates yet. Submit today’s price for your area.'}
+            </p>
+          )}
+        </section>
 
         {/* Search Bar */}
         <div className="flex min-h-[48px] items-center gap-2.5 rounded-2xl border border-[#EAE0C8] bg-white px-3.5 shadow-xs focus-within:border-[#14532D]">
@@ -545,7 +684,7 @@ export function MarketScreen({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="నాటు కోడి, గుడ్లు వెతకండి... Search"
+            placeholder={t(language, 'searchAdsPlaceholder')}
             className="w-full bg-transparent text-[13.5px] font-semibold text-[#1A1F1C] placeholder:text-[#6B7280] focus:outline-none"
           />
           {query && (
@@ -569,8 +708,10 @@ export function MarketScreen({
           >
             <MapPin className="h-3.5 w-3.5 shrink-0 text-[#FF7A00]" />
             <span className="truncate">
-              {selectedLocation !== 'all' ? selectedLocation : centerLabel} ·{' '}
-              {radiusKm >= 999 ? 'All' : `${radiusKm}km`}
+              {selectedLocation !== 'all'
+                ? selectedLocation
+                : centerLabel || t(language, 'showAllAreas')}{' '}
+              · {radiusKm >= 999 ? t(language, 'all') : `${radiusKm}km`}
             </span>
             <ChevronDown className="h-3 w-3 shrink-0 text-[#6B7280]" />
           </button>
@@ -594,6 +735,7 @@ export function MarketScreen({
               onClick={() => setShowFilters((s) => !s)}
               className={`inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3 text-[11.5px] font-extrabold shadow-xs ${
                 showFilters ||
+                selectedBreed !== 'all' ||
                 selectedBadge !== 'all' ||
                 selectedPandemType !== 'all' ||
                 maxPrice < 3000 ||
@@ -613,7 +755,7 @@ export function MarketScreen({
           <div className="ncare-card space-y-3 p-3.5">
             <div>
               <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
-                దూరం / Distance
+                {te ? 'దూరం' : 'Distance'}
               </p>
               <div className="grid grid-cols-5 gap-1.5">
                 {RADIUS_OPTIONS.map((opt) => (
@@ -638,7 +780,7 @@ export function MarketScreen({
 
             <div>
               <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
-                రకం / Type
+                {te ? 'రకం' : 'Type'}
               </p>
               <div className="flex flex-wrap gap-1.5">
                 <button
@@ -650,7 +792,7 @@ export function MarketScreen({
                       : 'border border-[#EAE0C8] bg-[#FFFDF7] text-[#4B5C50]'
                   }`}
                 >
-                  అన్నీ All
+                  {t(language, 'all')}
                 </button>
                 {MARKET_BADGES.map((badge) => (
                   <button
@@ -667,6 +809,26 @@ export function MarketScreen({
                   </button>
                 ))}
               </div>
+            </div>
+
+            {/* Breed Filter */}
+            <div>
+              <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
+                {te ? 'జాతి' : 'Breed'}
+              </p>
+              <select
+                value={selectedBreed}
+                onChange={(e) => setSelectedBreed(e.target.value)}
+                aria-label="Filter by breed"
+                className="min-h-[40px] w-full rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-[12.5px] font-bold text-[#14532D]"
+              >
+                <option value="all">{te ? 'అన్ని జాతులు' : 'All Breeds'}</option>
+                {MARKET_BREED_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {te ? opt.te : opt.en}
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* 23 Pandem Kodi Types Dropdown Filter */}
@@ -694,7 +856,7 @@ export function MarketScreen({
             <div className="flex items-center justify-between gap-3">
               <div className="flex-1">
                 <p className="text-[11px] font-extrabold text-[#14532D]">
-                  గరిష్ట ధర / Max Price: <span className="text-[#FF7A00]">₹{maxPrice}</span>
+                  {te ? 'గరిష్ట ధర:' : 'Max Price:'} <span className="text-[#FF7A00]">₹{maxPrice}</span>
                 </p>
                 <input
                   type="range"
@@ -710,7 +872,7 @@ export function MarketScreen({
 
             <div>
               <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
-                క్రమం / Sort by
+                {te ? 'క్రమం' : 'Sort by'}
               </p>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
@@ -752,14 +914,7 @@ export function MarketScreen({
                 }`}
               >
                 <span className="text-[12px] font-extrabold leading-tight">
-                  {cat.emoji} {cat.te}
-                </span>
-                <span
-                  className={`text-[9.5px] font-semibold leading-tight ${
-                    active ? 'text-[#FFE082]' : 'text-[#6B7280]'
-                  }`}
-                >
-                  {cat.en}
+                  {cat.emoji} {te ? cat.te : cat.en}
                 </span>
               </button>
             );
@@ -777,7 +932,7 @@ export function MarketScreen({
                 : 'border-[#EAE0C8] bg-white text-[#14532D]'
             }`}
           >
-            📍 అన్ని ప్రాంతాలు ({adsWithDistance.length})
+            📍 {t(language, 'showAllAreas')} ({adsWithDistance.length})
           </button>
           {locationCounts.map((loc) => {
             const active = selectedLocation === loc.village;
@@ -816,7 +971,7 @@ export function MarketScreen({
               }`}
             >
               <LayoutGrid className="h-3 w-3" />
-              <span>Grid</span>
+              <span>{t(language, 'gridView')}</span>
             </button>
             <button
               type="button"
@@ -826,7 +981,7 @@ export function MarketScreen({
               }`}
             >
               <MapPin className="h-3 w-3" />
-              <span>Area</span>
+              <span>{t(language, 'areaView')}</span>
             </button>
             <button
               type="button"
@@ -836,7 +991,7 @@ export function MarketScreen({
               }`}
             >
               <MapIcon className="h-3 w-3" />
-              <span>Map</span>
+              <span>{t(language, 'mapView')}</span>
             </button>
           </div>
         </div>
@@ -855,27 +1010,38 @@ export function MarketScreen({
           <div className="ncare-card p-6 text-center">
             <p className="text-3xl" aria-hidden="true">🐓</p>
             <p className="mt-2 text-sm font-extrabold text-[#14532D]">
-              ఈ ప్రాంతంలో ప్రకటనలు కనిపించలేదు
+              {t(language, 'noAdsTitle')}
             </p>
             <p className="mt-0.5 text-xs text-[#6B7280]">
-              No ads found in this location/radius. Try expanding km or viewing all locations.
+              {t(language, 'noAdsDesc')}
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                setQuery('');
-                setSelectedCategory('all');
-                setSelectedLocation('all');
-                setSelectedBadge('all');
-                setSelectedPandemType('all');
-                setOnlySaved(false);
-                setRadiusKm(999);
-                setMaxPrice(3000);
-              }}
-              className="mt-3 rounded-xl bg-[#14532D] px-4 py-2 text-xs font-extrabold text-white"
-            >
-              అన్ని ప్రాంతాలు చూపించు / Show All
-            </button>
+            <div className="mt-3 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={onOpenAdPost}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#FF7A00] px-4 py-2 text-xs font-extrabold text-white shadow-xs"
+              >
+                <Plus className="h-4 w-4" />
+                <span>{t(language, 'postAdBtn')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setSelectedCategory('all');
+                  setSelectedBreed('all');
+                  setSelectedLocation('all');
+                  setSelectedBadge('all');
+                  setSelectedPandemType('all');
+                  setOnlySaved(false);
+                  setRadiusKm(999);
+                  setMaxPrice(3000);
+                }}
+                className="min-h-[40px] rounded-xl bg-[#14532D] px-4 py-2 text-xs font-extrabold text-white"
+              >
+                {t(language, 'showAllAreas')}
+              </button>
+            </div>
           </div>
         ) : viewMode === 'location' ? (
           <div className="space-y-4">
@@ -965,11 +1131,8 @@ export function MarketScreen({
             <div className="mb-3 flex items-center justify-between">
               <div>
                 <h2 className="text-[17px] font-extrabold text-[#14532D]">
-                  ప్రాంతం ఎంచుకోండి
+                  {te ? 'ప్రాంతం ఎంచుకోండి' : 'Choose Location'}
                 </h2>
-                <p className="text-[11px] font-semibold text-[#6B7280]">
-                  Choose Location for Market Ads
-                </p>
               </div>
               <button
                 type="button"
@@ -991,8 +1154,8 @@ export function MarketScreen({
               <LocateFixed className="h-4.5 w-4.5" />
               <span>
                 {gpsLoading
-                  ? te ? 'GPS చూస్తున్నాము...' : 'Detecting GPS...'
-                  : te ? 'నా GPS స్థానం వాడు (Use Live GPS)' : 'Use Live GPS Location'}
+                  ? t(language, 'detectingGps')
+                  : t(language, 'useMyGps')}
               </span>
             </button>
 
@@ -1005,7 +1168,7 @@ export function MarketScreen({
             {/* Radius Selector */}
             <div className="mt-3">
               <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
-                దూరం / Radius
+                {te ? 'దూరం' : 'Radius'}
               </p>
               <div className="grid grid-cols-5 gap-1.5">
                 {RADIUS_OPTIONS.map((opt) => (
@@ -1028,7 +1191,7 @@ export function MarketScreen({
             {/* Preset Telangana Towns / Villages */}
             <div className="mt-3">
               <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
-                గ్రామం / పట్టణం · Village / Town
+                {t(language, 'villageLabel')}
               </p>
               <div className="grid grid-cols-2 gap-2">
                 {MARKET_LOCATION_PRESETS.map((town) => {
@@ -1067,6 +1230,143 @@ export function MarketScreen({
         </div>
       )}
 
+      {/* Submit Today's Local Market Price Modal */}
+      {showRateModal && onSubmitMarketRate && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
+          onClick={() => setShowRateModal(false)}
+        >
+          <div
+            className="w-full max-w-[430px] rounded-t-[24px] bg-[#FFFBF0] p-4 shadow-2xl sm:rounded-[24px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-[17px] font-extrabold text-[#14532D]">
+                {te ? 'మీ ప్రాంతపు నేటి ధర ఇవ్వండి' : "Submit Today's Local Price"}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowRateModal(false)}
+                aria-label="Close"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#14532D] shadow-xs"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#14532D]">
+                  {te ? 'ఊరు / ప్రాంతం' : 'Village / Area'}
+                </label>
+                <input
+                  type="text"
+                  maxLength={80}
+                  value={rateArea}
+                  onChange={(e) => setRateArea(e.target.value)}
+                  placeholder={te ? 'ఉదా: కరీంనగర్' : 'e.g., Karimnagar'}
+                  className="min-h-[42px] w-full rounded-xl border border-[#D7CCB0] bg-white px-3 text-sm font-bold"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[#4B5C50]">
+                    {te ? 'నాటుకోడి (₹/kg)' : 'Hen (₹/kg)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={rateHen}
+                    onChange={(e) => setRateHen(e.target.value)}
+                    placeholder="450"
+                    className="min-h-[42px] w-full rounded-xl border border-[#D7CCB0] bg-white px-3 text-sm font-bold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[#4B5C50]">
+                    {te ? 'పుంజు (₹/kg)' : 'Rooster (₹/kg)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={rateRooster}
+                    onChange={(e) => setRateRooster(e.target.value)}
+                    placeholder="550"
+                    className="min-h-[42px] w-full rounded-xl border border-[#D7CCB0] bg-white px-3 text-sm font-bold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[#4B5C50]">
+                    {te ? 'కోడిపిల్ల (₹/ఒక్కటి)' : 'Chick (₹/pc)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={rateChick}
+                    onChange={(e) => setRateChick(e.target.value)}
+                    placeholder="65"
+                    className="min-h-[42px] w-full rounded-xl border border-[#D7CCB0] bg-white px-3 text-sm font-bold tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold text-[#4B5C50]">
+                    {te ? 'గుడ్డు (₹/ఒక్కటి)' : 'Egg (₹/pc)'}
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    value={rateEgg}
+                    onChange={(e) => setRateEgg(e.target.value)}
+                    placeholder="10"
+                    className="min-h-[42px] w-full rounded-xl border border-[#D7CCB0] bg-white px-3 text-sm font-bold tabular-nums"
+                  />
+                </div>
+              </div>
+              {rateError && (
+                <p className="rounded-xl bg-[#FEE2E2] px-3 py-1.5 text-xs font-bold text-[#B91C1C]">
+                  {rateError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  const cleanArea = rateArea.trim();
+                  const henPerKg = Number(rateHen) > 0 ? Number(rateHen) : undefined;
+                  const roosterPerKg = Number(rateRooster) > 0 ? Number(rateRooster) : undefined;
+                  const chickEach = Number(rateChick) > 0 ? Number(rateChick) : undefined;
+                  const eggEach = Number(rateEgg) > 0 ? Number(rateEgg) : undefined;
+                  if (!cleanArea) {
+                    setRateError(te ? 'ఊరు / ప్రాంతం పేరు నమోదు చేయండి.' : 'Enter your village or area.');
+                    return;
+                  }
+                  if (!henPerKg && !roosterPerKg && !chickEach && !eggEach) {
+                    setRateError(te ? 'కనీసం ఒక్క ధరనైనా నమోదు చేయండి.' : 'Enter at least one price.');
+                    return;
+                  }
+                  onSubmitMarketRate({
+                    area: cleanArea,
+                    date: getTodayISO(),
+                    henPerKg,
+                    roosterPerKg,
+                    chickEach,
+                    eggEach,
+                  });
+                  setRateHen('');
+                  setRateRooster('');
+                  setRateChick('');
+                  setRateEgg('');
+                  setRateError('');
+                  setShowRateModal(false);
+                }}
+                className="flex min-h-[46px] w-full items-center justify-center rounded-2xl bg-[#14532D] text-sm font-extrabold text-white"
+              >
+                {te ? 'ధర సేవ్ చేయండి' : 'Submit Price'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Floating Orange + Ad Post Button above bottom navigation */}
       {marketTab === 'sell' && (
         <button
@@ -1075,7 +1375,7 @@ export function MarketScreen({
           className="fixed bottom-[76px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white bg-[#FF7A00] px-4 py-2 text-[12px] font-extrabold text-white shadow-[0_6px_18px_rgba(255,122,0,0.42)] transition-transform active:scale-95"
         >
           <Plus className="h-4 w-4" strokeWidth={3} />
-          <span>Ad Post ప్రకటన పెట్టండి</span>
+          <span>{t(language, 'postAdBtn')}</span>
         </button>
       )}
     </div>

@@ -74,7 +74,7 @@
         "category": {
           "type": "string",
           "description": "Marketplace category",
-          "enum": ["nattu-kodi", "punju", "pillalu", "gudlu"]
+          "enum": ["nattu-kodi", "punju", "pillalu", "gudlu", "breeding"]
         },
         "breed": {
           "type": "string",
@@ -151,9 +151,14 @@
           "description": "English description",
           "maxLength": 600
         },
+        "healthStatus": {
+          "type": "string",
+          "description": "Seller-declared health/vaccination status displayed under 'Seller says'",
+          "maxLength": 200
+        },
         "photos": {
           "type": "array",
-          "description": "Up to 5 compact image URLs or compressed JPEG data URLs"
+          "description": "Up to 4 compact image URLs or compressed JPEG data URLs"
         },
         "ownerName": {
           "type": "string",
@@ -307,9 +312,91 @@
         "createdAtDate",
         "createdAt"
       ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private farmer profile stored strictly under users/{uid}/private/profile. Phone number is isolated here and never exposed on shared screens.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "mobile": { "type": "string", "maxLength": 15 },
+        "village": { "type": "string", "maxLength": 100 },
+        "language": { "type": "string", "enum": ["te", "en"] },
+        "feedPricePerKg": { "type": "number" },
+        "eggPriceEach": { "type": "number" },
+        "layingHensCount": { "type": "number" },
+        "bookingWhatsAppNumber": { "type": "string", "maxLength": 20 },
+        "isPremium": { "type": "boolean" },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "farmName": { "type": "string", "maxLength": 100 },
+        "farmLocation": { "type": "string", "maxLength": 120 },
+        "morningRemindTime": { "type": "string", "maxLength": 10 },
+        "eveningRemindTime": { "type": "string", "maxLength": 10 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "language", "updatedAt"]
+    },
+    "UserAppState": {
+      "title": "UserAppState",
+      "description": "Owner-only farm state (daily tasks, egg records, feed stock, equipment tracking, biosecurity checklist, predator loss logs, saved/reported ad IDs) stored under users/{uid}/state/app.",
+      "type": "object",
+      "properties": {
+        "dailyTasks": { "type": "object" },
+        "eggRecords": { "type": "object" },
+        "eggBreakdowns": { "type": "object" },
+        "feedStock": { "type": "object" },
+        "savedAdIds": { "type": "array" },
+        "reportedAdIds": { "type": "array" },
+        "equipmentItems": { "type": "array" },
+        "biosecurityChecklist": { "type": "object" },
+        "predatorLogs": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
     }
   },
   "firestore": {
+    "/users/{uid}/private/profile": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private farmer profile and preferences (phone number stored exclusively here)."
+    },
+    "/users/{uid}/state/app": {
+      "schema": { "$ref": "#/entities/UserAppState" },
+      "description": "Owner-only daily tasks, egg totals, feed stock, and ad bookmarks."
+    },
+    "/users/{uid}/batches/{batchId}": {
+      "description": "Owner-only native chicken batch records with mortality, weight, and vaccine logs."
+    },
+    "/users/{uid}/moneyEntries/{entryId}": {
+      "description": "Owner-only farm income and expense entries."
+    },
+    "/users/{uid}/incubatorRecords/{recordId}": {
+      "description": "Owner-only incubator hatching records."
+    },
+    "/users/{uid}/eggBookings/{bookingId}": {
+      "description": "Owner-only egg booking records."
+    },
+    "/users/{uid}/udharRecords/{recordId}": {
+      "description": "Owner-only credit (udhar) ledger records."
+    },
+    "/users/{uid}/shopOrders/{orderId}": {
+      "description": "Owner-only shop orders."
+    },
+    "/users/{uid}/vaccineReminders/{reminderId}": {
+      "description": "Owner-only saved vaccine reminders."
+    },
+    "/users/{uid}/vaccineStock/{stockId}": {
+      "description": "Owner-only vaccine vial/dose stock inventory with expiry and cold-chain notes."
+    },
+    "/users/{uid}/scanHistory/{scanId}": {
+      "description": "Owner-only AI bird health scan history."
+    },
+    "/users/{uid}/consultations/{consultId}": {
+      "description": "Owner-only vet consultation cases with fee details, batch link, symptoms, and compressed photos."
+    },
+    "/users/{uid}/consultations/{consultId}/messages/{messageId}": {
+      "description": "Owner-only chat message history for each booked vet consultation."
+    },
     "/chatRooms/{roomId}/messages/{messageId}": {
       "schema": {
         "$ref": "#/entities/CommunityMessage"
@@ -320,13 +407,22 @@
       "schema": {
         "$ref": "#/entities/MarketAd"
       },
-      "description": "Live marketplace listings for Nattu Kodi, Punju, Pillalu, and Gudlu synced in real time across verified farmer devices."
+      "description": "Live marketplace listings for hens, roosters, chicks, eggs, and breeding birds synced in real time across signed-in farmer devices."
     },
     "/buyRequests/{requestId}": {
       "schema": {
         "$ref": "#/entities/BuyRequest"
       },
-      "description": "Live Want-to-Buy requests posted by verified farmers seeking Nattu Kodi hens, roosters, chicks, or eggs."
+      "description": "Live Want-to-Buy requests posted by signed-in farmers seeking Nattu Kodi hens, roosters, chicks, or eggs."
+    },
+    "/marketRates/{rateId}": {
+      "description": "User-submitted local daily poultry market prices (zero PII) used to compute area averages."
+    },
+    "/sellerRatings/{ratingId}": {
+      "description": "Seller star ratings (1-5) keyed by sellerUid_raterUid (zero PII, no self-rating)."
+    },
+    "/chatReports/{reportId}": {
+      "description": "Write-only moderation report queue for flagged community chat messages (zero PII)."
     }
   }
 }

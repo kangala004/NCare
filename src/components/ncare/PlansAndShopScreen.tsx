@@ -98,6 +98,7 @@ const SHOP_CATALOG: CatalogProduct[] = [
 interface PlansAndShopScreenProps {
   language: Language;
   isPremium: boolean;
+  scansUsedThisMonth?: number;
   shopOrders: ShopOrderRecord[];
   initialTab?: TabId;
   onBack: () => void;
@@ -109,6 +110,7 @@ interface PlansAndShopScreenProps {
 export function PlansAndShopScreen({
   language,
   isPremium,
+  scansUsedThisMonth = 0,
   shopOrders,
   initialTab = 'plans',
   onBack,
@@ -255,6 +257,7 @@ export function PlansAndShopScreen({
             <ul className="mt-3 space-y-2 text-sm font-bold text-[#1A1F1C]">
               {[
                 te ? 'బ్యాచ్ నిర్వహణ (Batch & బరువు ట్రాకింగ్)' : 'Batch & weight tracking',
+                te ? 'నెలకు 3 ఉచిత AI స్కాన్‌లు' : '3 Free AI scans per month',
                 te ? 'గుడ్ల లెక్క (3 రకాలు & ఇంక్యుబేటర్)' : 'Egg records (3 types & incubator)',
                 te ? 'వ్యాక్సిన్ రిమైండర్ (Vaccine Reminder)' : 'Vaccine reminders',
                 te ? 'మరణాల రికార్డు & ఆదాయ-ఖర్చుల లెక్క' : 'Mortality & money ledger',
@@ -269,9 +272,16 @@ export function PlansAndShopScreen({
             </ul>
 
             {!isPremium && (
-              <p className="mt-3 rounded-xl bg-[#E8F5E9] py-2 text-center text-xs font-extrabold text-[#14532D]">
-                {te ? '✅ ప్రస్తుతం మీరు Free ప్లాన్‌లో ఉన్నారు' : '✅ Current Active Plan'}
-              </p>
+              <div className="mt-3 space-y-1.5">
+                <p className="rounded-xl bg-[#FFF8E1] py-1.5 text-center text-xs font-extrabold text-[#92400E] tabular-nums">
+                  {te
+                    ? `ఈ నెల AI స్కాన్‌లు: ${scansUsedThisMonth} / 3 ఉపయోగించారు`
+                    : `AI scans this month: ${scansUsedThisMonth} / 3 used`}
+                </p>
+                <p className="rounded-xl bg-[#E8F5E9] py-2 text-center text-xs font-extrabold text-[#14532D]">
+                  {te ? '✅ ప్రస్తుతం మీరు Free ప్లాన్‌లో ఉన్నారు' : '✅ Current Active Plan'}
+                </p>
+              </div>
             )}
           </section>
 
@@ -317,10 +327,21 @@ export function PlansAndShopScreen({
               ))}
             </ul>
 
+            {!isPremium && (
+              <a
+                href="upi://pay?pa=svfarms@upi&pn=SV%20Farms&am=99&cu=INR&tn=SV%20Farms%20Premium%20Monthly"
+                className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#14532D] bg-white text-sm font-extrabold text-[#14532D]"
+              >
+                <span>
+                  {te ? 'UPI ద్వారా ₹99 చెల్లించండి (Placeholder)' : 'Pay ₹99/mo via UPI (Placeholder)'}
+                </span>
+              </a>
+            )}
+
             <button
               type="button"
               onClick={() => onTogglePremium(!isPremium)}
-              className={`mt-4 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl text-sm font-extrabold text-white shadow-sm ${
+              className={`mt-2.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl text-sm font-extrabold text-white shadow-sm ${
                 isPremium ? 'bg-[#14532D]' : 'bg-[#FF7A00]'
               }`}
             >
@@ -335,7 +356,7 @@ export function PlansAndShopScreen({
                 <>
                   <Crown className="h-5 w-5" />
                   <span>
-                    {te ? '₹99/నెల ప్రీమియం యాక్టివేట్ చేయండి' : 'Activate Premium — ₹99/mo'}
+                    {te ? '₹99/నెల ప్రివ్యూ యాక్టివేట్ చేయండి' : 'Activate Premium Preview — ₹99/mo'}
                   </span>
                 </>
               )}
@@ -343,8 +364,8 @@ export function PlansAndShopScreen({
 
             <p className="mt-2 text-center text-[10.5px] font-semibold text-[#6B7280]">
               {te
-                ? 'గమనిక: ఇది ప్రివ్యూ టోగుల్ మాత్రమే. రియల్ UPI/Play Store పేమెంట్ ఇంకా కలుపలేదు.'
-                : 'Preview toggle only — live UPI / billing integration is not charged here.'}
+                ? 'గమనిక: ఇది UPI ప్లేస్‌హోల్డర్ & ప్రివ్యూ టోగుల్ మాత్రమే. ఆటోమేటిక్ బిల్లింగ్ ఇంకా అనుసంధానించబడలేదు.'
+                : 'Placeholder UPI link & preview toggle only — automated billing is not connected yet.'}
             </p>
           </section>
         </div>

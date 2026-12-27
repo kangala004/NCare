@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
-  BatteryFull,
   Bell,
   Check,
   ChevronRight,
@@ -12,15 +11,14 @@ import {
   LogOut,
   MapPin,
   PhoneCall,
-  RotateCcw,
   Settings,
   ShieldCheck,
-  Signal,
   Trash2,
-  Wifi,
+  User,
   X,
 } from 'lucide-react';
-import { ASSETS, NAV_ICONS } from '../../data/ncareData';
+import { ASSETS } from '../../data/ncareData';
+import { t } from '../../i18n/translations';
 import type { FarmerProfile, Language, NCareSettings, NCareStore, RiskLevel, ScreenId } from '../../types';
 import { readStorage } from '../../utils/storage';
 import { BackupReportModal } from './BackupReportModal';
@@ -35,16 +33,17 @@ interface SettingsScreenProps {
   settings: NCareSettings;
   farmerProfile?: FarmerProfile;
   onChangeSettings: (next: NCareSettings) => void;
+  onUpdateProfile?: (next: FarmerProfile) => void;
   onRestoreStore: (next: NCareStore) => void;
   onNavigate: (screen: ScreenId) => void;
-  onResetSample: () => void;
   onClearAll: () => void;
+  onDeleteAccount?: () => void;
   onOpenLogin: () => void;
   onReplaySplash: () => void;
   onLogout: () => void;
 }
 
-type ModalId = 'none' | 'settings' | 'help' | 'about' | 'profile';
+type ModalId = 'none' | 'settings' | 'help' | 'about' | 'profile' | 'privacy';
 
 interface RateItem {
   id: string;
@@ -112,10 +111,11 @@ export function SettingsScreen({
   settings,
   farmerProfile,
   onChangeSettings,
+  onUpdateProfile,
   onRestoreStore,
   onNavigate,
-  onResetSample,
   onClearAll,
+  onDeleteAccount,
   onOpenLogin,
   onReplaySplash,
   onLogout,
@@ -129,42 +129,43 @@ export function SettingsScreen({
     readStorage<LiveMarketSnapshot | null>(LIVE_MARKET_CACHE_KEY, null)
   );
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmDeleteAcct, setConfirmDeleteAcct] = useState(false);
+  const [editName, setEditName] = useState(farmerProfile?.name || '');
+  const [editVillage, setEditVillage] = useState(farmerProfile?.village || '');
+  const [profileSavedToast, setProfileSavedToast] = useState(false);
 
-  const warangalLive = liveSnapshot?.markets.find(
-    (m) => m.cityEn.toLowerCase().includes('warangal') || m.state === 'TS'
-  );
+  const regionalLive = liveSnapshot?.markets.find((m) => m.state === 'TS' || m.state === 'AP');
 
   const marketPrices: RateItem[] = [
     {
-      id: 'warangal',
-      titleTe: 'వరంగల్ మార్కెట్',
-      titleEn: '(Warangal Market)',
-      inlineEn: true,
-      price: warangalLive?.eggTray12 || 96,
-      delta: warangalLive?.eggDelta
-        ? `${warangalLive.eggDelta.startsWith('-') ? '▼' : '▲'} ${warangalLive.eggDelta.replace(/^[+-]/, '')}`
-        : '▲ ₹6',
-      up: warangalLive?.eggDelta ? !warangalLive.eggDelta.startsWith('-') : true,
+      id: 'eggs',
+      titleTe: 'గుడ్ల ట్రే (12)',
+      titleEn: 'Egg Tray (12)',
+      price: regionalLive?.eggTray12 || settings.eggPriceEach * 12,
+      delta: regionalLive?.eggDelta
+        ? `${regionalLive.eggDelta.startsWith('-') ? '▼' : '▲'} ${regionalLive.eggDelta.replace(/^[+-]/, '')}`
+        : '—',
+      up: regionalLive?.eggDelta ? !regionalLive.eggDelta.startsWith('-') : true,
     },
     {
       id: 'chicken',
       titleTe: 'నాటు కోడి (కిలో)',
       titleEn: 'Native chicken (kg)',
-      price: warangalLive?.naatuKodiPerKg || 320,
-      delta: warangalLive?.chickenDelta
-        ? `${warangalLive.chickenDelta.startsWith('-') ? '▼' : '▲'} ${warangalLive.chickenDelta.replace(/^[+-]/, '')}`
-        : '▲ ₹20',
-      up: warangalLive?.chickenDelta ? !warangalLive.chickenDelta.startsWith('-') : true,
+      price: regionalLive?.naatuKodiPerKg || 0,
+      delta: regionalLive?.chickenDelta
+        ? `${regionalLive.chickenDelta.startsWith('-') ? '▼' : '▲'} ${regionalLive.chickenDelta.replace(/^[+-]/, '')}`
+        : '—',
+      up: regionalLive?.chickenDelta ? !regionalLive.chickenDelta.startsWith('-') : true,
     },
     {
       id: 'feed',
       titleTe: 'మేత (కిలో)',
       titleEn: 'Feed (kg)',
-      price: warangalLive?.feedPerKg || settings.feedPricePerKg || 38,
-      delta: warangalLive?.feedDelta
-        ? `${warangalLive.feedDelta.startsWith('-') ? '▼' : '▲'} ${warangalLive.feedDelta.replace(/^[+-]/, '')}`
-        : '▼ ₹2',
-      up: warangalLive?.feedDelta ? warangalLive.feedDelta.startsWith('-') : false,
+      price: regionalLive?.feedPerKg || settings.feedPricePerKg || 38,
+      delta: regionalLive?.feedDelta
+        ? `${regionalLive.feedDelta.startsWith('-') ? '▼' : '▲'} ${regionalLive.feedDelta.replace(/^[+-]/, '')}`
+        : '—',
+      up: regionalLive?.feedDelta ? regionalLive.feedDelta.startsWith('-') : false,
     },
   ];
 
@@ -213,19 +214,8 @@ export function SettingsScreen({
             alt="Brown native hen close-up side face"
             className="h-full w-full object-cover object-[28%_40%]"
           />
-          {/* Subtle sky tint on top so status bar reads clearly like reference */}
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-white/55 via-white/25 to-transparent" />
+          {/* Subtle gradient overlay */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-black/15" />
-
-          {/* Status Bar matching reference (9:41 left, signal/wifi/battery right) */}
-          <div className="absolute inset-x-0 top-0 z-20 flex items-center justify-between px-5 pt-2.5 text-[#111827]">
-            <span className="text-[13px] font-bold tracking-tight tabular-nums">9:41</span>
-            <div className="flex items-center gap-1.5">
-              <Signal className="h-3.5 w-3.5" strokeWidth={2.5} />
-              <Wifi className="h-3.5 w-3.5" strokeWidth={2.5} />
-              <BatteryFull className="h-4 w-4" strokeWidth={2.4} />
-            </div>
-          </div>
 
           {/* Left side: Dashed circle scan overlay + orange top corner brackets + green tick */}
           <button
@@ -266,11 +256,8 @@ export function SettingsScreen({
                       <span className={`h-7 w-7 rounded-full ${row.circleStyle}`} />
                     </span>
                     <span className="min-w-0 leading-tight">
-                      <span className="block text-[16px] font-bold text-[#1A1F1C]">
-                        {row.teLabel}
-                      </span>
-                      <span className="block text-[12px] font-medium text-[#6B7280]">
-                        {row.enLabel}
+                      <span className="block text-[15px] font-bold text-[#1A1F1C]">
+                        {te ? row.teLabel : row.enLabel}
                       </span>
                     </span>
                   </button>
@@ -294,11 +281,8 @@ export function SettingsScreen({
               </div>
               <div>
                 <h1 className="text-[18px] font-bold leading-tight text-[#1A1F1C]">
-                  {te ? 'మార్కెట్ ధరలు' : 'Market Prices'}
+                  {t(settings.language, 'liveRates')}
                 </h1>
-                <p className="text-[12px] font-medium text-[#6B7280]">
-                  Market Prices
-                </p>
               </div>
             </button>
 
@@ -307,7 +291,7 @@ export function SettingsScreen({
               onClick={() => setLiveSheetTab('buyers')}
               className="mt-0.5 inline-flex items-center gap-0.5 rounded-full bg-[#F3F4F6] px-3 py-1.5 text-[12px] font-semibold text-[#374151] transition-colors hover:bg-[#E5E7EB]"
             >
-              <span>Buyers</span>
+              <span>{te ? 'కొనుగోలుదారులు' : 'Buyers'}</span>
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
           </div>
@@ -323,7 +307,7 @@ export function SettingsScreen({
               >
                 <div className="flex min-w-0 flex-1 items-center gap-2.5">
                   <span className="flex h-7 w-7 shrink-0 items-center justify-center">
-                    {row.id === 'warangal' ? (
+                    {row.id === 'eggs' ? (
                       <MapPin className="h-5 w-5 fill-[#FF7A00] text-white" strokeWidth={1.8} />
                     ) : row.id === 'chicken' ? (
                       <RoosterRowIcon />
@@ -333,29 +317,15 @@ export function SettingsScreen({
                   </span>
 
                   <div className="min-w-0">
-                    {row.inlineEn ? (
-                      <p className="truncate text-[15.5px] font-bold text-[#1A1F1C]">
-                        {row.titleTe}{' '}
-                        <span className="text-[11.5px] font-normal text-[#6B7280]">
-                          {row.titleEn}
-                        </span>
-                      </p>
-                    ) : (
-                      <>
-                        <p className="text-[15.5px] font-bold leading-snug text-[#1A1F1C]">
-                          {row.titleTe}
-                        </p>
-                        <p className="text-[12px] font-medium text-[#6B7280]">
-                          {row.titleEn}
-                        </p>
-                      </>
-                    )}
+                    <p className="truncate text-[15.5px] font-bold text-[#1A1F1C]">
+                      {te ? row.titleTe : row.titleEn}
+                    </p>
                   </div>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2 tabular-nums">
                   <span className="text-[18px] font-extrabold text-[#111827]">
-                    ₹{row.price}
+                    {row.price > 0 ? `₹${row.price}` : '—'}
                   </span>
                   <span
                     className={`min-w-[44px] text-right text-[12px] font-bold ${
@@ -407,20 +377,37 @@ export function SettingsScreen({
         {/* 4. SETTINGS LIST (White background, exactly 5 rows) */}
         <section className="mt-2 bg-white px-4 py-1 shadow-[0_2px_10px_rgba(20,83,45,0.04)]">
           <div className="divide-y divide-[#EFECE4]">
+            {/* Row 0: My Profile (phone number shown ONLY here) */}
+            <button
+              type="button"
+              onClick={() => {
+                setEditName(farmerProfile?.name || '');
+                setEditVillage(farmerProfile?.village || '');
+                setProfileSavedToast(false);
+                setActiveModal('profile');
+              }}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+            >
+              <div className="flex items-center gap-3.5">
+                <User className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
+                <p className="text-[15px] font-bold text-[#1A1F1C]">
+                  {t(settings.language, 'profileTitle')}
+                </p>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
+            </button>
+
             {/* Row 1: Settings */}
             <button
               type="button"
               onClick={() => setActiveModal('settings')}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Settings className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
-                <div>
-                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
-                    సెట్టింగ్స్
-                  </p>
-                  <p className="text-[12px] font-medium text-[#6B7280]">Settings</p>
-                </div>
+                <p className="text-[15px] font-bold text-[#1A1F1C]">
+                  {t(settings.language, 'settingsTitle')}
+                </p>
               </div>
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
             </button>
@@ -429,38 +416,30 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={() => onNavigate('vaccines')}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Bell className="h-5 w-5 shrink-0 fill-[#52525B] text-[#52525B]" strokeWidth={1.8} />
-                <div>
-                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
-                    అలర్ట్‌లు
-                  </p>
-                  <p className="text-[12px] font-medium text-[#6B7280]">Alerts</p>
-                </div>
+                <p className="text-[15px] font-bold text-[#1A1F1C]">
+                  {t(settings.language, 'alertsTitle')}
+                </p>
               </div>
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
             </button>
 
-            {/* Row 3: Language: Telugu */}
+            {/* Row 3: Language */}
             <button
               type="button"
               onClick={toggleLang}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Globe className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
-                <div>
-                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
-                    {te ? 'భాష: తెలుగు' : 'Language: English'}
-                  </p>
-                  <p className="text-[12px] font-medium text-[#6B7280]">
-                    {te ? 'Language: Telugu' : 'భాష: ఇంగ్లీష్'}
-                  </p>
-                </div>
+                <p className="text-[15px] font-bold text-[#1A1F1C]">
+                  {t(settings.language, 'languageTitle')}
+                </p>
               </div>
-              <div className="flex shrink-0 items-center gap-1.5 text-[14px] font-semibold text-[#374151]">
+              <div className="flex shrink-0 items-center gap-1.5 text-[14px] font-semibold text-[#14532D]">
                 <span>{te ? 'తెలుగు' : 'English'}</span>
                 <ChevronRight className="h-4.5 w-4.5 text-[#6B7280]" />
               </div>
@@ -470,16 +449,13 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={() => setActiveModal('help')}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Headphones className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
-                <div>
-                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
-                    సహాయం
-                  </p>
-                  <p className="text-[12px] font-medium text-[#6B7280]">Help</p>
-                </div>
+                <p className="text-[15px] font-bold text-[#1A1F1C]">
+                  {t(settings.language, 'helpTitle')}
+                </p>
               </div>
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
             </button>
@@ -488,45 +464,67 @@ export function SettingsScreen({
             <button
               type="button"
               onClick={() => setActiveModal('about')}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
             >
               <div className="flex items-center gap-3.5">
                 <Info className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
-                <div>
-                  <p className="text-[14.5px] font-bold leading-tight text-[#1A1F1C]">
-                    గురించి
-                  </p>
-                  <p className="text-[12px] font-medium text-[#6B7280]">About</p>
-                </div>
+                <p className="text-[15px] font-bold text-[#1A1F1C]">
+                  {t(settings.language, 'aboutTitle')}
+                </p>
               </div>
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
             </button>
 
-            {/* Row 6: Backup & Report (Excel / WhatsApp / JSON) */}
+            {/* Row 6: Backup & Report */}
             <button
               type="button"
               onClick={() => setShowBackupModal(true)}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
             >
               <div className="flex items-center gap-3.5">
                 <FileSpreadsheet className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
-                <div>
-                  <p className="text-[14.5px] font-bold leading-tight text-[#14532D]">
-                    {te ? 'బ్యాకప్ & రిపోర్ట్' : 'Backup & Report'}
-                  </p>
-                  <p className="text-[12px] font-medium text-[#6B7280]">
-                    Excel / WhatsApp / JSON
-                  </p>
-                </div>
+                <p className="text-[15px] font-bold text-[#14532D]">
+                  {t(settings.language, 'backupTitle')}
+                </p>
               </div>
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
             </button>
 
-            {/* Row 7: Logout / Login */}
+            {/* Row 6b: Privacy Policy */}
+            <button
+              type="button"
+              onClick={() => setActiveModal('privacy')}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
+            >
+              <div className="flex items-center gap-3.5">
+                <ShieldCheck className="h-5 w-5 shrink-0 text-[#52525B]" strokeWidth={2} />
+                <p className="text-[15px] font-bold text-[#1A1F1C]">
+                  {te ? 'ప్రైవసీ పాలసీ' : 'Privacy Policy'}
+                </p>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
+            </button>
+
+            {/* Row 7: Admin Panel */}
+            <button
+              type="button"
+              onClick={() => onNavigate('admin-approval')}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
+            >
+              <div className="flex items-center gap-3.5">
+                <ShieldCheck className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
+                <p className="text-[15px] font-bold text-[#14532D]">
+                  {t(settings.language, 'adminPanelTitle')}
+                </p>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
+            </button>
+
+            {/* Row 8: Logout / Login */}
             <button
               type="button"
               onClick={() => (farmerProfile?.mobile ? onLogout() : onOpenLogin())}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FEF2F2]"
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FEF2F2]"
             >
               <div className="flex items-center gap-3.5">
                 <LogOut
@@ -535,20 +533,15 @@ export function SettingsScreen({
                   }`}
                   strokeWidth={2}
                 />
-                <div>
-                  <p
-                    className={`text-[14.5px] font-bold leading-tight ${
-                      farmerProfile?.mobile ? 'text-[#B91C1C]' : 'text-[#14532D]'
-                    }`}
-                  >
-                    {farmerProfile?.mobile
-                      ? te ? 'లాగ్ అవుట్' : 'Logout'
-                      : te ? 'లాగిన్' : 'Login'}
-                  </p>
-                  <p className="text-[12px] font-medium text-[#6B7280]">
-                    {farmerProfile?.mobile ? 'Logout' : 'OTP Login'}
-                  </p>
-                </div>
+                <p
+                  className={`text-[15px] font-bold ${
+                    farmerProfile?.mobile ? 'text-[#B91C1C]' : 'text-[#14532D]'
+                  }`}
+                >
+                  {farmerProfile?.mobile
+                    ? t(settings.language, 'logoutBtn')
+                    : t(settings.language, 'loginHeading')}
+                </p>
               </div>
               <ChevronRight
                 className={`h-4.5 w-4.5 shrink-0 ${
@@ -556,90 +549,9 @@ export function SettingsScreen({
                 }`}
               />
             </button>
-
-            {/* Row 8: Admin Approval Panel (PIN-protected, Owner Only) */}
-            <button
-              type="button"
-              onClick={() => onNavigate('admin-approval')}
-              className="flex min-h-[48px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
-            >
-              <div className="flex items-center gap-3.5">
-                <ShieldCheck className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
-                <div>
-                  <p className="text-[14.5px] font-bold leading-tight text-[#14532D]">
-                    Admin Panel / అడ్మిన్ ప్యానెల్
-                  </p>
-                  <p className="text-[12px] font-medium text-[#6B7280]">
-                    Owner Listing Approvals (PIN Only)
-                  </p>
-                </div>
-              </div>
-              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
-            </button>
           </div>
         </section>
       </div>
-
-      {/* 5. BOTTOM NAVIGATION (Fixed white bar, exact 4 tabs matching reference) */}
-      <nav
-        aria-label="Screen 12 Navigation"
-        className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EFECE4] bg-white pb-safe shadow-[0_-4px_14px_rgba(20,83,45,0.06)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
-      >
-        <div className="grid h-[62px] grid-cols-4 items-center px-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('home')}
-            className="flex flex-col items-center justify-center gap-0.5 text-[#6B7280]"
-          >
-            <img
-              src={NAV_ICONS.home}
-              alt=""
-              className="h-7 w-7 object-contain opacity-85"
-            />
-            <span className="text-[11px] font-semibold">Home</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveModal('none')}
-            className="relative flex h-full flex-col items-center justify-center gap-0.5 text-[#14532D]"
-          >
-            <img
-              src={NAV_ICONS.market}
-              alt=""
-              className="h-7 w-7 scale-110 object-contain drop-shadow-xs"
-            />
-            <span className="text-[11px] font-bold text-[#14532D]">Market</span>
-            <span className="absolute bottom-0.5 h-[3px] w-12 rounded-full bg-[#15803D]" />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveModal('settings')}
-            className="flex flex-col items-center justify-center gap-0.5 text-[#6B7280]"
-          >
-            <img
-              src={NAV_ICONS.settings}
-              alt=""
-              className="h-7 w-7 object-contain opacity-85"
-            />
-            <span className="text-[11px] font-semibold">Settings</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveModal('profile')}
-            className="flex flex-col items-center justify-center gap-0.5 text-[#6B7280]"
-          >
-            <img
-              src={NAV_ICONS.profile}
-              alt=""
-              className="h-7 w-7 rounded-full object-cover ring-1 ring-[#14532D]/25"
-            />
-            <span className="text-[11px] font-semibold">Profile</span>
-          </button>
-        </div>
-      </nav>
 
       {/* Live Market Table & Buyers Sheet (tablet + mobile friendly) */}
       {liveSheetTab !== 'none' && (
@@ -676,12 +588,14 @@ export function SettingsScreen({
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-lg font-bold text-[#14532D]">
                 {activeModal === 'settings'
-                  ? te ? 'సెట్టింగ్స్ (Settings)' : 'Settings'
+                  ? t(settings.language, 'settingsTitle')
                   : activeModal === 'help'
-                    ? te ? 'సహాయం (Help)' : 'Help & Support'
+                    ? t(settings.language, 'helpTitle')
                     : activeModal === 'about'
-                      ? te ? 'గురించి (About)' : 'About SV Farms'
-                      : te ? 'రైతు ప్రొఫైల్' : 'Farmer Profile'}
+                      ? t(settings.language, 'aboutTitle')
+                      : activeModal === 'privacy'
+                        ? te ? 'ప్రైవసీ పాలసీ' : 'Privacy Policy'
+                        : t(settings.language, 'profileTitle')}
               </h2>
               <button
                 type="button"
@@ -697,9 +611,69 @@ export function SettingsScreen({
             </div>
 
             {activeModal === 'settings' && (
-              <div className="space-y-3">
+              <div className="max-h-[70vh] space-y-3 overflow-y-auto pr-0.5">
                 <div className="rounded-2xl bg-white p-4 space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#4B5C50]">
+                      {te ? 'ఫామ్ పేరు' : 'Farm Name'}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={100}
+                      value={settings.farmName || ''}
+                      onChange={(e) =>
+                        onChangeSettings({ ...settings, farmName: e.target.value })
+                      }
+                      placeholder={te ? 'ఉదా: SV నాటుకోడి ఫామ్' : 'e.g. SV Native Poultry Farm'}
+                      className="min-h-[42px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFBF0] px-3 text-sm font-semibold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#4B5C50]">
+                      {te ? 'ఫామ్ ప్రాంతం / ఊరు' : 'Farm Location'}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={settings.farmLocation || ''}
+                      onChange={(e) =>
+                        onChangeSettings({ ...settings, farmLocation: e.target.value })
+                      }
+                      placeholder={te ? 'గ్రామం, మండలం, జిల్లా' : 'Village, Mandal, District'}
+                      className="min-h-[42px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFBF0] px-3 text-sm font-semibold"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 border-t border-[#EFECE4] pt-3">
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] font-bold text-[#4B5C50]">
+                        {te ? 'ఉదయం రిమైండర్' : 'Morning Alert'}
+                      </span>
+                      <input
+                        type="time"
+                        value={settings.morningRemindTime || '08:00'}
+                        onChange={(e) =>
+                          onChangeSettings({ ...settings, morningRemindTime: e.target.value })
+                        }
+                        className="h-10 w-full rounded-xl border border-[#EAE0C8] bg-[#FFFBF0] px-2 text-xs font-bold"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1 block text-[11px] font-bold text-[#4B5C50]">
+                        {te ? 'సాయంత్రం రిమైండర్' : 'Evening Alert'}
+                      </span>
+                      <input
+                        type="time"
+                        value={settings.eveningRemindTime || '18:00'}
+                        onChange={(e) =>
+                          onChangeSettings({ ...settings, eveningRemindTime: e.target.value })
+                        }
+                        className="h-10 w-full rounded-xl border border-[#EAE0C8] bg-[#FFFBF0] px-2 text-xs font-bold"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-[#EFECE4] pt-3">
                     <span className="text-sm font-bold text-[#1A1F1C]">
                       {te ? 'మేత ధర (₹/కిలో)' : 'Feed Price (₹/kg)'}
                     </span>
@@ -737,26 +711,15 @@ export function SettingsScreen({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onResetSample();
-                      setActiveModal('none');
-                    }}
-                    className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-[#14532D]/30 bg-white text-xs font-bold text-[#14532D]"
-                  >
-                    <RotateCcw className="h-4 w-4" />
-                    <span>{te ? 'నమూనా డేటా' : 'Reset Sample'}</span>
-                  </button>
+                <div className="space-y-2">
                   {!confirmClear ? (
                     <button
                       type="button"
                       onClick={() => setConfirmClear(true)}
-                      className="inline-flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-[#FCA5A5] bg-white text-xs font-bold text-[#DC2626]"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-[#FDBA74] bg-white text-xs font-bold text-[#C2410C]"
                     >
                       <Trash2 className="h-4 w-4" />
-                      <span>{te ? 'డేటా తొలగించు' : 'Clear All'}</span>
+                      <span>{te ? 'ఫామ్ డేటా రీసెట్ చేయండి' : 'Reset Farm Records'}</span>
                     </button>
                   ) : (
                     <button
@@ -766,12 +729,60 @@ export function SettingsScreen({
                         setConfirmClear(false);
                         setActiveModal('none');
                       }}
-                      className="min-h-[46px] rounded-2xl bg-[#DC2626] text-xs font-bold text-white"
+                      className="min-h-[44px] w-full rounded-2xl bg-[#EA580C] text-xs font-bold text-white"
                     >
-                      {te ? 'నిర్ధారించండి' : 'Confirm'}
+                      {te ? 'రీసెట్ నిర్ధారించండి' : 'Confirm Reset'}
                     </button>
                   )}
+
+                  {onDeleteAccount && (
+                    !confirmDeleteAcct ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteAcct(true)}
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] text-xs font-extrabold text-[#DC2626]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                        <span>{te ? 'ఖాతా తొలగించండి (Delete Account)' : 'Delete Account Permanently'}</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfirmDeleteAcct(false);
+                          setActiveModal('none');
+                          onDeleteAccount();
+                        }}
+                        className="min-h-[44px] w-full rounded-2xl bg-[#DC2626] text-xs font-extrabold text-white"
+                      >
+                        {te ? 'ఖాతా & డేటా శాశ్వతంగా తొలగించండి' : 'Confirm Permanent Deletion'}
+                      </button>
+                    )
+                  )}
                 </div>
+              </div>
+            )}
+
+            {activeModal === 'privacy' && (
+              <div className="space-y-2.5 rounded-2xl bg-white p-4 text-xs font-medium leading-relaxed text-[#374151]">
+                <p className="font-extrabold text-[#14532D]">
+                  {te ? 'మీ డేటా మీదే — పూర్తి భద్రత' : 'Your Farm Data Stays Private'}
+                </p>
+                <p>
+                  {te
+                    ? '• మీ బ్యాచ్‌లు, గుడ్లు, ఖర్చులు మరియు టీకాల వివరాలు మీ ఖాతా కింద మాత్రమే (users/{uid}) భద్రపరచబడతాయి.'
+                    : '• Your batches, egg logs, money ledger, and vaccine schedules are strictly private under your own account.'}
+                </p>
+                <p>
+                  {te
+                    ? '• మీ ఫోన్ నంబర్ కమ్యూనిటీ చాట్ లేదా ఇతర షేర్డ్ స్క్రీన్లలో కనిపించదు — ప్రొఫైల్‌లో మాత్రమే ఉంటుంది.'
+                    : '• Your phone number is hidden on shared screens and shown only inside your private profile (unless you choose to publish a marketplace ad).'}
+                </p>
+                <p>
+                  {te
+                    ? '• మీరు ఎప్పుడైనా JSON/Excel బ్యాకప్ డౌన్‌లోడ్ చేసుకోవచ్చు లేదా Settings → Delete Account ద్వారా మీ ఖాతాను తొలగించుకోవచ్చు.'
+                    : '• You can export a full backup anytime or permanently delete your account from Settings → Delete Account.'}
+                </p>
               </div>
             )}
 
@@ -832,36 +843,67 @@ export function SettingsScreen({
 
             {activeModal === 'profile' && (
               <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3 rounded-2xl bg-white p-3.5">
-                  <div className="flex min-w-0 items-center gap-3">
+                <div className="rounded-2xl bg-white p-4 space-y-3">
+                  <div className="flex items-center gap-3">
                     <img
                       src={ASSETS.farmerAvatar}
-                      alt={farmerProfile?.name || 'Raju Garu'}
+                      alt={farmerProfile?.name || t(settings.language, 'farmerDefault')}
                       className="h-14 w-14 shrink-0 rounded-full border-2 border-[#14532D] object-cover object-top"
                     />
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p className="truncate text-base font-bold text-[#14532D]">
-                        {farmerProfile?.name || (te ? 'రాజు గారు' : 'Raju Garu')}
+                        {farmerProfile?.name || t(settings.language, 'farmerDefault')}
                       </p>
-                      <p className="text-xs font-semibold text-[#6B7280] tabular-nums">
-                        {farmerProfile?.mobile
-                          ? `+91 ${farmerProfile.mobile.slice(0, 5)} ${farmerProfile.mobile.slice(5)}`
-                          : te
-                            ? 'వరంగల్, తెలంగాణ'
-                            : 'Warangal, Telangana'}
+                      {farmerProfile?.mobile ? (
+                        <p className="text-xs font-bold text-[#16A34A] tabular-nums">
+                          +91 {farmerProfile.mobile.slice(0, 5)} {farmerProfile.mobile.slice(5)}
+                        </p>
+                      ) : (
+                        <p className="text-xs text-[#6B7280]">
+                          {t(settings.language, 'tapForLocation')}
+                        </p>
+                      )}
+                      <p className="mt-0.5 text-[10.5px] text-[#6B7280]">
+                        {t(settings.language, 'phonePrivateHint')}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveModal('none');
-                      onOpenLogin();
-                    }}
-                    className="shrink-0 rounded-xl border border-[#14532D]/20 bg-[#FFF8E1] px-2.5 py-1.5 text-[11px] font-extrabold text-[#14532D]"
-                  >
-                    {farmerProfile ? (te ? 'మార్చు' : 'Edit') : (te ? 'లాగిన్' : 'Login')}
-                  </button>
+
+                  {farmerProfile && onUpdateProfile && (
+                    <div className="space-y-2 border-t border-[#EFECE4] pt-3">
+                      <input
+                        type="text"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                        placeholder={t(settings.language, 'farmerNameLabel')}
+                        className="min-h-[42px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-semibold text-[#1A1F1C]"
+                      />
+                      <input
+                        type="text"
+                        value={editVillage}
+                        onChange={(e) => setEditVillage(e.target.value)}
+                        placeholder={t(settings.language, 'villageLabel')}
+                        className="min-h-[42px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-semibold text-[#1A1F1C]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateProfile({
+                            ...farmerProfile,
+                            name: editName.trim() || farmerProfile.name,
+                            village: editVillage.trim(),
+                          });
+                          setProfileSavedToast(true);
+                          window.setTimeout(() => setProfileSavedToast(false), 2000);
+                        }}
+                        className="min-h-[42px] w-full rounded-xl bg-[#14532D] text-xs font-extrabold text-white"
+                      >
+                        {profileSavedToast
+                          ? t(settings.language, 'profileSaved')
+                          : t(settings.language, 'save')}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">

@@ -14,6 +14,7 @@ export interface IncubatorStageInfo {
   dayNumber: number; // 1-indexed from startDate
   progressPct: number;
   isUrgent: boolean;
+  isHatchReady: boolean;
   badgeTe: string;
   badgeEn: string;
   tempText: string;
@@ -21,8 +22,9 @@ export interface IncubatorStageInfo {
   actionTe: string;
   actionEn: string;
   candlingDate: string; // Day 7
+  candlingDate14: string; // Day 14
   lockdownDate: string; // Day 18
-  hatchDate: string; // Day 21
+  hatchDate: string; // setDate + 21 days
   daysToHatch: number;
   bgClass: string;
   borderClass: string;
@@ -31,29 +33,32 @@ export interface IncubatorStageInfo {
 }
 
 export function getIncubatorStage(startDate: string): IncubatorStageInfo {
-  // startDate compared to today: if started today, daysDiffFromToday === 0 -> dayNumber = 1
-  const daysElapsed = -daysDiffFromToday(startDate);
-  const dayNumber = Math.max(1, daysElapsed + 1);
-  const progressPct = Math.min(100, Math.round((dayNumber / 21) * 100));
+  const daysElapsed = Math.max(0, -daysDiffFromToday(startDate));
+  const dayNumber = daysElapsed + 1;
+  const progressPct = Math.min(100, Math.round((daysElapsed / 21) * 100));
 
-  const candlingDate = addDaysISO(startDate, 6); // Day 7
-  const lockdownDate = addDaysISO(startDate, 17); // Day 18
-  const hatchDate = addDaysISO(startDate, 20); // Day 21
-  const daysToHatch = Math.max(0, 21 - dayNumber);
+  const candlingDate = addDaysISO(startDate, 7); // Day 7
+  const candlingDate14 = addDaysISO(startDate, 14); // Day 14
+  const lockdownDate = addDaysISO(startDate, 18); // Day 18
+  const hatchDate = addDaysISO(startDate, 21); // Set date + 21 days
+  const daysToHatch = Math.max(0, daysDiffFromToday(hatchDate));
+  const isHatchReady = daysDiffFromToday(hatchDate) <= 0;
 
-  if (dayNumber >= 18 && dayNumber <= 20) {
+  if (daysElapsed >= 18 && daysElapsed < 21) {
     return {
       key: 'lockdown',
       dayNumber,
       progressPct,
       isUrgent: true,
+      isHatchReady: false,
       badgeTe: `🔒 లాక్‌డౌన్ (రోజు ${dayNumber})`,
       badgeEn: `🔒 Lockdown (Day ${dayNumber})`,
       tempText: '37.2°C',
       humidityText: '65–70%',
-      actionTe: 'గుడ్లను తిప్పడం ఆపేయండి! తేమ 65–70% పెంచి డోర్ తెరవకండి.',
-      actionEn: 'STOP turning eggs! Raise humidity to 65–70% and keep door closed.',
+      actionTe: 'Day 18 నుండి గుడ్లు తిప్పడం ఆపేయండి! తేమ 65–70% ఉంచి డోర్ తెరవకండి.',
+      actionEn: 'STOP turning eggs from Day 18! Increase humidity to 65–70% and keep closed.',
       candlingDate,
+      candlingDate14,
       lockdownDate,
       hatchDate,
       daysToHatch,
@@ -64,19 +69,21 @@ export function getIncubatorStage(startDate: string): IncubatorStageInfo {
     };
   }
 
-  if (dayNumber === 21 || dayNumber === 22) {
+  if (daysElapsed >= 21 && daysElapsed <= 22) {
     return {
       key: 'hatch-day',
-      dayNumber,
+      dayNumber: Math.max(21, dayNumber),
       progressPct: 100,
       isUrgent: true,
-      badgeTe: `🐣 హ్యాచింగ్ రోజు (${dayNumber})`,
-      badgeEn: `🐣 Hatch Day (${dayNumber})`,
+      isHatchReady: true,
+      badgeTe: `🐣 హ్యాచింగ్ (రోజు ${daysElapsed})`,
+      badgeEn: `🐣 Hatch Day (Day ${daysElapsed})`,
       tempText: '37.0°C',
-      humidityText: '70%',
-      actionTe: 'పిల్లలు ఆరే వరకు లోపలే ఉంచండి, ఆపై వెచ్చని బ్రూడర్ & బెల్లం నీరు ఇవ్వండి!',
-      actionEn: 'Let chicks dry inside (12 hrs), then move to brooder with jaggery water!',
+      humidityText: '65–70%',
+      actionTe: 'తేమ 65–70% ఉంచండి. పిల్లల సంఖ్యను నమోదు చేసి, ఆరే వరకు లోపలే ఉంచండి.',
+      actionEn: 'Keep humidity 65–70%. Update hatched count and let chicks dry inside.',
       candlingDate,
+      candlingDate14,
       lockdownDate,
       hatchDate,
       daysToHatch: 0,
@@ -87,19 +94,21 @@ export function getIncubatorStage(startDate: string): IncubatorStageInfo {
     };
   }
 
-  if (dayNumber >= 23) {
+  if (daysElapsed >= 23) {
     return {
       key: 'done',
-      dayNumber,
+      dayNumber: daysElapsed,
       progressPct: 100,
       isUrgent: false,
-      badgeTe: `పూర్తయింది (రోజు ${dayNumber})`,
-      badgeEn: `Completed (Day ${dayNumber})`,
+      isHatchReady: true,
+      badgeTe: `పూర్తయింది (రోజు ${daysElapsed})`,
+      badgeEn: `Completed (Day ${daysElapsed})`,
       tempText: '—',
       humidityText: '—',
-      actionTe: 'పిల్లల సంఖ్యను అప్‌డేట్ చేసి, ఇంక్యుబేటర్ శుభ్రం చేయండి.',
-      actionEn: 'Update final hatched count and disinfect incubator.',
+      actionTe: 'పిల్లల సంఖ్యను అప్‌డేట్ చేసి, కొత్త బ్యాచ్‌గా చేర్చండి.',
+      actionEn: 'Update hatched count and create a batch from hatched chicks.',
       candlingDate,
+      candlingDate14,
       lockdownDate,
       hatchDate,
       daysToHatch: 0,
@@ -110,19 +119,22 @@ export function getIncubatorStage(startDate: string): IncubatorStageInfo {
     };
   }
 
-  if (dayNumber >= 7 && dayNumber <= 9) {
+  if (daysElapsed === 7 || daysElapsed === 8 || daysElapsed === 14 || daysElapsed === 15) {
+    const is14 = daysElapsed >= 14;
     return {
       key: 'candling',
       dayNumber,
       progressPct,
-      isUrgent: dayNumber === 7,
-      badgeTe: `🔦 క్యాండ్లింగ్ (రోజు ${dayNumber})`,
-      badgeEn: `🔦 Candling (Day ${dayNumber})`,
+      isUrgent: daysElapsed === 7 || daysElapsed === 14,
+      isHatchReady: false,
+      badgeTe: `🔦 క్యాండ్లింగ్ (Day ${is14 ? 14 : 7})`,
+      badgeEn: `🔦 Candling (Day ${is14 ? 14 : 7})`,
       tempText: '37.5°C',
       humidityText: '50–55%',
-      actionTe: 'టార్చ్ లైట్‌తో గుడ్లను చెక్ చేసి, రక్తనాళాలు లేని గుడ్లను తీసేయండి.',
-      actionEn: 'Candle eggs with torch and remove clear/infertile eggs.',
+      actionTe: 'టార్చ్ లైట్‌తో గుడ్లను చెక్ చేసి, ఫలదీకరణం కాని గుడ్లను తీసేయండి. రోజుకు 3× తిప్పండి.',
+      actionEn: 'Candle eggs with torch & remove clear eggs. Turn eggs 3× daily.',
       candlingDate,
+      candlingDate14,
       lockdownDate,
       hatchDate,
       daysToHatch,
@@ -133,19 +145,21 @@ export function getIncubatorStage(startDate: string): IncubatorStageInfo {
     };
   }
 
-  if (dayNumber < 7) {
+  if (daysElapsed < 7) {
     return {
       key: 'turning-early',
       dayNumber,
       progressPct,
       isUrgent: false,
+      isHatchReady: false,
       badgeTe: `రోజు ${dayNumber} / 21`,
       badgeEn: `Day ${dayNumber} / 21`,
       tempText: '37.5°C',
       humidityText: '50–55%',
-      actionTe: 'రోజుకు 3 సార్లు గుడ్లను నెమ్మదిగా తిప్పండి. 7వ రోజు టార్చ్ చెక్.',
-      actionEn: 'Turn eggs gently 3× daily. Candling check on Day 7.',
+      actionTe: 'రోజుకు 3× గుడ్లు తిప్పండి. తేమ 50–55% ఉంచండి. Day 7 & 14 టార్చ్ చెక్.',
+      actionEn: 'Turn eggs 3× daily. Keep humidity 50–55%. Candle on Day 7 & Day 14.',
       candlingDate,
+      candlingDate14,
       lockdownDate,
       hatchDate,
       daysToHatch,
@@ -161,13 +175,15 @@ export function getIncubatorStage(startDate: string): IncubatorStageInfo {
     dayNumber,
     progressPct,
     isUrgent: false,
+    isHatchReady: false,
     badgeTe: `రోజు ${dayNumber} / 21`,
     badgeEn: `Day ${dayNumber} / 21`,
     tempText: '37.5°C',
     humidityText: '50–55%',
-    actionTe: `రోజుకు 3 సార్లు తిప్పండి. ${Math.max(1, 18 - dayNumber)} రోజుల్లో లాక్‌డౌన్.`,
-    actionEn: `Turn 3× daily. Lockdown starts in ${Math.max(1, 18 - dayNumber)} day(s).`,
+    actionTe: `రోజుకు 3× తిప్పండి. తేమ 50–55%. ${Math.max(1, 18 - daysElapsed)} రోజుల్లో లాక్‌డౌన్.`,
+    actionEn: `Turn 3× daily. Humidity 50–55%. Lockdown in ${Math.max(1, 18 - daysElapsed)} day(s).`,
     candlingDate,
+    candlingDate14,
     lockdownDate,
     hatchDate,
     daysToHatch,

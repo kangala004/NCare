@@ -125,7 +125,7 @@ export function EggsWhatsAppBooking({
   const [deliveryDate, setDeliveryDate] = useState(addDaysISO(today, 1));
   const [note, setNote] = useState('');
   const [sellerPhoneInput, setSellerPhoneInput] = useState(
-    sellerWhatsAppNumber || '9848012345'
+    sellerWhatsAppNumber || ''
   );
   const [errorMsg, setErrorMsg] = useState('');
   const [copied, setCopied] = useState(false);
@@ -489,7 +489,7 @@ export function EggsWhatsAppBooking({
                 setSellerPhoneInput(digits);
                 if (digits.length === 10) onChangeSellerPhone(digits);
               }}
-              placeholder="9848012345"
+              placeholder="9XXXXXXXXX"
               className="min-h-[40px] flex-1 rounded-xl border border-[#EAE0C8] bg-white px-3 text-sm font-extrabold tabular-nums text-[#1A1F1C] focus:border-[#FF7A00] focus:outline-none"
             />
           </div>

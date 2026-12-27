@@ -20,16 +20,137 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+    function isVerifiedOrPhoneUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || ('phone_number' in request.auth.token && request.auth.token.phone_number != null)
+        || (
+          'firebase' in request.auth.token
+          && request.auth.token.firebase.sign_in_provider == 'phone'
+        )
+      );
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && isValidId(uid) && request.auth.uid == uid;
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-:]+$');
     }
 
     function isValidRoomId(roomId) {
       return roomId in ['general', 'disease', 'market', 'feed'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['name', 'language', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'mobile', 'village', 'gpsLat', 'gpsLng',
+          'language', 'feedPricePerKg', 'eggPriceEach', 'layingHensCount',
+          'bookingWhatsAppNumber', 'isPremium', 'verifiedAt',
+          'farmName', 'farmLocation', 'morningRemindTime', 'eveningRemindTime',
+          'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 15))
+        && (!('village' in data) || (data.village is string && data.village.size() <= 100))
+        && (!('gpsLat' in data) || (data.gpsLat is number && data.gpsLat >= -90 && data.gpsLat <= 90))
+        && (!('gpsLng' in data) || (data.gpsLng is number && data.gpsLng >= -180 && data.gpsLng <= 180))
+        && data.language in ['te', 'en']
+        && (!('feedPricePerKg' in data) || (data.feedPricePerKg is number && data.feedPricePerKg >= 0 && data.feedPricePerKg <= 10000))
+        && (!('eggPriceEach' in data) || (data.eggPriceEach is number && data.eggPriceEach >= 0 && data.eggPriceEach <= 10000))
+        && (!('layingHensCount' in data) || (data.layingHensCount is number && data.layingHensCount >= 0 && data.layingHensCount <= 100000))
+        && (!('bookingWhatsAppNumber' in data) || (data.bookingWhatsAppNumber is string && data.bookingWhatsAppNumber.size() <= 20))
+        && (!('isPremium' in data) || data.isPremium is bool)
+        && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
+        && (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 100))
+        && (!('farmLocation' in data) || (data.farmLocation is string && data.farmLocation.size() <= 120))
+        && (!('morningRemindTime' in data) || (data.morningRemindTime is string && data.morningRemindTime.size() <= 10))
+        && (!('eveningRemindTime' in data) || (data.eveningRemindTime is string && data.eveningRemindTime.size() <= 10))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserAppState(data) {
+      return data.keys().hasOnly([
+          'dailyTasks', 'eggRecords', 'eggBreakdowns', 'feedStock',
+          'savedAdIds', 'reportedAdIds',
+          'equipmentItems', 'biosecurityChecklist', 'predatorLogs',
+          'updatedAt'
+        ])
+        && (!('dailyTasks' in data) || data.dailyTasks is map)
+        && (!('eggRecords' in data) || data.eggRecords is map)
+        && (!('eggBreakdowns' in data) || data.eggBreakdowns is map)
+        && (!('feedStock' in data) || data.feedStock is map)
+        && (!('savedAdIds' in data) || (data.savedAdIds is list && data.savedAdIds.size() <= 200))
+        && (!('reportedAdIds' in data) || (data.reportedAdIds is list && data.reportedAdIds.size() <= 200))
+        && (!('equipmentItems' in data) || (data.equipmentItems is list && data.equipmentItems.size() <= 100))
+        && (!('biosecurityChecklist' in data) || data.biosecurityChecklist is map)
+        && (!('predatorLogs' in data) || (data.predatorLogs is list && data.predatorLogs.size() <= 200))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBatchDoc(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'breed', 'startDate', 'initialCount',
+          'aliveCount', 'pricePerBird', 'deathLogs', 'weightLogs',
+          'completedVaccines', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'breed', 'startDate', 'initialCount',
+          'aliveCount', 'source', 'costPerChick', 'expectedSaleDays',
+          'pricePerBird', 'deathLogs', 'weightLogs',
+          'completedVaccines', 'mareksAtHatchery', 'vaccineLogs',
+          'notRecordedVaccines', 'customVaccineSchedule', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.breed in ['aseel', 'kadaknath', 'local', 'giriraja', 'vanaraja', 'other', 'sonali', 'naatu-hen', 'chicks']
+        && data.startDate is string && data.startDate.size() == 10
+        && data.initialCount is number && data.initialCount >= 0 && data.initialCount <= 100000
+        && data.aliveCount is number && data.aliveCount >= 0 && data.aliveCount <= 100000
+        && (!('source' in data) || data.source in ['hatchery', 'own'])
+        && (!('costPerChick' in data) || (data.costPerChick is number && data.costPerChick >= 0 && data.costPerChick <= 100000))
+        && (!('expectedSaleDays' in data) || (data.expectedSaleDays is number && data.expectedSaleDays >= 1 && data.expectedSaleDays <= 1000))
+        && data.pricePerBird is number && data.pricePerBird >= 0 && data.pricePerBird <= 100000
+        && data.deathLogs is list && data.deathLogs.size() <= 500
+        && data.weightLogs is list && data.weightLogs.size() <= 500
+        && data.completedVaccines is list && data.completedVaccines.size() <= 50
+        && (!('mareksAtHatchery' in data) || data.mareksAtHatchery is bool)
+        && (!('vaccineLogs' in data) || (data.vaccineLogs is list && data.vaccineLogs.size() <= 100))
+        && (!('notRecordedVaccines' in data) || (data.notRecordedVaccines is list && data.notRecordedVaccines.size() <= 50))
+        && (!('customVaccineSchedule' in data) || (data.customVaccineSchedule is list && data.customVaccineSchedule.size() <= 50))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMoneyEntryDoc(data) {
+      return data.keys().hasAll(['id', 'date', 'type', 'category', 'amount', 'note', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'date', 'type', 'category', 'amount', 'note', 'batchId', 'batchName', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.date is string && data.date.size() == 10
+        && data.type in ['income', 'expense']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+        && data.amount is number && data.amount >= 0 && data.amount <= 100000000
+        && data.note is string && data.note.size() <= 300
+        && (!('batchId' in data) || (data.batchId is string && isValidId(data.batchId)))
+        && (!('batchName' in data) || (data.batchName is string && data.batchName.size() <= 80))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatReport(data) {
+      return data.keys().hasAll(['roomId', 'messageId', 'reporterUid', 'reason', 'createdAt'])
+        && data.keys().hasOnly(['roomId', 'messageId', 'reporterUid', 'reason', 'createdAt'])
+        && data.roomId is string && isValidRoomId(data.roomId)
+        && data.messageId is string && isValidId(data.messageId)
+        && data.reporterUid is string && isValidId(data.reporterUid)
+        && data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGenericOwnedRecord(data) {
+      return data.keys().hasAll(['id', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.updatedAt is timestamp;
     }
 
     function isValidCommunityMessage(data, roomId) {
@@ -63,7 +184,7 @@ service cloud.firestore {
           'ownerUid', 'titleTe', 'titleEn', 'category', 'breed', 'pandemType', 'badge',
           'price', 'priceUnit', 'age', 'weight', 'quantity',
           'village', 'mandal', 'distanceKm', 'gpsLat', 'gpsLng',
-          'descriptionTe', 'descriptionEn', 'photos',
+          'descriptionTe', 'descriptionEn', 'healthStatus', 'photos',
           'ownerName', 'ownerPhone', 'ownerVillage',
           'status', 'createdAtDate', 'createdAt', 'updatedAt'
         ])
@@ -75,7 +196,7 @@ service cloud.firestore {
         && data.titleEn is string
         && data.titleEn.size() >= 1
         && data.titleEn.size() <= 120
-        && data.category in ['nattu-kodi', 'punju', 'pillalu', 'gudlu']
+        && data.category in ['nattu-kodi', 'punju', 'pillalu', 'gudlu', 'breeding']
         && (!('breed' in data) || (data.breed is string && data.breed.size() <= 80))
         && (!('pandemType' in data) || (data.pandemType is string && data.pandemType.size() <= 80))
         && data.badge is string
@@ -109,9 +230,10 @@ service cloud.firestore {
         && data.descriptionTe.size() <= 600
         && data.descriptionEn is string
         && data.descriptionEn.size() <= 600
+        && (!('healthStatus' in data) || (data.healthStatus is string && data.healthStatus.size() <= 200))
         && data.photos is list
         && data.photos.size() >= 1
-        && data.photos.size() <= 5
+        && data.photos.size() <= 4
         && data.photos[0] is string
         && data.photos[0].size() >= 1
         && data.photos[0].size() <= 160000
@@ -169,16 +291,211 @@ service cloud.firestore {
         && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
-    // Real-time Naatu Kodi Farmer Community Chat rooms (public to verified farmers, zero PII)
+    function isValidMarketRate(data) {
+      return data.keys().hasAll(['ownerUid', 'area', 'date', 'createdAt'])
+        && data.keys().hasOnly([
+          'ownerUid', 'area', 'date', 'henPerKg', 'roosterPerKg',
+          'chickEach', 'eggEach', 'breedingPerBird', 'createdAt'
+        ])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.area is string && data.area.size() >= 1 && data.area.size() <= 80
+        && data.date is string && data.date.size() == 10
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('henPerKg' in data) || (data.henPerKg is number && data.henPerKg > 0 && data.henPerKg <= 50000))
+        && (!('roosterPerKg' in data) || (data.roosterPerKg is number && data.roosterPerKg > 0 && data.roosterPerKg <= 50000))
+        && (!('chickEach' in data) || (data.chickEach is number && data.chickEach > 0 && data.chickEach <= 10000))
+        && (!('eggEach' in data) || (data.eggEach is number && data.eggEach > 0 && data.eggEach <= 500))
+        && (!('breedingPerBird' in data) || (data.breedingPerBird is number && data.breedingPerBird > 0 && data.breedingPerBird <= 100000))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSellerRating(data) {
+      return data.keys().hasAll(['sellerUid', 'raterUid', 'rating', 'updatedAtDate', 'updatedAt'])
+        && data.keys().hasOnly(['sellerUid', 'raterUid', 'rating', 'comment', 'updatedAtDate', 'updatedAt'])
+        && data.sellerUid is string && isValidId(data.sellerUid)
+        && data.raterUid is string && isValidId(data.raterUid)
+        && data.sellerUid != data.raterUid
+        && data.rating is number && data.rating >= 1 && data.rating <= 5
+        && (!('comment' in data) || (data.comment is string && data.comment.size() <= 200))
+        && data.updatedAtDate is string && data.updatedAtDate.size() == 10
+        && data.updatedAtDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidConsultationMessage(data) {
+      return data.keys().hasAll(['id', 'senderRole', 'senderName', 'text', 'createdAtDate', 'createdAtMs', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'senderRole', 'senderName', 'text', 'createdAtDate', 'createdAtMs', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.senderRole in ['farmer', 'vet']
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 800
+        && data.createdAtDate is string && data.createdAtDate.size() == 10
+        && data.createdAtMs is number && data.createdAtMs > 0
+        && data.updatedAt is timestamp;
+    }
+
+    // Strict owner-only farmer private profile (phone number lives ONLY here)
+    match /users/{uid}/private/profile {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid)
+        && isValidUserProfile(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid);
+    }
+
+    // Strict owner-only app state (daily tasks, eggs, feedStock, saved/reported ad IDs)
+    match /users/{uid}/state/app {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid)
+        && isValidUserAppState(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid);
+    }
+
+    // Owner-only farm batches
+    match /users/{uid}/batches/{batchId} {
+      allow get: if isOwner(uid) && isValidId(batchId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(batchId)
+        && isValidBatchDoc(incoming())
+        && incoming().id == batchId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(batchId);
+    }
+
+    // Owner-only money ledger entries
+    match /users/{uid}/moneyEntries/{entryId} {
+      allow get: if isOwner(uid) && isValidId(entryId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(entryId)
+        && isValidMoneyEntryDoc(incoming())
+        && incoming().id == entryId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(entryId);
+    }
+
+    // Owner-only incubator records
+    match /users/{uid}/incubatorRecords/{recordId} {
+      allow get: if isOwner(uid) && isValidId(recordId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(recordId)
+        && isValidGenericOwnedRecord(incoming())
+        && incoming().id == recordId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(recordId);
+    }
+
+    // Owner-only egg bookings
+    match /users/{uid}/eggBookings/{bookingId} {
+      allow get: if isOwner(uid) && isValidId(bookingId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(bookingId)
+        && isValidGenericOwnedRecord(incoming())
+        && incoming().id == bookingId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(bookingId);
+    }
+
+    // Owner-only udhar credit records
+    match /users/{uid}/udharRecords/{recordId} {
+      allow get: if isOwner(uid) && isValidId(recordId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(recordId)
+        && isValidGenericOwnedRecord(incoming())
+        && incoming().id == recordId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(recordId);
+    }
+
+    // Owner-only shop orders
+    match /users/{uid}/shopOrders/{orderId} {
+      allow get: if isOwner(uid) && isValidId(orderId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(orderId)
+        && isValidGenericOwnedRecord(incoming())
+        && incoming().id == orderId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(orderId);
+    }
+
+    // Owner-only vaccine reminders
+    match /users/{uid}/vaccineReminders/{reminderId} {
+      allow get: if isOwner(uid) && isValidId(reminderId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(reminderId)
+        && isValidGenericOwnedRecord(incoming())
+        && incoming().id == reminderId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(reminderId);
+    }
+
+    // Owner-only vaccine stock
+    match /users/{uid}/vaccineStock/{stockId} {
+      allow get: if isOwner(uid) && isValidId(stockId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(stockId)
+        && isValidGenericOwnedRecord(incoming())
+        && incoming().id == stockId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(stockId);
+    }
+
+    // Owner-only AI scan history
+    match /users/{uid}/scanHistory/{scanId} {
+      allow get: if isOwner(uid) && isValidId(scanId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(scanId)
+        && isValidGenericOwnedRecord(incoming())
+        && incoming().id == scanId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(scanId);
+    }
+
+    // Owner-only doctor consultation cases and chat history
+    match /users/{uid}/consultations/{consultId} {
+      allow get: if isOwner(uid) && isValidId(consultId);
+      allow list: if isOwner(uid);
+      allow create, update: if isOwner(uid)
+        && isValidId(consultId)
+        && isValidGenericOwnedRecord(incoming())
+        && incoming().id == consultId
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid) && isValidId(consultId);
+
+      match /messages/{messageId} {
+        allow get: if isOwner(uid) && isValidId(consultId) && isValidId(messageId);
+        allow list: if isOwner(uid) && isValidId(consultId);
+        allow create, update: if isOwner(uid)
+          && isValidId(consultId)
+          && isValidId(messageId)
+          && isValidConsultationMessage(incoming())
+          && incoming().id == messageId
+          && incoming().updatedAt == request.time;
+        allow delete: if isOwner(uid) && isValidId(consultId) && isValidId(messageId);
+      }
+    }
+
+    // Real-time Naatu Kodi Farmer Community Chat rooms (signed-in farmers, zero PII)
     match /chatRooms/{roomId}/messages/{messageId} {
-      allow get: if isVerifiedUser()
+      allow get: if isVerifiedOrPhoneUser()
         && isValidRoomId(roomId)
         && isValidId(messageId);
 
-      allow list: if isVerifiedUser()
+      allow list: if isVerifiedOrPhoneUser()
         && isValidRoomId(roomId);
 
-      allow create: if isVerifiedUser()
+      allow create: if isVerifiedOrPhoneUser()
         && isValidRoomId(roomId)
         && isValidId(messageId)
         && isValidCommunityMessage(incoming(), roomId)
@@ -186,7 +503,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && !('updatedAt' in incoming());
 
-      allow update: if isVerifiedUser()
+      allow update: if isVerifiedOrPhoneUser()
         && isValidRoomId(roomId)
         && isValidId(messageId)
         && isValidCommunityMessage(incoming(), roomId)
@@ -197,27 +514,27 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['text', 'updatedAt']);
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isVerifiedOrPhoneUser()
         && isValidRoomId(roomId)
         && isValidId(messageId)
         && existing().authorId == request.auth.uid;
     }
 
-    // Live Naatu Kodi Marketplace Ads (visible to verified farmers; owner-only edit/sold/delete)
+    // Live Naatu Kodi Marketplace Ads (readable by all signed-in farmers; owner-only edit/sold/delete)
     match /marketAds/{adId} {
-      allow get: if isVerifiedUser()
+      allow get: if isVerifiedOrPhoneUser()
         && isValidId(adId);
 
-      allow list: if isVerifiedUser();
+      allow list: if isVerifiedOrPhoneUser();
 
-      allow create: if isVerifiedUser()
+      allow create: if isVerifiedOrPhoneUser()
         && isValidId(adId)
         && isValidMarketAd(incoming())
         && incoming().ownerUid == request.auth.uid
         && incoming().createdAt == request.time
         && !('updatedAt' in incoming());
 
-      allow update: if isVerifiedUser()
+      allow update: if isVerifiedOrPhoneUser()
         && isValidId(adId)
         && isValidMarketAd(incoming())
         && existing().ownerUid == request.auth.uid
@@ -228,24 +545,24 @@ service cloud.firestore {
           'titleTe', 'titleEn', 'category', 'breed', 'pandemType', 'badge',
           'price', 'priceUnit', 'age', 'weight', 'quantity',
           'village', 'mandal', 'distanceKm', 'gpsLat', 'gpsLng',
-          'descriptionTe', 'descriptionEn', 'photos',
+          'descriptionTe', 'descriptionEn', 'healthStatus', 'photos',
           'ownerName', 'ownerPhone', 'ownerVillage',
           'status', 'updatedAt'
         ]);
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isVerifiedOrPhoneUser()
         && isValidId(adId)
         && existing().ownerUid == request.auth.uid;
     }
 
-    // Live Want-to-Buy Requests (visible to verified farmers; owner-only fulfill/delete, terminal state lock)
+    // Live Want-to-Buy Requests (readable by all signed-in farmers; owner-only fulfill/delete)
     match /buyRequests/{requestId} {
-      allow get: if isVerifiedUser()
+      allow get: if isVerifiedOrPhoneUser()
         && isValidId(requestId);
 
-      allow list: if isVerifiedUser();
+      allow list: if isVerifiedOrPhoneUser();
 
-      allow create: if isVerifiedUser()
+      allow create: if isVerifiedOrPhoneUser()
         && isValidId(requestId)
         && isValidBuyRequest(incoming())
         && incoming().ownerUid == request.auth.uid
@@ -253,7 +570,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && !('updatedAt' in incoming());
 
-      allow update: if isVerifiedUser()
+      allow update: if isVerifiedOrPhoneUser()
         && isValidId(requestId)
         && isValidBuyRequest(incoming())
         && existing().ownerUid == request.auth.uid
@@ -263,9 +580,49 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
 
-      allow delete: if isVerifiedUser()
+      allow delete: if isVerifiedOrPhoneUser()
         && isValidId(requestId)
         && existing().ownerUid == request.auth.uid;
+    }
+
+    // Community-submitted daily local market rates (zero PII)
+    match /marketRates/{rateId} {
+      allow get: if isVerifiedOrPhoneUser() && isValidId(rateId);
+      allow list: if isVerifiedOrPhoneUser();
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(rateId)
+        && isValidMarketRate(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedOrPhoneUser()
+        && isValidId(rateId)
+        && existing().ownerUid == request.auth.uid;
+    }
+
+    // Seller ratings (zero PII; one doc per seller_rater pair; no self-rating)
+    match /sellerRatings/{ratingId} {
+      allow get: if isVerifiedOrPhoneUser() && isValidId(ratingId);
+      allow list: if isVerifiedOrPhoneUser();
+      allow create, update: if isVerifiedOrPhoneUser()
+        && isValidId(ratingId)
+        && isValidSellerRating(incoming())
+        && incoming().raterUid == request.auth.uid
+        && ratingId == incoming().sellerUid + '_' + incoming().raterUid
+        && incoming().updatedAt == request.time;
+      allow delete: if isVerifiedOrPhoneUser()
+        && isValidId(ratingId)
+        && existing().raterUid == request.auth.uid;
+    }
+
+    // Community chat moderation reports (write-only queue; zero PII)
+    match /chatReports/{reportId} {
+      allow get, list, update, delete: if false;
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(reportId)
+        && isValidChatReport(incoming())
+        && incoming().reporterUid == request.auth.uid
+        && incoming().createdAt == request.time;
     }
   }
 }

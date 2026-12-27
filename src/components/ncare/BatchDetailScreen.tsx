@@ -1,33 +1,54 @@
 import { FormEvent, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
-  Bird,
   CalendarDays,
   ChevronRight,
   Clock,
   Egg,
-  HeartPulse,
   IndianRupee,
   Leaf,
   Pencil,
+  PhoneCall,
   Scale,
   Skull,
   Syringe,
   Trash2,
+  TrendingDown,
+  TrendingUp,
+  Wheat,
 } from 'lucide-react';
 import {
   ASSETS,
   BREED_IMAGES,
   BREED_LABELS,
   getBatchAgeDays,
-  NCARE_VACCINE_PLAN,
+  getEstimatedTotalFeedKg,
+  getExpectedSaleDays,
 } from '../../data/ncareData';
 import type { Batch, Language, ScreenId } from '../../types';
-import { formatShortDate, getTodayISO } from '../../utils/storage';
+import { getBatchMortalityAlert } from '../../utils/mortalityAlert';
+import { addDaysISO, daysDiffFromToday, formatShortDate, getTodayISO } from '../../utils/storage';
+import {
+  getEffectiveVaccineSchedule,
+  getVaccineItemStatus,
+  getVaccineStatusMeta,
+} from '../../utils/vaccineSchedule';
+
+const QUICK_DEATH_CAUSES: Array<{ te: string; en: string }> = [
+  { te: 'బలహీనత', en: 'Weakness' },
+  { te: 'చలి', en: 'Cold' },
+  { te: 'వర్షం', en: 'Rain' },
+  { te: 'వ్యాధి', en: 'Disease' },
+  { te: 'వేట జంతువు (నక్క/గ్రద్ద/పాము)', en: 'Predator (fox/eagle/snake)' },
+  { te: 'ప్రమాదం', en: 'Accident' },
+  { te: 'తెలియదు', en: 'Unknown' },
+];
 
 interface BatchDetailScreenProps {
   batch: Batch;
   language: Language;
+  feedPricePerKg?: number;
   onBack: () => void;
   onOpenVaccines: (batchId: string) => void;
   onNavigate: (screen: ScreenId) => void;
@@ -40,6 +61,7 @@ interface BatchDetailScreenProps {
 export function BatchDetailScreen({
   batch,
   language,
+  feedPricePerKg = 38,
   onBack,
   onOpenVaccines,
   onNavigate,
@@ -59,16 +81,47 @@ export function BatchDetailScreen({
   const ageDays = getBatchAgeDays(batch.startDate);
   const ageWeeks = Math.max(1, Math.ceil(ageDays / 7));
   const deadCount = Math.max(0, batch.initialCount - batch.aliveCount);
-  const healthPct =
+  const alivePct =
     batch.initialCount > 0
-      ? Math.round((batch.aliveCount / batch.initialCount) * 100)
-      : 100;
-  const estEggsPerDay = ageWeeks >= 15 ? 36 : ageWeeks >= 10 ? 12 : 0;
-  const pricePerBird = batch.pricePerBird ?? 350;
+      ? ((batch.aliveCount / batch.initialCount) * 100).toFixed(1)
+      : '100.0';
+  const mortalityPct =
+    batch.initialCount > 0
+      ? ((deadCount / batch.initialCount) * 100).toFixed(1)
+      : '0.0';
+  const healthPct = Math.round(Number(alivePct));
 
-  const doneVaccines = batch.completedVaccines.length;
-  const totalVaccines = NCARE_VACCINE_PLAN.length;
+  const costPerChick = batch.costPerChick ?? 0;
+  const chickCostTotal = Math.round(batch.initialCount * costPerChick);
+  const feedUsedKg = getEstimatedTotalFeedKg(batch.initialCount, batch.aliveCount, ageDays);
+  const feedCostTotal = Math.round(feedUsedKg * feedPricePerKg);
+  const totalCost = chickCostTotal + feedCostTotal;
+
+  const pricePerBird = batch.pricePerBird ?? 350;
+  const estSaleValue = Math.round(batch.aliveCount * pricePerBird);
+  const estProfitLoss = estSaleValue - totalCost;
+
+  const saleDays = batch.expectedSaleDays ?? getExpectedSaleDays(batch.breed);
+  const expectedSaleDate = addDaysISO(batch.startDate, saleDays);
+  const daysToSale = daysDiffFromToday(expectedSaleDate);
+
+  const mortalityAlert = getBatchMortalityAlert(batch);
+
+  const schedule = getEffectiveVaccineSchedule(batch);
+  const doneVaccines = schedule.filter((v) => batch.completedVaccines.includes(v.day)).length;
+  const totalVaccines = schedule.length || 1;
   const vaccinePct = Math.round((doneVaccines / totalVaccines) * 100);
+
+  const nextVaccine = schedule.find((v) => {
+    const st = getVaccineItemStatus(batch, v.day);
+    return st !== 'done' && st !== 'not-recorded';
+  });
+  const nextVaccineStatus = nextVaccine
+    ? getVaccineItemStatus(batch, nextVaccine.day)
+    : 'done';
+  const nextVaccineMeta = getVaccineStatusMeta(nextVaccineStatus, language);
+  const nextVaccineDue = nextVaccine ? addDaysISO(batch.startDate, nextVaccine.day - 1) : '';
+  const nextVaccineDiff = nextVaccineDue ? daysDiffFromToday(nextVaccineDue) : null;
 
   const bannerPhoto = BREED_IMAGES[batch.breed] || ASSETS.hero;
 
@@ -78,7 +131,7 @@ export function BatchDetailScreen({
     onLogDeath(
       batch.id,
       num,
-      deathReason.trim() || (te ? 'కారణం తెలియదు' : 'Unknown'),
+      deathReason.trim() || (te ? 'తెలియదు' : 'Unknown'),
       deathDate || getTodayISO()
     );
     setDeathCount('1');
@@ -123,7 +176,7 @@ export function BatchDetailScreen({
         <button
           type="button"
           onClick={() => onDeleteBatch(batch.id)}
-          aria-label="Delete batch"
+          aria-label={te ? 'బ్యాచ్ తొలగించు' : 'Delete batch'}
           className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 text-xs font-bold text-[#B91C1C]"
         >
           <Trash2 className="h-4 w-4" />
@@ -131,7 +184,33 @@ export function BatchDetailScreen({
         </button>
       </div>
 
-      {/* Big Farm Photo Banner on Top matching Phone 3 */}
+      {/* Red High-Mortality Alert Banner */}
+      {mortalityAlert && (
+        <section className="rounded-[20px] border-2 border-[#DC2626] bg-[#FEF2F2] p-4 shadow-sm">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-[#DC2626]" />
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-extrabold text-[#991B1B]">
+                వెంటనే వెట్‌ను సంప్రదించండి / Call 1962
+              </p>
+              <p className="mt-1 text-xs font-semibold leading-snug text-[#7F1D1D]">
+                {te
+                  ? `గత 7 రోజుల్లో ${mortalityAlert.deathsLast7Days} మరణాలు (${mortalityAlert.mortality7DayPct.toFixed(1)}%) నమోదయ్యాయి.`
+                  : `${mortalityAlert.deathsLast7Days} deaths (${mortalityAlert.mortality7DayPct.toFixed(1)}%) in the last 7 days.`}
+              </p>
+              <a
+                href="tel:1962"
+                className="mt-2.5 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#DC2626] px-4 text-xs font-extrabold text-white shadow-xs"
+              >
+                <PhoneCall className="h-4 w-4" />
+                <span>{te ? '1962 కాల్ చేయండి' : 'Call 1962'}</span>
+              </a>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Photo Banner */}
       <section className="relative overflow-hidden rounded-[22px] bg-[#14532D] shadow-md">
         <div className="relative h-[160px] w-full">
           <img
@@ -146,92 +225,163 @@ export function BatchDetailScreen({
                 {batch.name}
               </h1>
               <p className="text-sm font-semibold text-[#FFE082]">
-                {BREED_LABELS[batch.breed][te ? 'te' : 'en']} · {te ? 'నాటు కోళ్లు' : 'Native Chickens'}
+                {BREED_LABELS[batch.breed][te ? 'te' : 'en']}
               </p>
             </div>
-            <span className="w-fit rounded-xl bg-[#22C55E] px-3 py-1 text-xs font-bold text-white">
-              {healthPct >= 90 ? (te ? 'ఆరోగ్యంగా ఉంది' : 'Healthy') : te ? 'గమనించండి' : 'Watch'}
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`w-fit rounded-xl px-3 py-1 text-xs font-bold text-white ${
+                  healthPct >= 90 ? 'bg-[#16A34A]' : healthPct >= 80 ? 'bg-[#F97316]' : 'bg-[#DC2626]'
+                }`}
+              >
+                {te ? `ఆరోగ్య స్కోర్: ${healthPct}%` : `Health score: ${healthPct}%`}
+              </span>
+              <span className="w-fit rounded-xl bg-white/20 px-2.5 py-1 text-[11px] font-bold text-white">
+                {batch.source === 'own'
+                  ? te
+                    ? '🏠 సొంత ఫామ్'
+                    : '🏠 Own Farm'
+                  : te
+                    ? '🏭 హ్యాచరీ'
+                    : '🏭 Hatchery'}
+              </span>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* 4 Stats in a Single Row matching Phone 3 */}
+      {/* 4 Key Stats Row: Age, Alive %, Mortality %, Feed Used */}
       <section className="ncare-card grid grid-cols-4 divide-x divide-[#F2E9D2] px-1 py-3.5 text-center">
         <div className="px-1">
-          <span className="block text-[20px] leading-none" aria-hidden="true">🐓</span>
-          <p className="mt-1.5 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
-            {batch.aliveCount}
+          <span className="block text-[18px] leading-none" aria-hidden="true">📅</span>
+          <p className="mt-1.5 text-[15px] font-extrabold text-[#1A1F1C] tabular-nums">
+            {ageDays}d
           </p>
           <p className="text-[10px] font-bold text-[#4B5C50]">
-            {te ? 'కోళ్లు' : 'Birds'}
+            {te ? `వయసు (${ageWeeks}వా.)` : `Age (${ageWeeks}w)`}
           </p>
         </div>
 
         <div className="px-1">
-          <span className="block text-[20px] leading-none" aria-hidden="true">📅</span>
-          <p className="mt-1.5 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
-            {ageWeeks} {te ? 'వా.' : 'w'}
+          <span className="block text-[18px] leading-none" aria-hidden="true">💚</span>
+          <p className="mt-1.5 text-[15px] font-extrabold text-[#14532D] tabular-nums">
+            {alivePct}%
           </p>
           <p className="text-[10px] font-bold text-[#4B5C50]">
-            {te ? 'వయసు' : 'Age'}
+            {te ? 'బతికున్నవి %' : 'Alive %'}
           </p>
         </div>
 
         <div className="px-1">
-          <span className="block text-[20px] leading-none" aria-hidden="true">🥚</span>
-          <p className="mt-1.5 text-[17px] font-extrabold text-[#1A1F1C] tabular-nums">
-            {estEggsPerDay}
+          <span className="block text-[18px] leading-none" aria-hidden="true">💀</span>
+          <p className="mt-1.5 text-[15px] font-extrabold text-[#DC2626] tabular-nums">
+            {mortalityPct}%
           </p>
           <p className="text-[10px] font-bold text-[#4B5C50]">
-            {te ? 'గుడ్లు/రోజు' : 'Eggs/d'}
+            {te ? 'మరణాలు %' : 'Mortality %'}
           </p>
         </div>
 
         <div className="px-1">
-          <span className="block text-[20px] leading-none" aria-hidden="true">💚</span>
-          <p className="mt-1.5 text-[17px] font-extrabold text-[#14532D] tabular-nums">
-            {healthPct}%
+          <span className="block text-[18px] leading-none" aria-hidden="true">🌾</span>
+          <p className="mt-1.5 text-[15px] font-extrabold text-[#C2410C] tabular-nums">
+            {feedUsedKg}
           </p>
           <p className="text-[10px] font-bold text-[#4B5C50]">
-            {te ? 'ఆరోగ్యం' : 'Health'}
+            {te ? 'మేత (kg)' : 'Feed (kg)'}
           </p>
         </div>
       </section>
 
-      {/* జీవన నమోదు Info Rows matching Phone 3 */}
+      {/* Flock Record & Cost / Profit Summary */}
       <section className="ncare-card p-4">
         <h2 className="mb-2 text-[15px] font-bold text-[#14532D]">
-          {te ? 'జీవన నమోదు' : 'Flock Record'}
+          {te ? 'బ్యాచ్ లెక్కలు & ఖర్చు' : 'Batch Summary & Economics'}
         </h2>
         <div className="divide-y divide-[#F2E9D2] text-sm">
           <div className="flex items-center justify-between py-2.5">
             <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
               <CalendarDays className="h-4 w-4 text-[#14532D]" />
-              {te ? 'కొనుగోలు తేదీ' : 'Purchase date'}
+              {te ? 'ప్రారంభ తేదీ' : 'Start Date'}
             </span>
             <span className="font-bold text-[#1A1F1C] tabular-nums">
               {formatShortDate(batch.startDate, language)}
             </span>
           </div>
+
+          <div className="flex items-center justify-between py-2.5">
+            <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
+              <Clock className="h-4 w-4 text-[#FF7A00]" />
+              {te ? 'అమ్మకం అంచనా తేదీ' : 'Expected Sale Date'}
+            </span>
+            <span className="text-right font-bold text-[#14532D] tabular-nums">
+              {formatShortDate(expectedSaleDate, language)}
+              <span className="block text-[10.5px] font-semibold text-[#4B5C50]">
+                {daysToSale > 0
+                  ? te
+                    ? `${daysToSale} రోజుల్లో`
+                    : `in ${daysToSale} days`
+                  : te
+                    ? 'అమ్మకానికి సిద్ధం'
+                    : 'Ready for sale'}
+              </span>
+            </span>
+          </div>
+
+          <div className="flex items-center justify-between py-2.5">
+            <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
+              <Wheat className="h-4 w-4 text-[#14532D]" />
+              {te ? 'అంచనా మేత వాడకం' : 'Feed Used (est.)'}
+            </span>
+            <span className="font-bold text-[#1A1F1C] tabular-nums">
+              {feedUsedKg} kg · ₹{feedCostTotal.toLocaleString('en-IN')}
+            </span>
+          </div>
+
           <div className="flex items-center justify-between py-2.5">
             <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
               <IndianRupee className="h-4 w-4 text-[#FF7A00]" />
-              {te ? 'మూల్యం / కోడి' : 'Price / chicken'}
+              {te ? 'పిల్లల ఖర్చు' : 'Chick Cost'}
             </span>
-            <span className="font-extrabold text-[#14532D] tabular-nums">
-              ₹{pricePerBird}
+            <span className="font-bold text-[#1A1F1C] tabular-nums">
+              ₹{chickCostTotal.toLocaleString('en-IN')} (₹{costPerChick}/pc)
             </span>
           </div>
+
           <div className="flex items-center justify-between py-2.5">
-            <span className="flex items-center gap-2 font-semibold text-[#4B5C50]">
-              <Leaf className="h-4 w-4 text-[#14532D]" />
-              {te ? 'మేత రకం' : 'Feed type'}
+            <span className="flex items-center gap-2 font-bold text-[#1A1F1C]">
+              <IndianRupee className="h-4 w-4 text-[#C2410C]" />
+              {te ? 'మొత్తం ఖర్చు (అంచనా)' : 'Total Cost (est.)'}
             </span>
-            <span className="font-bold text-[#14532D]">
-              {te ? 'ఇంటి మేత + గింజలు' : 'Home feed + grains'}
+            <span className="font-extrabold text-[#C2410C] tabular-nums">
+              ₹{totalCost.toLocaleString('en-IN')}
             </span>
           </div>
+
+          <div className="flex items-center justify-between py-2.5">
+            <span className="flex items-center gap-2 font-bold text-[#1A1F1C]">
+              {estProfitLoss >= 0 ? (
+                <TrendingUp className="h-4 w-4 text-[#16A34A]" />
+              ) : (
+                <TrendingDown className="h-4 w-4 text-[#DC2626]" />
+              )}
+              {estProfitLoss >= 0
+                ? te
+                  ? 'అంచనా లాభం'
+                  : 'Est. Profit'
+                : te
+                  ? 'అంచనా నష్టం'
+                  : 'Est. Loss'}
+            </span>
+            <span
+              className={`font-extrabold tabular-nums ${
+                estProfitLoss >= 0 ? 'text-[#16A34A]' : 'text-[#DC2626]'
+              }`}
+            >
+              {estProfitLoss >= 0 ? '+' : '-'}₹{Math.abs(estProfitLoss).toLocaleString('en-IN')}
+            </span>
+          </div>
+
           <button
             type="button"
             onClick={() => onNavigate('mortality')}
@@ -242,14 +392,19 @@ export function BatchDetailScreen({
               {te ? 'చనిపోయినవి' : 'Mortality'}
             </span>
             <span className="flex items-center gap-1 font-bold text-[#C62828] tabular-nums">
-              {deadCount} ({batch.initialCount} {te ? 'మొత్తం' : 'total'})
+              {deadCount} / {batch.initialCount} ({mortalityPct}%)
               <ChevronRight className="h-4 w-4 text-[#C62828]" />
             </span>
           </button>
         </div>
+        <p className="mt-2 text-[10.5px] font-semibold text-[#4B5C50]">
+          {te
+            ? `అమ్మకం విలువ అంచనా: ${batch.aliveCount} × ₹${pricePerBird} = ₹${estSaleValue.toLocaleString('en-IN')}`
+            : `Est. sale value: ${batch.aliveCount} × ₹${pricePerBird} = ₹${estSaleValue.toLocaleString('en-IN')}`}
+        </p>
       </section>
 
-      {/* తదుపరి పనులు Upcoming Tasks Card matching Phone 3 */}
+      {/* Upcoming Tasks Card (real next pending vaccine) */}
       <section className="ncare-card p-4">
         <div className="mb-2 flex items-center gap-2">
           <Clock className="h-4 w-4 text-[#FF7A00]" />
@@ -266,12 +421,29 @@ export function BatchDetailScreen({
             <div className="flex items-center gap-2.5 min-w-0">
               <Syringe className="h-4 w-4 shrink-0 text-[#FF7A00]" />
               <div className="min-w-0">
-                <p className="text-sm font-bold text-[#1A1F1C]">
-                  {te ? 'రాణికెట్ టీకా - 5 రోజుల్లో' : 'Ranikhet vaccine - in 5 days'}
+                <p className="truncate text-sm font-bold text-[#1A1F1C]">
+                  {nextVaccine
+                    ? te
+                      ? nextVaccine.nameTe
+                      : nextVaccine.nameEn
+                    : te
+                      ? 'అన్ని టీకాలు పూర్తయ్యాయి'
+                      : 'All vaccines completed'}
                 </p>
-                <p className="text-[11px] text-[#4B5C50]">
-                  Ranikhet vaccine - in 5 days
-                </p>
+                {nextVaccine && nextVaccineDiff !== null && (
+                  <p className={`text-[11px] font-bold ${nextVaccineMeta.textClass}`}>
+                    {nextVaccineMeta.label} ·{' '}
+                    {nextVaccineDiff < 0
+                      ? te
+                        ? `${Math.abs(nextVaccineDiff)} రోజులు`
+                        : `${Math.abs(nextVaccineDiff)} days`
+                      : nextVaccineDiff === 0
+                        ? formatShortDate(nextVaccineDue, language)
+                        : te
+                          ? `${nextVaccineDiff} రోజుల్లో (${formatShortDate(nextVaccineDue, language)})`
+                          : `In ${nextVaccineDiff} days (${formatShortDate(nextVaccineDue, language)})`}
+                  </p>
+                )}
               </div>
             </div>
             <ChevronRight className="h-4 w-4 shrink-0 text-[#4B5C50]" />
@@ -286,10 +458,7 @@ export function BatchDetailScreen({
               <Leaf className="h-4 w-4 shrink-0 text-[#14532D]" />
               <div className="min-w-0">
                 <p className="text-sm font-bold text-[#1A1F1C]">
-                  {te ? 'మేత మార్పు - 12 రోజుల్లో' : 'Feed change - in 12 days'}
-                </p>
-                <p className="text-[11px] text-[#4B5C50]">
-                  Feed change - in 12 days
+                  {te ? 'రోజువారీ దాణా లెక్కించు' : 'Check daily feed ration'}
                 </p>
               </div>
             </div>
@@ -298,7 +467,7 @@ export function BatchDetailScreen({
         </div>
       </section>
 
-      {/* Bottom Action Buttons matching Phone 3: గుడ్లు నమోదు (Green) & ఎడిట్ (Orange border) */}
+      {/* Bottom Action Buttons */}
       <div className="grid grid-cols-2 gap-3">
         <button
           type="button"
@@ -364,20 +533,23 @@ export function BatchDetailScreen({
             />
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {['రాణికెట్', 'చలిగాలి', 'బలహీనత', 'వర్షం/తడి', 'నీళ్ల విరేచనాలు'].map((chip) => (
-              <button
-                key={chip}
-                type="button"
-                onClick={() => setDeathReason(chip)}
-                className={`min-h-[32px] rounded-xl px-2.5 text-[11px] font-bold ${
-                  deathReason === chip
-                    ? 'bg-[#C62828] text-white'
-                    : 'border border-[#FCA5A5] bg-white text-[#991B1B]'
-                }`}
-              >
-                {chip}
-              </button>
-            ))}
+            {QUICK_DEATH_CAUSES.map((chip) => {
+              const label = te ? chip.te : chip.en;
+              return (
+                <button
+                  key={chip.en}
+                  type="button"
+                  onClick={() => setDeathReason(label)}
+                  className={`min-h-[32px] rounded-xl px-2.5 text-[11px] font-bold ${
+                    deathReason === label
+                      ? 'bg-[#C62828] text-white'
+                      : 'border border-[#FCA5A5] bg-white text-[#991B1B]'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
           <input
             type="text"
@@ -501,9 +673,7 @@ export function BatchDetailScreen({
             {te ? 'మరణాల రికార్డు' : 'Mortality Record'}
           </h2>
           <span className="rounded-xl bg-[#FEE2E2] px-2.5 py-0.5 text-xs font-extrabold text-[#B91C1C] tabular-nums">
-            {batch.initialCount > 0
-              ? `${((deadCount / batch.initialCount) * 100).toFixed(1)}%`
-              : '0.0%'}
+            {mortalityPct}%
           </span>
         </div>
 

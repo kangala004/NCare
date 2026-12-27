@@ -11,17 +11,17 @@ import {
 } from 'lucide-react';
 import { BREED_IMAGES, BREED_LABELS } from '../../data/ncareData';
 import type { Batch, Language } from '../../types';
-import { daysDiffFromToday, formatShortDate, getTodayISO } from '../../utils/storage';
+import { getAllMortalityAlerts } from '../../utils/mortalityAlert';
+import { formatShortDate, getTodayISO } from '../../utils/storage';
 
 export const MORTALITY_REASON_CHIPS: Array<{ te: string; en: string; emoji: string }> = [
-  { te: 'రాణికెట్', en: 'Ranikhet', emoji: '🦠' },
-  { te: 'చలిగాలి', en: 'Cold wind', emoji: '🥶' },
-  { te: 'వేసవి ఉక్కపోత', en: 'Heat stress', emoji: '🥵' },
-  { te: 'నీళ్ల విరేచనాలు', en: 'Diarrhea', emoji: '💧' },
   { te: 'బలహీనత', en: 'Weakness', emoji: '⚠️' },
-  { te: 'వర్షం/తడి', en: 'Rain / Wet', emoji: '🌧️' },
-  { te: 'కుక్క/పాము', en: 'Predator', emoji: '🐍' },
-  { te: 'ఇతర', en: 'Other', emoji: '📝' },
+  { te: 'చలి', en: 'Cold', emoji: '🥶' },
+  { te: 'వర్షం', en: 'Rain', emoji: '🌧️' },
+  { te: 'వ్యాధి', en: 'Disease', emoji: '🦠' },
+  { te: 'వేట జంతువు (నక్క/గ్రద్ద/పాము)', en: 'Predator (fox/eagle/snake)', emoji: '🐍' },
+  { te: 'ప్రమాదం', en: 'Accident', emoji: '💥' },
+  { te: 'తెలియదు', en: 'Unknown', emoji: '❓' },
 ];
 
 interface MortalityRecordScreenProps {
@@ -70,7 +70,7 @@ export function MortalityRecordScreen({
   const [formBatchId, setFormBatchId] = useState<string>(firstAvailableBatch?.id || '');
   const [formDate, setFormDate] = useState<string>(getTodayISO());
   const [formCount, setFormCount] = useState<string>('1');
-  const [formReason, setFormReason] = useState<string>('బలహీనత');
+  const [formReason, setFormReason] = useState<string>(te ? 'బలహీనత' : 'Weakness');
 
   const selectedFormBatch =
     batches.find((b) => b.id === formBatchId) || batches[0];
@@ -105,14 +105,9 @@ export function MortalityRecordScreen({
   const mortalityPct =
     totalInitial > 0 ? ((totalDeaths / totalInitial) * 100).toFixed(1) : '0.0';
 
-  // Automatic 1962 Bird-Flu / Sudden High Mortality Alert
-  const recent3DayLogs = allLogs.filter((row) => {
-    const diff = daysDiffFromToday(row.date);
-    return diff >= -3 && diff <= 0;
-  });
-  const recent3DayDeaths = recent3DayLogs.reduce((s, r) => s + r.count, 0);
-  const hasHighSingleRecent = recent3DayLogs.some((r) => r.count >= 5);
-  const showEmergencyAlert = hasHighSingleRecent || recent3DayDeaths >= 8;
+  // Red emergency alert: >3% mortality in 7 days OR 3+ deaths in a single day per batch
+  const mortalityAlerts = useMemo(() => getAllMortalityAlerts(batches), [batches]);
+  const showEmergencyAlert = mortalityAlerts.length > 0;
 
   // Cause Breakdown sorted descending
   const causeBreakdown = useMemo(() => {
@@ -138,7 +133,7 @@ export function MortalityRecordScreen({
     const reasonText = formReason.trim() || (te ? 'కారణం తెలియదు' : 'Unknown');
     onLogDeath(selectedFormBatch.id, clamped, reasonText, formDate || getTodayISO());
     setFormCount('1');
-    setFormReason('బలహీనత');
+    setFormReason(te ? 'బలహీనత' : 'Weakness');
     setFormDate(getTodayISO());
     setShowForm(false);
     setShowBatchMenu(false);
@@ -203,33 +198,41 @@ export function MortalityRecordScreen({
         </h1>
         <p className="text-xs font-semibold text-[#4B5C50]">
           {te
-            ? 'Mortality Record · చనిపోయిన కోళ్ల పూర్తి వివరాలు'
+            ? 'చనిపోయిన కోళ్ల కారణాలు & మరణాల రేటు'
             : 'Track losses, causes & flock survival rate'}
         </p>
       </div>
 
-      {/* Automatic Red Emergency Alert for Sudden High Mortality */}
+      {/* Automatic Red Emergency Alert (>3% in 7 days or 3+ deaths in one day) */}
       {showEmergencyAlert && (
         <section className="rounded-[20px] border-2 border-[#DC2626] bg-[#FEF2F2] p-4 shadow-sm">
           <div className="flex items-start gap-2.5">
             <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-[#DC2626]" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-extrabold text-[#991B1B]">
-                {te
-                  ? 'అత్యవసర హెచ్చరిక! అకస్మాత్తుగా ఎక్కువ మరణాలు'
-                  : 'Emergency Alert! Sudden High Mortality'}
+                వెంటనే వెట్‌ను సంప్రదించండి / Call 1962
               </p>
-              <p className="mt-1 text-xs font-semibold leading-snug text-[#7F1D1D]">
-                {te
-                  ? `గత 3 రోజుల్లో ${recent3DayDeaths} కోళ్లు చనిపోయాయి. ఇది బర్డ్ ఫ్లూ లేదా రాణికెట్ కావచ్చు. వెంటనే పశు వైద్యుడిని సంప్రదించండి.`
-                  : `${recent3DayDeaths} birds died in the last 3 days. Isolate sick birds and call a vet immediately.`}
-              </p>
+              <ul className="mt-1 space-y-1 text-xs font-semibold leading-snug text-[#7F1D1D]">
+                {mortalityAlerts.map((alert) => (
+                  <li key={alert.batchId}>
+                    • <strong>{alert.batchName}</strong>:{' '}
+                    {te
+                      ? `7 రోజుల్లో ${alert.deathsLast7Days} మరణాలు (${alert.mortality7DayPct.toFixed(1)}%)`
+                      : `${alert.deathsLast7Days} deaths in 7 days (${alert.mortality7DayPct.toFixed(1)}%)`}
+                    {alert.triggeredBySingleDay
+                      ? te
+                        ? ` · ఒకే రోజు ${alert.maxSingleDayDeaths}`
+                        : ` · ${alert.maxSingleDayDeaths} in one day`
+                      : ''}
+                  </li>
+                ))}
+              </ul>
               <a
                 href="tel:1962"
                 className="mt-2.5 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#DC2626] px-4 text-xs font-extrabold text-white shadow-xs"
               >
                 <PhoneCall className="h-4 w-4" />
-                <span>{te ? '1962 హెల్ప్‌లైన్ కాల్ చేయండి' : 'Call 1962 Vet Helpline'}</span>
+                <span>{te ? '1962 కాల్ చేయండి' : 'Call 1962'}</span>
               </a>
             </div>
           </div>

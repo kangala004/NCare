@@ -585,7 +585,7 @@ export function OwnerSellScreen({
                         whatsapp: sameAsMobile ? val : p.whatsapp,
                       }));
                     }}
-                    placeholder="9848012345"
+                    placeholder="9XXXXXXXXX"
                     className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-[#FFFDF0] px-3 text-[13.5px] font-semibold text-[#14532D] tabular-nums"
                   />
                 </label>
@@ -607,7 +607,7 @@ export function OwnerSellScreen({
                         whatsapp: e.target.value.replace(/\D/g, '').slice(0, 10),
                       }))
                     }
-                    placeholder="9848012345"
+                    placeholder="9XXXXXXXXX"
                     className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-[#FFFDF0] px-3 text-[13.5px] font-semibold text-[#14532D] tabular-nums disabled:opacity-65"
                   />
                 </label>

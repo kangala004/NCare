@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
   LogOut,
   Mic,
+  Stethoscope,
 } from 'lucide-react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
+import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import {
   deleteMarketAdFromCloud,
   mapDocToMarketAd,
   saveMarketAdToCloud,
+  submitMarketRate,
+  submitSellerRating,
+  subscribeMarketRates,
+  subscribeSellerRatings,
   toggleMarketAdSoldInCloud,
 } from './utils/marketAdsSync';
 import {
@@ -18,9 +23,28 @@ import {
   getCachedApprovedListings,
 } from './utils/ownerListingsApi';
 import {
+  createEmptyNCareStore,
+  deleteUserBatch,
+  deleteUserMoneyEntry,
+  deleteUserSubDoc,
+  saveConsultationMessage,
+  saveUserAppState,
+  saveUserBatch,
+  saveUserMoneyEntry,
+  saveUserProfile,
+  saveUserSubDoc,
+  subscribeUserStore,
+} from './utils/userStoreSync';
+import { DEFAULT_LANGUAGE, t } from './i18n/translations';
+import {
   formatTime12h,
+  makeReminderId,
   notifyDueSavedRemindersOnceToday,
 } from './utils/vaccineReminders';
+import {
+  getEffectiveVaccineSchedule,
+  getVaccineItemStatus,
+} from './utils/vaccineSchedule';
 import { AdDetailsScreen } from './components/ncare/AdDetailsScreen';
 import { AdPostScreen } from './components/ncare/AdPostScreen';
 import { AdminApprovalScreen } from './components/ncare/AdminApprovalScreen';
@@ -31,7 +55,9 @@ import { BatchDetailScreen } from './components/ncare/BatchDetailScreen';
 import { BatchesScreen } from './components/ncare/BatchesScreen';
 import { CommunityChatScreen } from './components/ncare/CommunityChatScreen';
 import { EggRecordScreen } from './components/ncare/EggRecordScreen';
+import { FarmCareScreen, getOverdueEquipmentCount } from './components/ncare/FarmCareScreen';
 import { NCareFeedCalculator } from './components/ncare/FeedCalculatorScreen';
+import { getFeedStockSummary } from './components/ncare/FeedStockTrackerPanel';
 import { HomeDashboard } from './components/ncare/HomeDashboard';
 import { MarketScreen } from './components/ncare/MarketScreen';
 import { MoneyScreen } from './components/ncare/MoneyScreen';
@@ -48,23 +74,24 @@ import { VaccinationScreen } from './components/ncare/VaccinationScreen';
 import { VetLocatorScreen } from './components/ncare/VetLocatorScreen';
 import { WeightTrackingScreen } from './components/ncare/WeightTrackingScreen';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
-import { createInitialMarketAds } from './data/marketAdsData';
 import {
   ASSETS,
-  createInitialNCareStore,
+  getExpectedSaleDays,
   NAV_ICONS,
-  NCARE_STORAGE_KEY,
-  NCARE_VACCINE_PLAN,
 } from './data/ncareData';
 import type {
   AIScanResultData,
   Batch,
+  BreedKey,
+  ConsultationCase,
+  ConsultationMessage,
   EggBookingRecord,
   EggBreakdown,
   EggTypeKey,
   FarmerProfile,
   IncubatorRecord,
   MarketAd,
+  MarketRateSubmission,
   MoneyEntry,
   NCareSettings,
   NCareStore,
@@ -72,31 +99,37 @@ import type {
   ScanHistoryRecord,
   ScanType,
   ScreenId,
+  SellerRating,
   ShopOrderRecord,
-  VaccineReminder,
   UdharRecord,
+  VaccineLogEntry,
+  VaccineReminder,
+  VaccineScheduleItem,
+  BiosecurityState,
+  EquipmentItem,
+  PredatorLossLog,
+  VaccineStockItem,
 } from './types';
-import { addDaysISO, daysDiffFromToday, getTodayISO, readStorage, writeStorage } from './utils/storage';
+import { getUrgentHomeHatchAlerts } from './utils/broodingAlerts';
+import { getAllMortalityAlerts } from './utils/mortalityAlert';
+import { addDaysISO, daysDiffFromToday, getTodayISO } from './utils/storage';
 import type { ParsedVoiceCommand } from './utils/teluguVoiceParser';
 
-function loadStore(): NCareStore {
-  const existing = readStorage<NCareStore | null>(NCARE_STORAGE_KEY, null);
-  if (existing && Array.isArray(existing.batches)) {
-    return existing.marketAds !== undefined
-      ? existing
-      : { ...existing, marketAds: createInitialMarketAds() };
-  }
-  const initial: NCareStore = {
-    ...createInitialNCareStore(),
-    marketAds: createInitialMarketAds(),
-  };
-  writeStorage(NCARE_STORAGE_KEY, initial);
-  return initial;
+function isSignedInFarmer(user: User | null): boolean {
+  if (!user) return false;
+  if (user.emailVerified) return true;
+  if (user.phoneNumber) return true;
+  return Boolean(user.providerData?.some((p) => p.providerId === 'phone'));
 }
 
 export default function App() {
-  const [store, setStore] = useState<NCareStore>(loadStore);
+  const [store, setStore] = useState<NCareStore>(() => createEmptyNCareStore(DEFAULT_LANGUAGE));
+  const storeRef = useRef<NCareStore>(store);
+  storeRef.current = store;
+
   const [authStage, setAuthStage] = useState<'splash' | 'login' | 'app'>('splash');
+  const [authReady, setAuthReady] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
   const [screen, setScreen] = useState<ScreenId>('home');
   const [showAlerts, setShowAlerts] = useState(false);
   const [showVoice, setShowVoice] = useState(false);
@@ -105,14 +138,11 @@ export default function App() {
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [cloudUser, setCloudUser] = useState<User | null>(null);
   const [cloudAds, setCloudAds] = useState<MarketAd[]>([]);
-  const [cloudSigningIn, setCloudSigningIn] = useState(false);
+  const [marketRates, setMarketRates] = useState<MarketRateSubmission[]>([]);
+  const [sellerRatings, setSellerRatings] = useState<SellerRating[]>([]);
   const [cloudError, setCloudError] = useState('');
-  const [selectedBatchId, setSelectedBatchId] = useState<string>(
-    store.batches[0]?.id || ''
-  );
-  const [vaccineBatchId, setVaccineBatchId] = useState<string>(
-    store.batches[0]?.id || ''
-  );
+  const [selectedBatchId, setSelectedBatchId] = useState<string>('');
+  const [vaccineBatchId, setVaccineBatchId] = useState<string>('');
   const [scanType, setScanType] = useState<ScanType>('chicken');
   const [selectedAdId, setSelectedAdId] = useState<string>('');
   const [editingAdId, setEditingAdId] = useState<string | null>(null);
@@ -121,7 +151,14 @@ export default function App() {
     photoDataUrl: string;
     result: AIScanResultData;
     alreadySaved: boolean;
+    date?: string;
+    batchId?: string;
+    batchName?: string;
+    symptoms?: string[];
+    symptomNotes?: string;
   } | null>(null);
+  const [remindersLoaded, setRemindersLoaded] = useState(false);
+  const autoSavedReminderIdsRef = useRef<Set<string>>(new Set());
 
   const [approvedFarms, setApprovedFarms] = useState<OwnerListing[]>(() =>
     getCachedApprovedListings()
@@ -148,9 +185,8 @@ export default function App() {
   const te = language === 'te';
 
   useEffect(() => {
-    writeStorage(NCARE_STORAGE_KEY, store);
     document.documentElement.lang = language;
-  }, [store, language]);
+  }, [language]);
 
   useEffect(() => {
     const onQuota = () => setGmpQuotaExceeded(true);
@@ -161,15 +197,156 @@ export default function App() {
   useEffect(() => {
     const unsubAuth = onAuthStateChanged(auth, (u) => {
       setCloudUser(u);
+      setAuthReady(true);
       if (!u) {
         setCloudAds([]);
+        setRemindersLoaded(false);
+        autoSavedReminderIdsRef.current.clear();
       }
     });
     return unsubAuth;
   }, []);
 
+  // Wait for BOTH 2.5s splash timer AND Firebase Auth ready before routing
   useEffect(() => {
-    if (!cloudUser || !cloudUser.emailVerified) {
+    if (authStage === 'splash' && splashDone && authReady) {
+      setAuthStage(cloudUser ? 'app' : 'login');
+    }
+  }, [authStage, splashDone, authReady, cloudUser]);
+
+  // Subscribe to owner-only Firestore collections under users/{uid}/...
+  useEffect(() => {
+    if (!cloudUser) return;
+    const uid = cloudUser.uid;
+    const unsub = subscribeUserStore(uid, {
+      onProfile: (data) => {
+        if (!data) {
+          if (cloudUser.phoneNumber) {
+            const digits = cloudUser.phoneNumber.replace(/\D/g, '').slice(-10);
+            setStore((prev) => ({
+              ...prev,
+              farmerProfile: prev.farmerProfile || {
+                name: cloudUser.displayName || 'Farmer',
+                mobile: digits,
+                village: '',
+                verifiedAt: getTodayISO(),
+              },
+            }));
+          }
+          return;
+        }
+        setStore((prev) => ({
+          ...prev,
+          farmerProfile: {
+            name: String(data.name || prev.farmerProfile?.name || 'Farmer'),
+            mobile: String(
+              data.mobile ||
+                (cloudUser.phoneNumber ? cloudUser.phoneNumber.replace(/\D/g, '').slice(-10) : '')
+            ),
+            village: String(data.village || ''),
+            verifiedAt: String(data.verifiedAt || getTodayISO()),
+          },
+          settings: {
+            language: data.language === 'en' ? 'en' : 'te',
+            feedPricePerKg: Number(data.feedPricePerKg) || prev.settings.feedPricePerKg,
+            eggPriceEach: Number(data.eggPriceEach) || prev.settings.eggPriceEach,
+            layingHensCount: Number(data.layingHensCount) || prev.settings.layingHensCount || 0,
+            farmName: String(data.farmName || ''),
+            farmLocation: String(data.farmLocation || ''),
+            morningRemindTime: String(data.morningRemindTime || '08:00'),
+            eveningRemindTime: String(data.eveningRemindTime || '18:00'),
+          },
+          bookingWhatsAppNumber: String(data.bookingWhatsAppNumber || ''),
+          isPremium: Boolean(data.isPremium),
+        }));
+      },
+      onAppState: (data) => {
+        if (!data) return;
+        setStore((prev) => ({
+          ...prev,
+          dailyTasks: data.dailyTasks || prev.dailyTasks,
+          eggRecords: data.eggRecords || {},
+          eggBreakdowns: data.eggBreakdowns || {},
+          feedStock: data.feedStock || prev.feedStock,
+          savedAdIds: Array.isArray(data.savedAdIds) ? data.savedAdIds : [],
+          reportedAdIds: Array.isArray(data.reportedAdIds) ? data.reportedAdIds : [],
+          equipmentItems: Array.isArray(data.equipmentItems) ? data.equipmentItems : [],
+          biosecurityChecklist: data.biosecurityChecklist || prev.biosecurityChecklist,
+          predatorLogs: Array.isArray(data.predatorLogs) ? data.predatorLogs : [],
+        }));
+      },
+      onBatches: (batches) => {
+        setStore((prev) => ({ ...prev, batches }));
+        if (batches.length > 0) {
+          setSelectedBatchId((cur) => cur || batches[0].id);
+          setVaccineBatchId((cur) => cur || batches[0].id);
+        }
+      },
+      onMoneyEntries: (moneyEntries) => setStore((prev) => ({ ...prev, moneyEntries })),
+      onIncubator: (incubatorRecords) => setStore((prev) => ({ ...prev, incubatorRecords })),
+      onBookings: (eggBookings) => setStore((prev) => ({ ...prev, eggBookings })),
+      onUdhar: (udharRecords) => setStore((prev) => ({ ...prev, udharRecords })),
+      onOrders: (shopOrders) => setStore((prev) => ({ ...prev, shopOrders })),
+      onReminders: (vaccineReminders) => {
+        setStore((prev) => ({ ...prev, vaccineReminders }));
+        setRemindersLoaded(true);
+      },
+      onVaccineStock: (vaccineStock) => setStore((prev) => ({ ...prev, vaccineStock })),
+      onScans: (scanHistory) => setStore((prev) => ({ ...prev, scanHistory })),
+      onConsultations: (consultations) => setStore((prev) => ({ ...prev, consultations })),
+    });
+    return unsub;
+  }, [cloudUser]);
+
+  // Automatically save upcoming/due/overdue vaccine reminders to Firestore at 8:00 AM
+  useEffect(() => {
+    if (!cloudUser || !remindersLoaded || store.batches.length === 0) return;
+    const uid = cloudUser.uid;
+    const existingIds = new Set((store.vaccineReminders || []).map((r) => r.id));
+    const toCreate: VaccineReminder[] = [];
+
+    for (const batch of store.batches) {
+      const schedule = getEffectiveVaccineSchedule(batch);
+      for (const v of schedule) {
+        const status = getVaccineItemStatus(batch, v.day);
+        if (status === 'done' || status === 'not-recorded') continue;
+        const id = makeReminderId(batch.id, v.day);
+        if (existingIds.has(id) || autoSavedReminderIdsRef.current.has(id)) continue;
+        autoSavedReminderIdsRef.current.add(id);
+        toCreate.push({
+          id,
+          batchId: batch.id,
+          batchName: batch.name,
+          vaccineDay: v.day,
+          vaccineNameTe: v.nameTe,
+          vaccineNameEn: v.nameEn,
+          dueDate: addDaysISO(batch.startDate, v.day - 1),
+          remindTime: '08:00',
+          enabled: true,
+          createdAt: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (toCreate.length > 0) {
+      setStore((prev) => {
+        const current = prev.vaccineReminders || [];
+        const currentIds = new Set(current.map((r) => r.id));
+        const additions = toCreate.filter((r) => !currentIds.has(r.id));
+        return additions.length > 0
+          ? { ...prev, vaccineReminders: [...additions, ...current] }
+          : prev;
+      });
+      toCreate.forEach((rem) => {
+        void saveUserSubDoc(uid, 'vaccineReminders', rem);
+      });
+    }
+  }, [cloudUser, remindersLoaded, store.batches, store.vaccineReminders]);
+
+  const farmerSignedIn = isSignedInFarmer(cloudUser);
+
+  useEffect(() => {
+    if (!farmerSignedIn || !cloudUser) {
       setCloudAds([]);
       return;
     }
@@ -198,25 +375,24 @@ export default function App() {
     );
 
     return unsub;
-  }, [cloudUser, te]);
+  }, [farmerSignedIn, cloudUser, te]);
 
-  const handleCloudSignIn = async () => {
-    setCloudSigningIn(true);
-    setCloudError('');
-    try {
-      await signInWithPopup(auth, googleProvider);
-      setVoiceToast(te ? 'లైవ్ మార్కెట్ సింక్ ఆన్!' : 'Live Market Sync enabled!');
-      window.setTimeout(() => setVoiceToast(''), 2800);
-    } catch (err) {
-      const code = String((err as { code?: string })?.code || '');
-      if (code === 'auth/popup-closed-by-user') {
-        setCloudError(te ? 'లాగిన్ విండో మూసివేయబడింది.' : 'Sign-in closed.');
-      } else {
-        setCloudError(te ? 'Google లాగిన్ కాలేదు.' : 'Google sign-in failed.');
-      }
-    } finally {
-      setCloudSigningIn(false);
+  useEffect(() => {
+    if (!farmerSignedIn) {
+      setMarketRates([]);
+      setSellerRatings([]);
+      return;
     }
+    const unsubRates = subscribeMarketRates(setMarketRates);
+    const unsubRatings = subscribeSellerRatings(setSellerRatings);
+    return () => {
+      unsubRates();
+      unsubRatings();
+    };
+  }, [farmerSignedIn]);
+
+  const handleCloudSignIn = () => {
+    setAuthStage('login');
   };
 
   const navigate = (next: ScreenId) => {
@@ -226,51 +402,138 @@ export default function App() {
   };
 
   const handleSplashDone = useCallback(() => {
-    setAuthStage(store.farmerProfile?.mobile ? 'app' : 'login');
-  }, [store.farmerProfile?.mobile]);
+    setSplashDone(true);
+  }, []);
 
   const handleLoginComplete = (profile: FarmerProfile) => {
     setStore((prev) => ({ ...prev, farmerProfile: profile }));
+    const uid = auth.currentUser?.uid || cloudUser?.uid;
+    if (uid) {
+      void saveUserProfile(uid, profile, storeRef.current.settings, {
+        bookingWhatsAppNumber: storeRef.current.bookingWhatsAppNumber,
+        isPremium: storeRef.current.isPremium,
+      });
+    }
     setAuthStage('app');
     setVoiceToast(te ? `స్వాగతం, ${profile.name}!` : `Welcome, ${profile.name}!`);
     window.setTimeout(() => setVoiceToast(''), 3000);
+  };
+
+  const handleUpdateProfile = (profile: FarmerProfile) => {
+    setStore((prev) => ({ ...prev, farmerProfile: profile }));
+    if (cloudUser) {
+      void saveUserProfile(cloudUser.uid, profile, storeRef.current.settings, {
+        bookingWhatsAppNumber: storeRef.current.bookingWhatsAppNumber,
+        isPremium: storeRef.current.isPremium,
+      });
+    }
   };
 
   const handleLogout = () => {
     setShowLogoutConfirm(false);
     setShowAlerts(false);
     setShowVoice(false);
-    setStore((prev) => ({ ...prev, farmerProfile: undefined }));
+    setStore(createEmptyNCareStore(storeRef.current.settings.language));
     signOut(auth).catch(() => {});
     setAuthStage('login');
   };
 
   const toggleLanguage = () => {
-    setStore((prev) => ({
-      ...prev,
-      settings: {
-        ...prev.settings,
-        language: prev.settings.language === 'te' ? 'en' : 'te',
-      },
-    }));
+    const nextLang = storeRef.current.settings.language === 'te' ? 'en' : 'te';
+    const nextSettings = { ...storeRef.current.settings, language: nextLang as 'te' | 'en' };
+    setStore((prev) => ({ ...prev, settings: nextSettings }));
+    if (cloudUser) {
+      void saveUserProfile(cloudUser.uid, storeRef.current.farmerProfile, nextSettings, {
+        bookingWhatsAppNumber: storeRef.current.bookingWhatsAppNumber,
+        isPremium: storeRef.current.isPremium,
+      });
+    }
   };
 
-  const handleToggleTask = (task: 'feedDone' | 'waterDone' | 'eggsDone') => {
-    const today = getTodayISO();
-    setStore((prev) => {
-      const current =
-        prev.dailyTasks.date === today
-          ? prev.dailyTasks
-          : { date: today, feedDone: false, waterDone: false, eggsDone: false };
-      return {
-        ...prev,
-        dailyTasks: { ...current, [task]: !current[task] },
-      };
+  const persistAppState = (next: NCareStore) => {
+    if (!cloudUser) return;
+    void saveUserAppState(cloudUser.uid, {
+      dailyTasks: next.dailyTasks,
+      eggRecords: next.eggRecords,
+      eggBreakdowns: next.eggBreakdowns,
+      feedStock: next.feedStock,
+      savedAdIds: next.savedAdIds,
+      reportedAdIds: next.reportedAdIds,
+      equipmentItems: next.equipmentItems,
+      biosecurityChecklist: next.biosecurityChecklist,
+      predatorLogs: next.predatorLogs,
     });
+  };
+
+  const handleToggleTask = (task: 'feedDone' | 'waterDone' | 'eggsDone' | 'cleanDone') => {
+    const today = getTodayISO();
+    const prev = storeRef.current;
+    const current =
+      prev.dailyTasks.date === today
+        ? prev.dailyTasks
+        : { date: today, feedDone: false, waterDone: false, eggsDone: false, cleanDone: false };
+    const nextDaily = { ...current, [task]: !current[task] };
+    const next = { ...prev, dailyTasks: nextDaily };
+    setStore(next);
+    persistAppState(next);
+  };
+
+  const handleSaveEquipment = (equipmentItems: EquipmentItem[]) => {
+    const next = { ...storeRef.current, equipmentItems };
+    setStore(next);
+    persistAppState(next);
+  };
+
+  const handleSaveBiosecurity = (biosecurityChecklist: BiosecurityState) => {
+    const next = { ...storeRef.current, biosecurityChecklist };
+    setStore(next);
+    persistAppState(next);
+  };
+
+  const handleSavePredatorLogs = (predatorLogs: PredatorLossLog[]) => {
+    const next = { ...storeRef.current, predatorLogs };
+    setStore(next);
+    persistAppState(next);
+  };
+
+  const handleDeleteAccount = async () => {
+    const user = auth.currentUser;
+    if (!user) {
+      handleLogout();
+      return;
+    }
+    try {
+      await Promise.allSettled([
+        deleteDoc(doc(db, 'users', user.uid, 'private', 'profile')),
+        deleteDoc(doc(db, 'users', user.uid, 'state', 'app')),
+      ]);
+      await deleteUser(user);
+      setStore(createEmptyNCareStore(storeRef.current.settings.language));
+      setAuthStage('login');
+      setVoiceToast(te ? 'ఖాతా తొలగించబడింది.' : 'Account deleted.');
+      window.setTimeout(() => setVoiceToast(''), 3000);
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/requires-recent-login') {
+        setVoiceToast(
+          te
+            ? 'భద్రత కోసం మళ్లీ లాగిన్ చేసి ఖాతా తొలగించండి.'
+            : 'Please re-login and try Delete Account again.'
+        );
+      } else {
+        setVoiceToast(
+          te ? 'ఖాతా తొలగింపు విఫలమైంది.' : 'Could not delete account. Please retry.'
+        );
+      }
+      window.setTimeout(() => setVoiceToast(''), 3500);
+    }
   };
 
   const handleAddBatch = (batch: Batch) => {
     setStore((prev) => ({ ...prev, batches: [batch, ...prev.batches] }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, batch);
+    }
   };
 
   const handleLogDeath = (
@@ -279,38 +542,44 @@ export default function App() {
     reason: string,
     date?: string
   ) => {
+    const target = storeRef.current.batches.find((b) => b.id === batchId);
+    if (!target) return;
+    const safeCount = Math.min(target.aliveCount, Math.max(1, count));
+    if (safeCount <= 0) return;
+    const updatedBatch: Batch = {
+      ...target,
+      aliveCount: Math.max(0, target.aliveCount - safeCount),
+      deathLogs: [
+        { id: `d-${Date.now()}`, date: date || getTodayISO(), count: safeCount, reason },
+        ...target.deathLogs,
+      ],
+    };
     setStore((prev) => ({
       ...prev,
-      batches: prev.batches.map((b) => {
-        if (b.id !== batchId) return b;
-        const safeCount = Math.min(b.aliveCount, Math.max(1, count));
-        if (safeCount <= 0) return b;
-        return {
-          ...b,
-          aliveCount: Math.max(0, b.aliveCount - safeCount),
-          deathLogs: [
-            { id: `d-${Date.now()}`, date: date || getTodayISO(), count: safeCount, reason },
-            ...b.deathLogs,
-          ],
-        };
-      }),
+      batches: prev.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
     }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, updatedBatch);
+    }
   };
 
   const handleDeleteDeathLog = (batchId: string, logId: string) => {
+    const target = storeRef.current.batches.find((b) => b.id === batchId);
+    if (!target) return;
+    const removed = target.deathLogs.find((d) => d.id === logId);
+    if (!removed) return;
+    const updatedBatch: Batch = {
+      ...target,
+      aliveCount: Math.min(target.initialCount, target.aliveCount + removed.count),
+      deathLogs: target.deathLogs.filter((d) => d.id !== logId),
+    };
     setStore((prev) => ({
       ...prev,
-      batches: prev.batches.map((b) => {
-        if (b.id !== batchId) return b;
-        const removed = b.deathLogs.find((d) => d.id === logId);
-        if (!removed) return b;
-        return {
-          ...b,
-          aliveCount: Math.min(b.initialCount, b.aliveCount + removed.count),
-          deathLogs: b.deathLogs.filter((d) => d.id !== logId),
-        };
-      }),
+      batches: prev.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
     }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, updatedBatch);
+    }
   };
 
   const handleLogWeight = (
@@ -319,41 +588,49 @@ export default function App() {
     week?: number,
     date?: string
   ) => {
+    const target = storeRef.current.batches.find((b) => b.id === batchId);
+    if (!target) return;
+    const nextWeek =
+      week && week > 0
+        ? week
+        : target.weightLogs.length > 0
+          ? Math.max(...target.weightLogs.map((w) => w.week)) + 1
+          : 1;
+    const updatedBatch: Batch = {
+      ...target,
+      weightLogs: [
+        ...target.weightLogs,
+        {
+          id: `w-${Date.now()}`,
+          week: nextWeek,
+          date: date || getTodayISO(),
+          avgGrams,
+        },
+      ],
+    };
     setStore((prev) => ({
       ...prev,
-      batches: prev.batches.map((b) => {
-        if (b.id !== batchId) return b;
-        const nextWeek =
-          week && week > 0
-            ? week
-            : b.weightLogs.length > 0
-              ? Math.max(...b.weightLogs.map((w) => w.week)) + 1
-              : 1;
-        return {
-          ...b,
-          weightLogs: [
-            ...b.weightLogs,
-            {
-              id: `w-${Date.now()}`,
-              week: nextWeek,
-              date: date || getTodayISO(),
-              avgGrams,
-            },
-          ],
-        };
-      }),
+      batches: prev.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
     }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, updatedBatch);
+    }
   };
 
   const handleDeleteWeightLog = (batchId: string, logId: string) => {
+    const target = storeRef.current.batches.find((b) => b.id === batchId);
+    if (!target) return;
+    const updatedBatch: Batch = {
+      ...target,
+      weightLogs: target.weightLogs.filter((w) => w.id !== logId),
+    };
     setStore((prev) => ({
       ...prev,
-      batches: prev.batches.map((b) =>
-        b.id !== batchId
-          ? b
-          : { ...b, weightLogs: b.weightLogs.filter((w) => w.id !== logId) }
-      ),
+      batches: prev.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
     }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, updatedBatch);
+    }
   };
 
   const handleExecuteVoiceCommand = (cmd: ParsedVoiceCommand) => {
@@ -382,23 +659,152 @@ export default function App() {
       ...prev,
       batches: prev.batches.filter((b) => b.id !== batchId),
     }));
+    if (cloudUser) {
+      void deleteUserBatch(cloudUser.uid, batchId);
+    }
     navigate('batches');
   };
 
   const handleToggleVaccine = (batchId: string, day: number) => {
+    const target = storeRef.current.batches.find((b) => b.id === batchId);
+    if (!target) return;
+    const done = target.completedVaccines.includes(day);
+    const updatedBatch: Batch = {
+      ...target,
+      completedVaccines: done
+        ? target.completedVaccines.filter((d) => d !== day)
+        : [...target.completedVaccines, day].sort((a, z) => a - z),
+      notRecordedVaccines: done
+        ? target.notRecordedVaccines
+        : (target.notRecordedVaccines || []).filter((d) => d !== day),
+    };
     setStore((prev) => ({
       ...prev,
-      batches: prev.batches.map((b) => {
-        if (b.id !== batchId) return b;
-        const done = b.completedVaccines.includes(day);
-        return {
-          ...b,
-          completedVaccines: done
-            ? b.completedVaccines.filter((d) => d !== day)
-            : [...b.completedVaccines, day].sort((a, z) => a - z),
-        };
-      }),
+      batches: prev.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
     }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, updatedBatch);
+    }
+  };
+
+  const handleMarkVaccineDone = (batchId: string, entry: VaccineLogEntry) => {
+    const target = storeRef.current.batches.find((b) => b.id === batchId);
+    if (!target) return;
+    const cleanEntry: VaccineLogEntry = {
+      day: entry.day,
+      date: entry.date,
+      vaccineName: entry.vaccineName,
+      doses: entry.doses,
+      ...(entry.note ? { note: entry.note } : {}),
+    };
+    const existingLogs = target.vaccineLogs || [];
+    const nextLogs = [
+      ...existingLogs.filter((l) => l.day !== entry.day),
+      cleanEntry,
+    ].sort((a, z) => a.day - z.day);
+    const nextCompleted = Array.from(new Set([...target.completedVaccines, entry.day])).sort(
+      (a, z) => a - z
+    );
+    const updatedBatch: Batch = {
+      ...target,
+      completedVaccines: nextCompleted,
+      notRecordedVaccines: (target.notRecordedVaccines || []).filter((d) => d !== entry.day),
+      vaccineLogs: nextLogs,
+    };
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
+    }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, updatedBatch);
+    }
+    setVoiceToast(te ? 'టీకా నమోదు అయింది!' : 'Vaccine marked as done!');
+    window.setTimeout(() => setVoiceToast(''), 2500);
+  };
+
+  const handleAnswerMareksHatchery = (batchId: string, givenAtHatchery: boolean) => {
+    const target = storeRef.current.batches.find((b) => b.id === batchId);
+    if (!target) return;
+    const nextCompleted = givenAtHatchery
+      ? Array.from(new Set([...target.completedVaccines, 1])).sort((a, z) => a - z)
+      : target.completedVaccines;
+    const existingLogs = target.vaccineLogs || [];
+    const nextLogs: VaccineLogEntry[] = givenAtHatchery
+      ? [
+          ...existingLogs.filter((l) => l.day !== 1),
+          {
+            day: 1,
+            date: target.startDate,
+            vaccineName: te ? "మారెక్స్ (Marek's)" : "Marek's",
+            doses: target.initialCount,
+            note: te ? 'హ్యాచరీలో ఇచ్చారు' : 'Given at hatchery',
+          },
+        ].sort((a, z) => a.day - z.day)
+      : existingLogs;
+    const updatedBatch: Batch = {
+      ...target,
+      mareksAtHatchery: givenAtHatchery,
+      completedVaccines: nextCompleted,
+      notRecordedVaccines: givenAtHatchery
+        ? (target.notRecordedVaccines || []).filter((d) => d !== 1)
+        : target.notRecordedVaccines,
+      vaccineLogs: nextLogs,
+    };
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
+    }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, updatedBatch);
+    }
+  };
+
+  const handleUpdateBatchSchedule = (
+    batchId: string,
+    schedule: VaccineScheduleItem[] | undefined
+  ) => {
+    const target = storeRef.current.batches.find((b) => b.id === batchId);
+    if (!target) return;
+    const updatedBatch: Batch = { ...target };
+    if (schedule && schedule.length > 0) {
+      updatedBatch.customVaccineSchedule = [...schedule].sort((a, z) => a.day - z.day);
+    } else {
+      delete updatedBatch.customVaccineSchedule;
+    }
+    setStore((prev) => ({
+      ...prev,
+      batches: prev.batches.map((b) => (b.id === batchId ? updatedBatch : b)),
+    }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, updatedBatch);
+    }
+    setVoiceToast(te ? 'టీకా షెడ్యూల్ అప్‌డేట్ అయింది!' : 'Vaccine schedule updated!');
+    window.setTimeout(() => setVoiceToast(''), 2500);
+  };
+
+  const handleSaveVaccineStock = (item: VaccineStockItem) => {
+    setStore((prev) => {
+      const existing = prev.vaccineStock || [];
+      const idx = existing.findIndex((s) => s.id === item.id);
+      const next =
+        idx >= 0
+          ? existing.map((s) => (s.id === item.id ? item : s))
+          : [item, ...existing];
+      return { ...prev, vaccineStock: next };
+    });
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'vaccineStock', item);
+    }
+  };
+
+  const handleDeleteVaccineStock = (stockId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      vaccineStock: (prev.vaccineStock || []).filter((s) => s.id !== stockId),
+    }));
+    if (cloudUser) {
+      void deleteUserSubDoc(cloudUser.uid, 'vaccineStock', stockId);
+    }
   };
 
   const handleSaveEggBreakdown = (dateISO: string, breakdown: EggBreakdown) => {
@@ -408,7 +814,8 @@ export default function App() {
       other: Math.max(0, Math.round(breakdown.other || 0)),
     };
     const total = clean.naatu + clean.kadaknath + clean.other;
-    setStore((prev) => ({
+    const prev = storeRef.current;
+    const next: NCareStore = {
       ...prev,
       eggRecords: { ...prev.eggRecords, [dateISO]: total },
       eggBreakdowns: { ...(prev.eggBreakdowns || {}), [dateISO]: clean },
@@ -416,39 +823,42 @@ export default function App() {
         dateISO === getTodayISO()
           ? { ...prev.dailyTasks, date: dateISO, eggsDone: total > 0 }
           : prev.dailyTasks,
-    }));
+    };
+    setStore(next);
+    persistAppState(next);
   };
 
   const handleSaveEggs = (dateISO: string, count: number, eggType?: EggTypeKey) => {
-    setStore((prev) => {
-      const safe = Math.max(0, Math.round(count || 0));
-      const existing = prev.eggBreakdowns?.[dateISO] || {
-        naatu: prev.eggRecords[dateISO] || 0,
-        kadaknath: 0,
-        other: 0,
-      };
-      const updatedBreakdown: EggBreakdown = eggType
-        ? { ...existing, [eggType]: safe }
-        : { ...existing, naatu: safe };
-      const total = eggType
-        ? updatedBreakdown.naatu + updatedBreakdown.kadaknath + updatedBreakdown.other
-        : safe;
+    const prev = storeRef.current;
+    const safe = Math.max(0, Math.round(count || 0));
+    const existing = prev.eggBreakdowns?.[dateISO] || {
+      naatu: prev.eggRecords[dateISO] || 0,
+      kadaknath: 0,
+      other: 0,
+    };
+    const updatedBreakdown: EggBreakdown = eggType
+      ? { ...existing, [eggType]: safe }
+      : { ...existing, naatu: safe };
+    const total = eggType
+      ? updatedBreakdown.naatu + updatedBreakdown.kadaknath + updatedBreakdown.other
+      : safe;
 
-      return {
-        ...prev,
-        eggRecords: { ...prev.eggRecords, [dateISO]: total },
-        eggBreakdowns: {
-          ...(prev.eggBreakdowns || {}),
-          [dateISO]: eggType
-            ? updatedBreakdown
-            : { naatu: safe, kadaknath: 0, other: 0 },
-        },
-        dailyTasks:
-          dateISO === getTodayISO()
-            ? { ...prev.dailyTasks, date: dateISO, eggsDone: total > 0 }
-            : prev.dailyTasks,
-      };
-    });
+    const next: NCareStore = {
+      ...prev,
+      eggRecords: { ...prev.eggRecords, [dateISO]: total },
+      eggBreakdowns: {
+        ...(prev.eggBreakdowns || {}),
+        [dateISO]: eggType
+          ? updatedBreakdown
+          : { naatu: safe, kadaknath: 0, other: 0 },
+      },
+      dailyTasks:
+        dateISO === getTodayISO()
+          ? { ...prev.dailyTasks, date: dateISO, eggsDone: total > 0 }
+          : prev.dailyTasks,
+    };
+    setStore(next);
+    persistAppState(next);
   };
 
   const handleAddIncubator = (record: IncubatorRecord) => {
@@ -456,21 +866,27 @@ export default function App() {
       ...prev,
       incubatorRecords: [record, ...(prev.incubatorRecords || [])],
     }));
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'incubatorRecords', record);
+    }
   };
 
   const handleUpdateIncubatorHatched = (id: string, hatchedCount: number) => {
+    const target = (storeRef.current.incubatorRecords || []).find((r) => r.id === id);
+    if (!target) return;
+    const clamped = Math.min(target.eggsPlaced, Math.max(0, Math.round(hatchedCount)));
+    const updated: IncubatorRecord = {
+      ...target,
+      hatchedCount: clamped,
+      notHatchedCount: Math.max(0, target.eggsPlaced - clamped),
+    };
     setStore((prev) => ({
       ...prev,
-      incubatorRecords: (prev.incubatorRecords || []).map((r) => {
-        if (r.id !== id) return r;
-        const clamped = Math.min(r.eggsPlaced, Math.max(0, Math.round(hatchedCount)));
-        return {
-          ...r,
-          hatchedCount: clamped,
-          notHatchedCount: Math.max(0, r.eggsPlaced - clamped),
-        };
-      }),
+      incubatorRecords: (prev.incubatorRecords || []).map((r) => (r.id === id ? updated : r)),
     }));
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'incubatorRecords', updated);
+    }
   };
 
   const handleDeleteIncubator = (id: string) => {
@@ -478,6 +894,64 @@ export default function App() {
       ...prev,
       incubatorRecords: (prev.incubatorRecords || []).filter((r) => r.id !== id),
     }));
+    if (cloudUser) {
+      void deleteUserSubDoc(cloudUser.uid, 'incubatorRecords', id);
+    }
+  };
+
+  const handleCreateBatchFromHatch = (rec: IncubatorRecord) => {
+    if (rec.hatchedCount <= 0) return;
+    if (rec.createdBatchId) {
+      setSelectedBatchId(rec.createdBatchId);
+      navigate('batch-detail');
+      return;
+    }
+    const breed: BreedKey =
+      rec.eggType === 'kadaknath'
+        ? 'kadaknath'
+        : rec.eggType === 'other'
+          ? 'other'
+          : 'local';
+    const hatchDate = addDaysISO(rec.startDate, 21);
+    const newBatchId = `b-hatch-${Date.now()}`;
+    const labelBreed =
+      rec.eggType === 'kadaknath'
+        ? te ? 'కడక్‌నాథ్' : 'Kadaknath'
+        : rec.eggType === 'other'
+          ? te ? 'ఇతర' : 'Other'
+          : te ? 'నాటు కోడి' : 'Local Naatu';
+    const newBatch: Batch = {
+      id: newBatchId,
+      name: `${labelBreed} ${te ? 'పిల్లలు' : 'Chicks'} (${rec.hatchedCount})`,
+      breed,
+      source: 'own',
+      startDate: hatchDate > getTodayISO() ? getTodayISO() : hatchDate,
+      initialCount: rec.hatchedCount,
+      aliveCount: rec.hatchedCount,
+      costPerChick: 0,
+      expectedSaleDays: getExpectedSaleDays(breed),
+      pricePerBird: 350,
+      completedVaccines: [],
+      deathLogs: [],
+      weightLogs: [],
+    };
+    const updatedRec: IncubatorRecord = { ...rec, createdBatchId: newBatchId };
+    setStore((prev) => ({
+      ...prev,
+      batches: [newBatch, ...prev.batches],
+      incubatorRecords: (prev.incubatorRecords || []).map((r) =>
+        r.id === rec.id ? updatedRec : r
+      ),
+    }));
+    if (cloudUser) {
+      void saveUserBatch(cloudUser.uid, newBatch);
+      void saveUserSubDoc(cloudUser.uid, 'incubatorRecords', updatedRec);
+    }
+    setSelectedBatchId(newBatchId);
+    setVaccineBatchId(newBatchId);
+    setVoiceToast(te ? 'పొదిగిన పిల్లలతో బ్యాచ్ రూపొందించబడింది!' : 'Batch created from hatched chicks!');
+    window.setTimeout(() => setVoiceToast(''), 3000);
+    navigate('batch-detail');
   };
 
   const handleSaveEggBooking = (booking: EggBookingRecord) => {
@@ -485,6 +959,9 @@ export default function App() {
       ...prev,
       eggBookings: [booking, ...(prev.eggBookings || [])].slice(0, 25),
     }));
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'eggBookings', booking);
+    }
     setVoiceToast(
       te ? 'WhatsApp బుకింగ్ సేవ్ అయింది!' : 'WhatsApp booking saved!'
     );
@@ -496,14 +973,29 @@ export default function App() {
       ...prev,
       eggBookings: (prev.eggBookings || []).filter((b) => b.id !== id),
     }));
+    if (cloudUser) {
+      void deleteUserSubDoc(cloudUser.uid, 'eggBookings', id);
+    }
   };
 
   const handleChangeBookingWhatsApp = (phone: string) => {
     setStore((prev) => ({ ...prev, bookingWhatsAppNumber: phone }));
+    if (cloudUser) {
+      void saveUserProfile(cloudUser.uid, storeRef.current.farmerProfile, storeRef.current.settings, {
+        bookingWhatsAppNumber: phone,
+        isPremium: storeRef.current.isPremium,
+      });
+    }
   };
 
   const handleTogglePremium = (next: boolean) => {
     setStore((prev) => ({ ...prev, isPremium: next }));
+    if (cloudUser) {
+      void saveUserProfile(cloudUser.uid, storeRef.current.farmerProfile, storeRef.current.settings, {
+        bookingWhatsAppNumber: storeRef.current.bookingWhatsAppNumber,
+        isPremium: next,
+      });
+    }
   };
 
   const handleAddShopOrder = (order: ShopOrderRecord) => {
@@ -511,6 +1003,9 @@ export default function App() {
       ...prev,
       shopOrders: [order, ...(prev.shopOrders || [])],
     }));
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'shopOrders', order);
+    }
   };
 
   const handleDeleteShopOrder = (id: string) => {
@@ -518,12 +1013,83 @@ export default function App() {
       ...prev,
       shopOrders: (prev.shopOrders || []).filter((o) => o.id !== id),
     }));
+    if (cloudUser) {
+      void deleteUserSubDoc(cloudUser.uid, 'shopOrders', id);
+    }
+  };
+
+  const handlePlaceFeedOrder = (order: ShopOrderRecord) => {
+    handleAddShopOrder(order);
+    const expenseEntry: MoneyEntry = {
+      id: `money-feed-${Date.now()}`,
+      date: order.date,
+      type: 'expense',
+      category: 'feed',
+      amount: order.amount,
+      note: `${te ? 'దాణా ఆర్డర్' : 'Feed Order'}: ${order.productName}`.slice(0, 280),
+    };
+    handleAddMoney(expenseEntry);
+  };
+
+  const handleSubmitMarketRate = (rate: Omit<MarketRateSubmission, 'id' | 'ownerUid'>) => {
+    if (!isSignedInFarmer(cloudUser) || !cloudUser) {
+      setAuthStage('login');
+      return;
+    }
+    void submitMarketRate(rate, cloudUser)
+      .then(() => {
+        setVoiceToast(te ? 'నేటి మార్కెట్ ధర సేవ్ అయింది!' : "Today's local rate submitted!");
+        window.setTimeout(() => setVoiceToast(''), 2500);
+      })
+      .catch(() => {
+        setVoiceToast(te ? 'ధర సేవ్ కాలేదు.' : 'Could not submit rate.');
+        window.setTimeout(() => setVoiceToast(''), 2500);
+      });
+  };
+
+  const handleRateSeller = (sellerUid: string, rating: number, comment: string) => {
+    if (!isSignedInFarmer(cloudUser) || !cloudUser) {
+      setAuthStage('login');
+      return;
+    }
+    void submitSellerRating(sellerUid, rating, comment, cloudUser)
+      .then(() => {
+        setVoiceToast(te ? 'రేటింగ్ సేవ్ అయింది!' : 'Seller rating saved!');
+        window.setTimeout(() => setVoiceToast(''), 2500);
+      })
+      .catch(() => {
+        setVoiceToast(te ? 'రేటింగ్ సేవ్ కాలేదు.' : 'Could not save rating.');
+        window.setTimeout(() => setVoiceToast(''), 2500);
+      });
+  };
+
+  const handleCreateConsultation = (record: ConsultationCase, initialMessage: ConsultationMessage) => {
+    setStore((prev) => ({
+      ...prev,
+      consultations: [record, ...(prev.consultations || [])],
+    }));
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'consultations', record);
+      void saveConsultationMessage(cloudUser.uid, record.id, initialMessage);
+    }
+    setVoiceToast(te ? 'డాక్టర్ కన్సల్టేషన్ బుక్ అయింది!' : 'Doctor consultation booked!');
+    window.setTimeout(() => setVoiceToast(''), 2800);
+  };
+
+  const handleDeleteConsultation = (id: string) => {
+    setStore((prev) => ({
+      ...prev,
+      consultations: (prev.consultations || []).filter((c) => c.id !== id),
+    }));
+    if (cloudUser) {
+      void deleteUserSubDoc(cloudUser.uid, 'consultations', id);
+    }
   };
 
   const handleSaveMarketAd = (ad: MarketAd) => {
     const isEdit = Boolean(editingAdId);
     const prevCloudMatch = cloudAds.find((a) => a.id === ad.id);
-    const canSync = Boolean(cloudUser && cloudUser.emailVerified);
+    const canSync = isSignedInFarmer(cloudUser);
     const enrichedAd: MarketAd = canSync
       ? { ...ad, ownerUid: cloudUser!.uid, isCloud: true, isMine: true }
       : ad;
@@ -585,7 +1151,7 @@ export default function App() {
       ),
     }));
 
-    if (cloudUser && cloudUser.emailVerified && cloudMatch && cloudMatch.ownerUid === cloudUser.uid) {
+    if (isSignedInFarmer(cloudUser) && cloudUser && cloudMatch && cloudMatch.ownerUid === cloudUser.uid) {
       void toggleMarketAdSoldInCloud(adId, nextStatus).catch(() => {
         setVoiceToast(te ? 'లైవ్ అప్‌డేట్ కాలేదు.' : 'Live status update failed.');
         window.setTimeout(() => setVoiceToast(''), 2500);
@@ -601,7 +1167,7 @@ export default function App() {
       marketAds: (prev.marketAds || []).filter((a) => a.id !== adId),
     }));
 
-    if (cloudUser && cloudUser.emailVerified && cloudMatch && cloudMatch.ownerUid === cloudUser.uid) {
+    if (isSignedInFarmer(cloudUser) && cloudUser && cloudMatch && cloudMatch.ownerUid === cloudUser.uid) {
       void deleteMarketAdFromCloud(adId).catch(() => {
         setVoiceToast(te ? 'లైవ్ డిలీట్ కాలేదు.' : 'Live delete failed.');
         window.setTimeout(() => setVoiceToast(''), 2500);
@@ -617,6 +1183,9 @@ export default function App() {
       ...prev,
       moneyEntries: [entry, ...prev.moneyEntries],
     }));
+    if (cloudUser) {
+      void saveUserMoneyEntry(cloudUser.uid, entry);
+    }
   };
 
   const handleDeleteMoney = (id: string) => {
@@ -624,6 +1193,9 @@ export default function App() {
       ...prev,
       moneyEntries: prev.moneyEntries.filter((e) => e.id !== id),
     }));
+    if (cloudUser) {
+      void deleteUserMoneyEntry(cloudUser.uid, id);
+    }
   };
 
   const handleAddUdhar = (record: UdharRecord) => {
@@ -631,58 +1203,58 @@ export default function App() {
       ...prev,
       udharRecords: [record, ...(prev.udharRecords || [])],
     }));
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'udharRecords', record);
+    }
     setVoiceToast(te ? 'ఉధార్ రికార్డు సేవ్ అయింది!' : 'Udhar record saved!');
     window.setTimeout(() => setVoiceToast(''), 2400);
   };
 
   const handleCollectUdhar = (id: string, amount: number, addToIncome: boolean) => {
     const today = getTodayISO();
-    setStore((prev) => {
-      const target = (prev.udharRecords || []).find((u) => u.id === id);
-      if (!target) return prev;
-      const remaining = Math.max(0, target.totalAmount - target.paidAmount);
-      const safeAmt = Math.min(remaining, Math.max(0, Math.round(amount)));
-      if (safeAmt <= 0) return prev;
+    const target = (storeRef.current.udharRecords || []).find((u) => u.id === id);
+    if (!target) return;
+    const remaining = Math.max(0, target.totalAmount - target.paidAmount);
+    const safeAmt = Math.min(remaining, Math.max(0, Math.round(amount)));
+    if (safeAmt <= 0) return;
 
-      const updatedUdhar = (prev.udharRecords || []).map((u) =>
-        u.id === id
-          ? {
-              ...u,
-              paidAmount: u.paidAmount + safeAmt,
-              payments: [
-                ...(u.payments || []),
-                { id: `pay-${Date.now()}`, date: today, amount: safeAmt },
-              ],
-            }
-          : u
-      );
+    const updatedRec: UdharRecord = {
+      ...target,
+      paidAmount: target.paidAmount + safeAmt,
+      payments: [
+        ...(target.payments || []),
+        { id: `pay-${Date.now()}`, date: today, amount: safeAmt },
+      ],
+    };
 
-      const nextMoney = addToIncome
-        ? [
-            {
-              id: `m-ud-${Date.now()}`,
-              date: today,
-              type: 'income' as const,
-              category: 'other' as const,
-              amount: safeAmt,
-              note: te
-                ? `ఉధార్ వసూలు: ${target.customerName}`
-                : `Udhar received: ${target.customerName}`,
-            },
-            ...prev.moneyEntries,
-          ]
-        : prev.moneyEntries;
+    const newMoneyEntry: MoneyEntry | null = addToIncome
+      ? {
+          id: `m-ud-${Date.now()}`,
+          date: today,
+          type: 'income' as const,
+          category: 'other' as const,
+          amount: safeAmt,
+          note: te
+            ? `ఉధార్ వసూలు: ${target.customerName}`
+            : `Udhar received: ${target.customerName}`,
+        }
+      : null;
 
-      return {
-        ...prev,
-        udharRecords: updatedUdhar,
-        moneyEntries: nextMoney,
-      };
-    });
+    setStore((prev) => ({
+      ...prev,
+      udharRecords: (prev.udharRecords || []).map((u) => (u.id === id ? updatedRec : u)),
+      moneyEntries: newMoneyEntry ? [newMoneyEntry, ...prev.moneyEntries] : prev.moneyEntries,
+    }));
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'udharRecords', updatedRec);
+      if (newMoneyEntry) {
+        void saveUserMoneyEntry(cloudUser.uid, newMoneyEntry);
+      }
+    }
     setVoiceToast(
       te
-        ? `₹${Math.round(amount).toLocaleString('en-IN')} వసూలు సేవ్ అయింది!`
-        : `₹${Math.round(amount).toLocaleString('en-IN')} collection saved!`
+        ? `₹${safeAmt.toLocaleString('en-IN')} వసూలు సేవ్ అయింది!`
+        : `₹${safeAmt.toLocaleString('en-IN')} collection saved!`
     );
     window.setTimeout(() => setVoiceToast(''), 2600);
   };
@@ -692,6 +1264,9 @@ export default function App() {
       ...prev,
       udharRecords: (prev.udharRecords || []).filter((u) => u.id !== id),
     }));
+    if (cloudUser) {
+      void deleteUserSubDoc(cloudUser.uid, 'udharRecords', id);
+    }
   };
 
   const handleAddFeedStock = (
@@ -702,36 +1277,41 @@ export default function App() {
   ) => {
     const today = getTodayISO();
     const safeKg = Math.max(0.5, Number(kg) || 0);
-    setStore((prev) => {
-      const alive = prev.batches.reduce((s, b) => s + b.aliveCount, 0);
-      const defaultDaily = Math.max(1, Number(((alive || 50) * 0.095).toFixed(1)));
-      const cur = prev.feedStock;
-      const nextStock = {
-        currentKg: Number(((cur?.currentKg || 0) + safeKg).toFixed(1)),
-        dailyUseKg: cur?.dailyUseKg || defaultDaily,
-        lowStockAlertDays: cur?.lowStockAlertDays || 5,
-        lastUpdatedDate: today,
-        logs: [
-          { id: `fs-${Date.now()}`, date: today, type: 'add' as const, kg: safeKg, note },
-          ...(cur?.logs || []),
-        ].slice(0, 30),
-      };
-      const nextMoney =
-        addExpense && costRs > 0
-          ? [
-              {
-                id: `m-fs-${Date.now()}`,
-                date: today,
-                type: 'expense' as const,
-                category: 'feed' as const,
-                amount: Math.round(costRs),
-                note: note || (te ? `దాణా +${safeKg} kg` : `Feed +${safeKg} kg`),
-              },
-              ...prev.moneyEntries,
-            ]
-          : prev.moneyEntries;
-      return { ...prev, feedStock: nextStock, moneyEntries: nextMoney };
-    });
+    const prev = storeRef.current;
+    const alive = prev.batches.reduce((s, b) => s + b.aliveCount, 0);
+    const defaultDaily = Math.max(1, Number(((alive || 50) * 0.095).toFixed(1)));
+    const cur = prev.feedStock;
+    const nextStock = {
+      currentKg: Number(((cur?.currentKg || 0) + safeKg).toFixed(1)),
+      dailyUseKg: cur?.dailyUseKg || defaultDaily,
+      lowStockAlertDays: cur?.lowStockAlertDays || 5,
+      lastUpdatedDate: today,
+      logs: [
+        { id: `fs-${Date.now()}`, date: today, type: 'add' as const, kg: safeKg, note },
+        ...(cur?.logs || []),
+      ].slice(0, 30),
+    };
+    const newExp: MoneyEntry | null =
+      addExpense && costRs > 0
+        ? {
+            id: `m-fs-${Date.now()}`,
+            date: today,
+            type: 'expense' as const,
+            category: 'feed' as const,
+            amount: Math.round(costRs),
+            note: note || (te ? `దాణా +${safeKg} kg` : `Feed +${safeKg} kg`),
+          }
+        : null;
+    const next: NCareStore = {
+      ...prev,
+      feedStock: nextStock,
+      moneyEntries: newExp ? [newExp, ...prev.moneyEntries] : prev.moneyEntries,
+    };
+    setStore(next);
+    persistAppState(next);
+    if (cloudUser && newExp) {
+      void saveUserMoneyEntry(cloudUser.uid, newExp);
+    }
     setVoiceToast(te ? `+${safeKg} kg దాణా స్టాక్ సేవ్ అయింది!` : `+${safeKg} kg feed added!`);
     window.setTimeout(() => setVoiceToast(''), 2400);
   };
@@ -739,58 +1319,58 @@ export default function App() {
   const handleUseFeedStock = (kg: number, note: string) => {
     const today = getTodayISO();
     const safeKg = Math.max(0.5, Number(kg) || 0);
-    setStore((prev) => {
-      const alive = prev.batches.reduce((s, b) => s + b.aliveCount, 0);
-      const defaultDaily = Math.max(1, Number(((alive || 50) * 0.095).toFixed(1)));
-      const cur = prev.feedStock;
-      const nextKg = Math.max(0, Number(((cur?.currentKg || 0) - safeKg).toFixed(1)));
-      return {
-        ...prev,
-        feedStock: {
-          currentKg: nextKg,
-          dailyUseKg: cur?.dailyUseKg || defaultDaily,
-          lowStockAlertDays: cur?.lowStockAlertDays || 5,
-          lastUpdatedDate: today,
-          logs: [
-            { id: `fs-${Date.now()}`, date: today, type: 'use' as const, kg: safeKg, note },
-            ...(cur?.logs || []),
-          ].slice(0, 30),
-        },
-      };
-    });
+    const prev = storeRef.current;
+    const alive = prev.batches.reduce((s, b) => s + b.aliveCount, 0);
+    const defaultDaily = Math.max(1, Number(((alive || 50) * 0.095).toFixed(1)));
+    const cur = prev.feedStock;
+    const nextKg = Math.max(0, Number(((cur?.currentKg || 0) - safeKg).toFixed(1)));
+    const next: NCareStore = {
+      ...prev,
+      feedStock: {
+        currentKg: nextKg,
+        dailyUseKg: cur?.dailyUseKg || defaultDaily,
+        lowStockAlertDays: cur?.lowStockAlertDays || 5,
+        lastUpdatedDate: today,
+        logs: [
+          { id: `fs-${Date.now()}`, date: today, type: 'use' as const, kg: safeKg, note },
+          ...(cur?.logs || []),
+        ].slice(0, 30),
+      },
+    };
+    setStore(next);
+    persistAppState(next);
     setVoiceToast(te ? `-${safeKg} kg దాణా తగ్గించబడింది!` : `-${safeKg} kg feed deducted!`);
     window.setTimeout(() => setVoiceToast(''), 2400);
   };
 
   const handleUpdateFeedStockSettings = (dailyUseKg: number, lowStockAlertDays: number) => {
     const today = getTodayISO();
-    setStore((prev) => {
-      const cur = prev.feedStock;
-      return {
-        ...prev,
-        feedStock: {
-          currentKg: cur?.currentKg || 0,
-          dailyUseKg: Math.max(0.5, Number(dailyUseKg.toFixed(1))),
-          lowStockAlertDays: Math.max(1, Math.round(lowStockAlertDays)),
-          lastUpdatedDate: today,
-          logs: cur?.logs || [],
-        },
-      };
-    });
+    const prev = storeRef.current;
+    const cur = prev.feedStock;
+    const next: NCareStore = {
+      ...prev,
+      feedStock: {
+        currentKg: cur?.currentKg || 0,
+        dailyUseKg: Math.max(0.5, Number(dailyUseKg.toFixed(1))),
+        lowStockAlertDays: Math.max(1, Math.round(lowStockAlertDays)),
+        lastUpdatedDate: today,
+        logs: cur?.logs || [],
+      },
+    };
+    setStore(next);
+    persistAppState(next);
   };
 
   const handleToggleSaveAd = (adId: string) => {
-    const current = store.savedAdIds || [];
-    const exists = current.includes(adId);
-    setStore((prev) => {
-      const prevIds = prev.savedAdIds || [];
-      return {
-        ...prev,
-        savedAdIds: prevIds.includes(adId)
-          ? prevIds.filter((id) => id !== adId)
-          : [adId, ...prevIds],
-      };
-    });
+    const prev = storeRef.current;
+    const prevIds = prev.savedAdIds || [];
+    const exists = prevIds.includes(adId);
+    const next: NCareStore = {
+      ...prev,
+      savedAdIds: exists ? prevIds.filter((id) => id !== adId) : [adId, ...prevIds],
+    };
+    setStore(next);
+    persistAppState(next);
     setVoiceToast(
       exists
         ? te ? 'సేవ్ చేసిన జాబితా నుండి తీసివేయబడింది' : 'Removed from Saved'
@@ -800,11 +1380,13 @@ export default function App() {
   };
 
   const handleReportAd = (adId: string) => {
-    setStore((prev) => {
-      const current = prev.reportedAdIds || [];
-      if (current.includes(adId)) return prev;
-      return { ...prev, reportedAdIds: [...current, adId] };
-    });
+    const prev = storeRef.current;
+    const current = prev.reportedAdIds || [];
+    if (!current.includes(adId)) {
+      const next: NCareStore = { ...prev, reportedAdIds: [...current, adId] };
+      setStore(next);
+      persistAppState(next);
+    }
     setVoiceToast(
       te ? 'రిపోర్ట్ నమోదు అయింది. జాగ్రత్తగా వ్యవహరించండి.' : 'Report noted. Please trade safely.'
     );
@@ -815,38 +1397,43 @@ export default function App() {
     if (!pendingScan) return;
     const record: ScanHistoryRecord = {
       id: `scan-${Date.now()}`,
-      date: getTodayISO(),
+      date: pendingScan.date || getTodayISO(),
       scanType,
+      ...(pendingScan.batchId ? { batchId: pendingScan.batchId } : {}),
+      ...(pendingScan.batchName ? { batchName: pendingScan.batchName } : {}),
+      ...(pendingScan.symptoms && pendingScan.symptoms.length > 0
+        ? { symptoms: pendingScan.symptoms }
+        : {}),
+      ...(pendingScan.symptomNotes ? { symptomNotes: pendingScan.symptomNotes } : {}),
       photoDataUrl: pendingScan.photoDataUrl,
       result: pendingScan.result,
     };
     setStore((prev) => ({
       ...prev,
-      scanHistory: [record, ...prev.scanHistory].slice(0, 20),
+      scanHistory: [record, ...prev.scanHistory].slice(0, 30),
     }));
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'scanHistory', record);
+    }
     setPendingScan((prev) => (prev ? { ...prev, alreadySaved: true } : null));
   };
 
   const handleUpdateSettings = (settings: NCareSettings) => {
     setStore((prev) => ({ ...prev, settings }));
-  };
-
-  const handleResetSample = () => {
-    const sample = createInitialNCareStore();
-    setStore({ ...sample, marketAds: createInitialMarketAds(), settings: store.settings });
-    navigate('home');
+    if (cloudUser) {
+      void saveUserProfile(cloudUser.uid, storeRef.current.farmerProfile, settings, {
+        bookingWhatsAppNumber: storeRef.current.bookingWhatsAppNumber,
+        isPremium: storeRef.current.isPremium,
+      });
+    }
   };
 
   const handleClearAll = () => {
-    setStore({
-      batches: [],
-      eggRecords: {},
-      marketAds: [],
-      moneyEntries: [],
-      scanHistory: [],
-      dailyTasks: { date: getTodayISO(), feedDone: false, waterDone: false, eggsDone: false },
-      settings: store.settings,
-    });
+    const empty = createEmptyNCareStore(storeRef.current.settings.language);
+    setStore({ ...empty, farmerProfile: storeRef.current.farmerProfile, settings: storeRef.current.settings });
+    if (cloudUser) {
+      persistAppState(empty);
+    }
   };
 
   const handleSaveVaccineReminder = (reminder: VaccineReminder) => {
@@ -859,6 +1446,9 @@ export default function App() {
           : [reminder, ...existing];
       return { ...prev, vaccineReminders: next };
     });
+    if (cloudUser) {
+      void saveUserSubDoc(cloudUser.uid, 'vaccineReminders', reminder);
+    }
   };
 
   const handleRemoveVaccineReminder = (reminderId: string) => {
@@ -866,11 +1456,24 @@ export default function App() {
       ...prev,
       vaccineReminders: (prev.vaccineReminders || []).filter((r) => r.id !== reminderId),
     }));
+    if (cloudUser) {
+      void deleteUserSubDoc(cloudUser.uid, 'vaccineReminders', reminderId);
+    }
   };
 
-  // Compute upcoming vaccine alerts for the Bell popover
+  // Monthly AI scan usage for Free tier limit (3 scans/month)
+  const currentMonthPrefix = getTodayISO().slice(0, 7);
+  const scansUsedThisMonth = store.scanHistory.filter((s) =>
+    (s.date || '').startsWith(currentMonthPrefix)
+  ).length;
+
+  // Unified Alerts List for Notification Bell with "Overdue" Red Badge
   const dueAlerts = store.batches.flatMap((b) =>
-    NCARE_VACCINE_PLAN.filter((v) => !b.completedVaccines.includes(v.day))
+    getEffectiveVaccineSchedule(b)
+      .filter((v) => {
+        const status = getVaccineItemStatus(b, v.day);
+        return status === 'overdue' || status === 'due-today' || status === 'upcoming';
+      })
       .map((v) => {
         const rem = (store.vaccineReminders || []).find(
           (r) => r.id === `${b.id}:${v.day}` && r.enabled
@@ -886,11 +1489,119 @@ export default function App() {
       .filter((a) => a.diff <= 7)
   );
 
+  const overdueUdharAlerts = (store.udharRecords || []).filter(
+    (u) => u.totalAmount - u.paidAmount > 0 && u.dueDate && daysDiffFromToday(u.dueDate) < 0
+  );
+  const mortalitySpikeAlerts = getAllMortalityAlerts(store.batches);
+  const overdueEqCount = getOverdueEquipmentCount(store.equipmentItems || []);
+  const hatchAlerts = getUrgentHomeHatchAlerts(store);
+  const totalAliveBirds = store.batches.reduce((s, b) => s + b.aliveCount, 0);
+  const feedAlertSummary = getFeedStockSummary(store.feedStock, totalAliveBirds);
+  const hasLowFeedAlert =
+    feedAlertSummary.isSet &&
+    (feedAlertSummary.level === 'low' || feedAlertSummary.level === 'critical');
+
+  const todayISO = getTodayISO();
+  const yesterdayISO = addDaysISO(todayISO, -1);
+  const missingEggTwoDays =
+    store.batches.length > 0 &&
+    Object.keys(store.eggRecords || {}).length > 0 &&
+    !(store.eggRecords[todayISO] > 0) &&
+    !(store.eggRecords[yesterdayISO] > 0);
+
+  const unifiedAlerts: Array<{
+    id: string;
+    title: string;
+    badge: string;
+    isOverdue: boolean;
+    onClick: () => void;
+  }> = [
+    ...dueAlerts.map((a, idx) => ({
+      id: `vac-${a.batchId}-${idx}`,
+      title: `${a.batchName} · ${a.vaccineName}${a.remindTime ? ` (${formatTime12h(a.remindTime)})` : ''}`,
+      badge:
+        a.diff < 0
+          ? te ? 'ఆలస్యం' : 'Overdue'
+          : a.diff === 0
+            ? te ? 'ఈరోజు' : 'Today'
+            : `${a.diff}d`,
+      isOverdue: a.diff < 0,
+      onClick: () => {
+        setVaccineBatchId(a.batchId);
+        navigate('vaccines');
+      },
+    })),
+    ...overdueUdharAlerts.map((u) => ({
+      id: `ud-${u.id}`,
+      title: te
+        ? `ఉధార్ గడువు: ${u.customerName} (₹${u.totalAmount - u.paidAmount})`
+        : `Due overdue: ${u.customerName} (₹${u.totalAmount - u.paidAmount})`,
+      badge: te ? 'ఆలస్యం' : 'Overdue',
+      isOverdue: true,
+      onClick: () => navigate('money'),
+    })),
+    ...mortalitySpikeAlerts.map((m) => ({
+      id: `mort-${m.batchId}`,
+      title: te
+        ? `మరణాల హెచ్చరిక: ${m.batchName} — వెంటనే 1962 కు కాల్ చేయండి`
+        : `Mortality alert: ${m.batchName} — Call 1962`,
+      badge: te ? 'అత్యవసరం' : 'Overdue',
+      isOverdue: true,
+      onClick: () => navigate('mortality'),
+    })),
+    ...(overdueEqCount > 0
+      ? [
+          {
+            id: 'eq-overdue',
+            title: te
+              ? `${overdueEqCount} ఫీడర్/డ్రింకర్ శుభ్రత ఆలస్యం`
+              : `${overdueEqCount} feeder/drinker cleaning overdue`,
+            badge: te ? 'ఆలస్యం' : 'Overdue',
+            isOverdue: true,
+            onClick: () => navigate('farm-care'),
+          },
+        ]
+      : []),
+    ...(missingEggTwoDays
+      ? [
+          {
+            id: 'egg-missing',
+            title: te ? 'ఈరోజు గుడ్ల ఎంట్రీ చేయలేదు (2 రోజులు)' : 'No egg entry for 2 consecutive days',
+            badge: te ? 'రిమైండర్' : 'Due',
+            isOverdue: true,
+            onClick: () => navigate('eggs'),
+          },
+        ]
+      : []),
+    ...(hasLowFeedAlert
+      ? [
+          {
+            id: 'feed-low',
+            title: te
+              ? `దాణా తక్కువ: ${feedAlertSummary.currentKg.toFixed(1)} kg`
+              : `Low feed stock: ${feedAlertSummary.currentKg.toFixed(1)} kg`,
+            badge: te ? 'దాణా' : 'Low',
+            isOverdue: feedAlertSummary.level === 'critical',
+            onClick: () => navigate('feed'),
+          },
+        ]
+      : []),
+    ...hatchAlerts.map((h) => ({
+      id: `hatch-${h.id}`,
+      title: te ? h.titleTe : h.titleEn,
+      badge: te ? h.badgeTe : h.badgeEn,
+      isOverdue: false,
+      onClick: () => navigate(h.targetScreen),
+    })),
+  ];
+
+  const overdueTotalCount = unifiedAlerts.filter((a) => a.isOverdue).length;
+
   const activeBatch =
     store.batches.find((b) => b.id === selectedBatchId) || store.batches[0];
-  const totalAliveBirds = store.batches.reduce((s, b) => s + b.aliveCount, 0);
 
-  const isHomeActive = screen === 'home' || screen === 'feed' || screen === 'settings';
+  const isHomeActive =
+    screen === 'home' || screen === 'feed' || screen === 'settings' || screen === 'farm-care';
   const isBatchActive =
     screen === 'batches' ||
     screen === 'batch-detail' ||
@@ -1025,7 +1736,7 @@ export default function App() {
                   <span className="text-[#FF7A00]">Farms</span>
                 </p>
                 <p className="truncate text-[9.5px] font-bold text-[#14532D]">
-                  Nattu Kodi Care / నాటుకోడి కేర్
+                  {t(language, 'appSubtitle')}
                 </p>
               </div>
             </button>
@@ -1034,7 +1745,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setShowVoice(true)}
-                aria-label={te ? 'తెలుగు వాయిస్ ఎంట్రీ' : 'Telugu Voice Entry'}
+                aria-label={t(language, 'voiceHelper')}
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FF7A00] text-white shadow-xs"
               >
                 <Mic className="h-4 w-4" />
@@ -1044,7 +1755,7 @@ export default function App() {
                 onClick={toggleLanguage}
                 className="min-h-[30px] rounded-lg border border-[#14532D]/20 bg-white px-2 text-[10.5px] font-extrabold text-[#14532D]"
               >
-                {te ? 'TE' : 'EN'}
+                {te ? 'EN' : 'తెలుగు'}
               </button>
               <button
                 type="button"
@@ -1053,9 +1764,13 @@ export default function App() {
                 className="relative flex h-8 w-8 items-center justify-center rounded-full border border-[#EAE0C8] bg-white text-[#14532D]"
               >
                 <Bell className="h-4 w-4" />
-                {dueAlerts.length > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#FF7A00] text-[8.5px] font-bold text-white">
-                    {dueAlerts.length}
+                {unifiedAlerts.length > 0 && (
+                  <span
+                    className={`absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[8.5px] font-extrabold text-white shadow-xs ${
+                      overdueTotalCount > 0 ? 'bg-[#DC2626]' : 'bg-[#FF7A00]'
+                    }`}
+                  >
+                    {unifiedAlerts.length}
                   </span>
                 )}
               </button>
@@ -1063,36 +1778,48 @@ export default function App() {
           </div>
 
           {showAlerts && (
-            <div className="mt-2 rounded-2xl border border-[#EAE0C8] bg-white p-3 shadow-lg">
-              <p className="text-xs font-bold text-[#14532D]">
-                {te ? 'రాబోయే టీకా రిమైండర్లు' : 'Upcoming Vaccine Alerts'}
-              </p>
-              {dueAlerts.length === 0 ? (
-                <p className="mt-1 text-xs text-[#4B5C50]">
-                  {te ? 'ఈ వారం పెండింగ్ టీకాలు లేవు.' : 'No vaccines due this week.'}
+            <div className="mt-2 max-h-[60vh] overflow-y-auto rounded-2xl border border-[#EAE0C8] bg-white p-3 shadow-lg">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-[#14532D]">
+                  {te ? 'అన్ని అలర్ట్‌లు & రిమైండర్లు' : 'All Farm Alerts'}
+                </p>
+                {overdueTotalCount > 0 && (
+                  <span className="rounded-md bg-[#DC2626] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                    {te ? `ఆలస్యం (${overdueTotalCount})` : `Overdue (${overdueTotalCount})`}
+                  </span>
+                )}
+              </div>
+              {unifiedAlerts.length === 0 ? (
+                <p className="mt-1.5 text-xs text-[#4B5C50]">
+                  {te ? 'ప్రస్తుతం పెండింగ్ అలర్ట్‌లు లేవు 🎉' : 'No pending alerts right now 🎉'}
                 </p>
               ) : (
-                <ul className="mt-1.5 space-y-1.5">
-                  {dueAlerts.slice(0, 4).map((a, idx) => (
-                    <li key={idx}>
+                <ul className="mt-2 space-y-1.5">
+                  {unifiedAlerts.slice(0, 12).map((a) => (
+                    <li key={a.id}>
                       <button
                         type="button"
                         onClick={() => {
-                          setVaccineBatchId(a.batchId);
-                          navigate('vaccines');
+                          setShowAlerts(false);
+                          a.onClick();
                         }}
-                        className="flex w-full items-center justify-between rounded-xl bg-[#FFF8E1] px-2.5 py-2 text-left text-xs"
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs ${
+                          a.isOverdue
+                            ? 'border-[#FCA5A5] bg-[#FEF2F2]'
+                            : 'border-[#EAE0C8] bg-[#FFF8E1]'
+                        }`}
                       >
-                        <span className="font-bold text-[#1A1F1C]">
-                          {a.batchName} · {a.vaccineName}
-                          {a.remindTime ? ` (🔔 ${formatTime12h(a.remindTime)})` : ''}
+                        <span className="min-w-0 truncate font-bold text-[#1A1F1C]">
+                          {a.title}
                         </span>
-                        <span className="font-bold text-[#FF7A00]">
-                          {a.diff < 0
-                            ? te ? 'పెండింగ్' : 'Due'
-                            : a.diff === 0
-                              ? te ? 'ఈరోజు' : 'Today'
-                              : `${a.diff}d`}
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                            a.isOverdue
+                              ? 'bg-[#DC2626] text-white'
+                              : 'bg-[#FFEDD5] text-[#C2410C]'
+                          }`}
+                        >
+                          {a.badge}
                         </span>
                       </button>
                     </li>
@@ -1108,13 +1835,7 @@ export default function App() {
         <main className={hasCustomHeader ? '' : 'px-3.5 pb-24 pt-3'}>
           {!hasCustomHeader && (
             <>
-              <OfflineBanner
-                message={
-                  te
-                    ? 'ఆఫ్‌లైన్ మోడ్ — అన్ని రికార్డులు ఫోన్‌లో సేవ్ అవుతాయి.'
-                    : 'Offline mode — Saved data works without internet.'
-                }
-              />
+              <OfflineBanner message={t(language, 'offlineSaved')} />
 
               <div className="mb-2 empty:hidden">
                 <PWAInstallButton
@@ -1159,6 +1880,7 @@ export default function App() {
             <BatchDetailScreen
               batch={activeBatch}
               language={language}
+              feedPricePerKg={store.settings.feedPricePerKg}
               onBack={() => navigate('batches')}
               onOpenVaccines={(id) => {
                 setVaccineBatchId(id);
@@ -1198,6 +1920,13 @@ export default function App() {
           {screen === 'vet-locator' && (
             <VetLocatorScreen
               language={language}
+              batches={store.batches}
+              consultations={store.consultations || []}
+              currentUid={cloudUser?.uid}
+              farmerName={store.farmerProfile?.name || 'Farmer'}
+              onRequireLogin={handleCloudSignIn}
+              onCreateConsultation={handleCreateConsultation}
+              onDeleteConsultation={handleDeleteConsultation}
               onBack={() => navigate('home')}
             />
           )}
@@ -1206,11 +1935,26 @@ export default function App() {
             <PlansAndShopScreen
               language={language}
               isPremium={Boolean(store.isPremium)}
+              scansUsedThisMonth={scansUsedThisMonth}
               shopOrders={store.shopOrders || []}
               onBack={() => navigate('home')}
               onTogglePremium={handleTogglePremium}
               onAddShopOrder={handleAddShopOrder}
               onDeleteShopOrder={handleDeleteShopOrder}
+            />
+          )}
+
+          {screen === 'farm-care' && (
+            <FarmCareScreen
+              language={language}
+              batches={store.batches}
+              equipmentItems={store.equipmentItems || []}
+              biosecurityChecklist={store.biosecurityChecklist}
+              predatorLogs={store.predatorLogs || []}
+              onBack={() => navigate('home')}
+              onSaveEquipment={handleSaveEquipment}
+              onSaveBiosecurity={handleSaveBiosecurity}
+              onSavePredatorLogs={handleSavePredatorLogs}
             />
           )}
 
@@ -1221,59 +1965,114 @@ export default function App() {
               language={language}
               farmerProfile={store.farmerProfile}
               reminders={store.vaccineReminders || []}
+              vaccineStock={store.vaccineStock || []}
               onSaveReminder={handleSaveVaccineReminder}
               onRemoveReminder={handleRemoveVaccineReminder}
               onToggleVaccine={handleToggleVaccine}
+              onMarkVaccineDone={handleMarkVaccineDone}
+              onAnswerMareksHatchery={handleAnswerMareksHatchery}
+              onUpdateBatchSchedule={handleUpdateBatchSchedule}
+              onSaveVaccineStock={handleSaveVaccineStock}
+              onDeleteVaccineStock={handleDeleteVaccineStock}
             />
           )}
 
           {screen === 'feed' && (
             <NCareFeedCalculator
+              batches={store.batches}
               defaultBirds={totalAliveBirds}
               defaultPricePerKg={store.settings.feedPricePerKg}
               feedStock={store.feedStock}
+              shopOrders={store.shopOrders || []}
               language={language}
               onAddStock={handleAddFeedStock}
               onUseStock={handleUseFeedStock}
               onUpdateStockSettings={handleUpdateFeedStockSettings}
+              onPlaceFeedOrder={handlePlaceFeedOrder}
+              onDeleteShopOrder={handleDeleteShopOrder}
             />
           )}
 
           {screen === 'ai-doctor' && (
             <AIDoctorHome
               language={language}
+              batches={store.batches}
               history={store.scanHistory}
               onStartScan={(type) => {
                 setScanType(type);
                 navigate('ai-scan-camera');
               }}
               onOpenOfflineCheck={() => navigate('offline-check')}
+              onOpenVetLocator={() => navigate('vet-locator')}
               onOpenHistoryItem={(item) => {
                 setScanType(item.scanType);
                 setPendingScan({
                   photoDataUrl: item.photoDataUrl,
                   result: item.result,
                   alreadySaved: true,
+                  date: item.date,
+                  batchId: item.batchId,
+                  batchName: item.batchName,
+                  symptoms: item.symptoms,
+                  symptomNotes: item.symptomNotes,
                 });
                 navigate('ai-scan-result');
               }}
-              onDeleteHistoryItem={(id) =>
+              onDeleteHistoryItem={(id) => {
                 setStore((prev) => ({
                   ...prev,
                   scanHistory: prev.scanHistory.filter((item) => item.id !== id),
-                }))
-              }
+                }));
+                if (cloudUser) {
+                  void deleteUserSubDoc(cloudUser.uid, 'scanHistory', id);
+                }
+              }}
             />
           )}
 
           {screen === 'ai-scan-camera' && (
             <AIScanCameraScreen
               scanType={scanType}
+              batches={store.batches}
+              defaultBatchId={selectedBatchId}
+              isPremium={Boolean(store.isPremium)}
+              scansUsedThisMonth={scansUsedThisMonth}
               language={language}
               onBack={() => navigate('ai-doctor')}
               onOfflineCheck={() => navigate('offline-check')}
-              onScanComplete={(photoDataUrl, result) => {
-                setPendingScan({ photoDataUrl, result, alreadySaved: false });
+              onOpenPlans={() => navigate('plans-shop')}
+              onScanComplete={(photoDataUrl, result, meta) => {
+                const scanDate = getTodayISO();
+                const autoRecord: ScanHistoryRecord = {
+                  id: `scan-${Date.now()}`,
+                  date: scanDate,
+                  scanType,
+                  ...(meta.batchId ? { batchId: meta.batchId } : {}),
+                  ...(meta.batchName ? { batchName: meta.batchName } : {}),
+                  ...(meta.symptoms && meta.symptoms.length > 0
+                    ? { symptoms: meta.symptoms }
+                    : {}),
+                  ...(meta.symptomNotes ? { symptomNotes: meta.symptomNotes } : {}),
+                  photoDataUrl,
+                  result,
+                };
+                setStore((prev) => ({
+                  ...prev,
+                  scanHistory: [autoRecord, ...prev.scanHistory].slice(0, 30),
+                }));
+                if (cloudUser) {
+                  void saveUserSubDoc(cloudUser.uid, 'scanHistory', autoRecord);
+                }
+                setPendingScan({
+                  photoDataUrl,
+                  result,
+                  alreadySaved: true,
+                  date: scanDate,
+                  batchId: meta.batchId,
+                  batchName: meta.batchName,
+                  symptoms: meta.symptoms,
+                  symptomNotes: meta.symptomNotes,
+                });
                 navigate('ai-scan-result');
               }}
             />
@@ -1283,10 +2082,16 @@ export default function App() {
             <AIScanResultScreen
               photoDataUrl={pendingScan.photoDataUrl}
               result={pendingScan.result}
+              scanType={scanType}
+              batchName={pendingScan.batchName}
+              scanDate={pendingScan.date}
+              symptoms={pendingScan.symptoms}
+              symptomNotes={pendingScan.symptomNotes}
               alreadySaved={pendingScan.alreadySaved}
               language={language}
               onSave={handleSaveScanToHistory}
               onScanAgain={() => navigate('ai-scan-camera')}
+              onOpenVetLocator={() => navigate('vet-locator')}
             />
           )}
 
@@ -1294,6 +2099,7 @@ export default function App() {
             <OfflineDiseaseCheckScreen
               language={language}
               onBack={() => navigate('ai-doctor')}
+              onOpenVetLocator={() => navigate('vet-locator')}
             />
           )}
 
@@ -1303,14 +2109,22 @@ export default function App() {
               eggBreakdowns={store.eggBreakdowns || {}}
               incubatorRecords={store.incubatorRecords || []}
               eggPriceEach={store.settings.eggPriceEach}
+              layingHensCount={store.settings.layingHensCount || 0}
               language={language}
               farmerProfile={store.farmerProfile}
               eggBookings={store.eggBookings || []}
-              bookingWhatsAppNumber={store.bookingWhatsAppNumber || '9848012345'}
+              bookingWhatsAppNumber={store.bookingWhatsAppNumber || ''}
               onSaveEggBreakdown={handleSaveEggBreakdown}
+              onChangeLayingHens={(count) =>
+                handleUpdateSettings({
+                  ...storeRef.current.settings,
+                  layingHensCount: count,
+                })
+              }
               onAddIncubator={handleAddIncubator}
               onUpdateIncubatorHatched={handleUpdateIncubatorHatched}
               onDeleteIncubator={handleDeleteIncubator}
+              onCreateBatchFromHatch={handleCreateBatchFromHatch}
               onSaveEggBooking={handleSaveEggBooking}
               onDeleteEggBooking={handleDeleteEggBooking}
               onChangeBookingWhatsApp={handleChangeBookingWhatsApp}
@@ -1337,9 +2151,9 @@ export default function App() {
               ads={marketAds}
               savedAdIds={store.savedAdIds || []}
               language={language}
-              cloudSignedIn={Boolean(cloudUser && cloudUser.emailVerified)}
+              cloudSignedIn={farmerSignedIn}
               cloudAdsCount={cloudAds.length}
-              cloudSigningIn={cloudSigningIn}
+              cloudSigningIn={false}
               cloudError={cloudError}
               currentUid={cloudUser?.uid}
               farmerProfile={store.farmerProfile}
@@ -1358,6 +2172,9 @@ export default function App() {
               }}
               approvedFarms={approvedFarms}
               onOpenOwnerSell={() => navigate('owner-sell')}
+              marketRates={marketRates}
+              sellerRatings={sellerRatings}
+              onSubmitMarketRate={handleSubmitMarketRate}
             />
           )}
 
@@ -1367,6 +2184,10 @@ export default function App() {
               isSaved={(store.savedAdIds || []).includes(activeAd.id)}
               isReported={(store.reportedAdIds || []).includes(activeAd.id)}
               language={language}
+              currentUid={cloudUser?.uid}
+              cloudSignedIn={farmerSignedIn}
+              sellerRatings={sellerRatings}
+              onRateSeller={handleRateSeller}
               onToggleSave={() => handleToggleSaveAd(activeAd.id)}
               onReport={() => handleReportAd(activeAd.id)}
               onBack={() => navigate(adDetailBackScreen)}
@@ -1401,7 +2222,8 @@ export default function App() {
               language={language}
               editingAd={editingAd}
               farmerProfile={store.farmerProfile}
-              isCloudSignedIn={Boolean(cloudUser && cloudUser.emailVerified)}
+              isCloudSignedIn={farmerSignedIn}
+              onOpenLogin={handleCloudSignIn}
               onBack={() => {
                 setEditingAdId(null);
                 navigate('market');
@@ -1442,6 +2264,7 @@ export default function App() {
               language={language}
               farmerProfile={store.farmerProfile}
               onBack={() => navigate('home')}
+              onOpenLogin={() => setAuthStage('login')}
             />
           )}
 
@@ -1451,23 +2274,27 @@ export default function App() {
               settings={store.settings}
               farmerProfile={store.farmerProfile}
               onChangeSettings={handleUpdateSettings}
+              onUpdateProfile={handleUpdateProfile}
               onRestoreStore={(next) => {
                 setStore(next);
+                persistAppState(next);
                 setVoiceToast(te ? 'బ్యాకప్ రీస్టోర్ అయింది!' : 'Backup restored!');
                 window.setTimeout(() => setVoiceToast(''), 2800);
               }}
               onNavigate={navigate}
-              onResetSample={handleResetSample}
               onClearAll={handleClearAll}
+              onDeleteAccount={() => void handleDeleteAccount()}
               onOpenLogin={() => setAuthStage('login')}
-              onReplaySplash={() => setAuthStage('splash')}
+              onReplaySplash={() => {
+                setSplashDone(false);
+                setAuthStage('splash');
+              }}
               onLogout={() => setShowLogoutConfirm(true)}
             />
           )}
         </main>
 
-        {/* White 5-Tab Bottom Navigation with Orange Center AI Doctor Button (hidden on Screen 12 which uses exact 4-tab bar) */}
-        {screen !== 'settings' && (
+        {/* Unified 5-Tab Bottom Navigation: Home, Batch, AI Doctor (Stethoscope), Market, Money */}
         <nav
           aria-label="Bottom Navigation"
           className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-white pb-safe shadow-[0_-4px_18px_rgba(20,83,45,0.08)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
@@ -1488,7 +2315,7 @@ export default function App() {
                 }`}
               />
               <span className={`text-[9.5px] ${isHomeActive ? 'font-extrabold' : 'font-bold'}`}>
-                {te ? 'హోమ్' : 'Home'}
+                {t(language, 'navHome')}
               </span>
               {isHomeActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
             </button>
@@ -1508,30 +2335,28 @@ export default function App() {
                 }`}
               />
               <span className={`text-[9.5px] ${isBatchActive ? 'font-extrabold' : 'font-bold'}`}>
-                Batch
+                {t(language, 'navBatch')}
               </span>
               {isBatchActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
             </button>
 
-            {/* Elevated Orange Center AI Doctor Button with real PNG icon */}
+            {/* Elevated Orange Center AI Doctor Button with Stethoscope icon */}
             <button
               type="button"
               onClick={() => navigate('ai-doctor')}
               className="flex flex-col items-center justify-center"
             >
               <div
-                className={`-mt-5 flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border-[3px] border-white bg-[#FFF3E0] shadow-[0_5px_14px_rgba(255,122,0,0.38)] ring-2 ${
-                  isAIActive ? 'ring-[#14532D]' : 'ring-[#FF7A00]/75'
+                className={`-mt-5 flex h-12 w-12 items-center justify-center rounded-full border-[3px] border-white shadow-[0_5px_14px_rgba(255,122,0,0.38)] ring-2 ${
+                  isAIActive
+                    ? 'bg-[#14532D] text-white ring-[#FF7A00]'
+                    : 'bg-[#F97316] text-white ring-[#14532D]/20'
                 }`}
               >
-                <img
-                  src={NAV_ICONS.aiDoctor}
-                  alt="AI Doctor"
-                  className="h-9 w-9 object-contain"
-                />
+                <Stethoscope className="h-6 w-6" strokeWidth={2.4} />
               </div>
-              <span className={`mt-0.5 text-[9.5px] font-extrabold ${isAIActive ? 'text-[#FF7A00]' : 'text-[#1A1F1C]'}`}>
-                AI Doctor
+              <span className={`mt-0.5 text-[9.5px] font-extrabold ${isAIActive ? 'text-[#F97316]' : 'text-[#14532D]'}`}>
+                {t(language, 'navAiDoctor')}
               </span>
             </button>
 
@@ -1550,7 +2375,7 @@ export default function App() {
                 }`}
               />
               <span className={`text-[9.5px] ${isMarketActive ? 'font-extrabold' : 'font-bold'}`}>
-                {te ? 'మార్కెట్' : 'Market'}
+                {t(language, 'navMarket')}
               </span>
               {isMarketActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
             </button>
@@ -1570,13 +2395,12 @@ export default function App() {
                 }`}
               />
               <span className={`text-[9.5px] ${isMoneyActive ? 'font-extrabold' : 'font-bold'}`}>
-                {te ? 'డబ్బు' : 'Money'}
+                {t(language, 'navMoney')}
               </span>
               {isMoneyActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
             </button>
           </div>
         </nav>
-        )}
 
         {/* Voice Entry Modal */}
         {showVoice && (

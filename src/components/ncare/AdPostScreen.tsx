@@ -4,8 +4,10 @@ import {
   Camera,
   Check,
   LocateFixed,
+  Lock,
   Minus,
   Plus,
+  ShieldCheck,
   X,
 } from 'lucide-react';
 import {
@@ -13,7 +15,6 @@ import {
   MARKET_BADGES,
   MARKET_BREED_OPTIONS,
   MARKET_CATEGORIES,
-  MARKET_PRESET_PHOTOS,
   MARKET_WEIGHT_OPTIONS,
   PANDEM_KODI_VALUE,
   PANDEM_TYPE_OPTIONS,
@@ -33,6 +34,7 @@ interface AdPostScreenProps {
   editingAd?: MarketAd | null;
   farmerProfile?: FarmerProfile;
   isCloudSignedIn?: boolean;
+  onOpenLogin?: () => void;
   onBack: () => void;
   onSaveAd: (ad: MarketAd) => void;
 }
@@ -48,18 +50,21 @@ async function fileToResizedDataUrl(file: File): Promise<string> {
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxDim = 560;
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(String(reader.result));
-          return;
+        const encode = (maxDim: number, quality: number) => {
+          const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return String(reader.result);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+        let output = encode(560, 0.65);
+        if (output.length > 150000) {
+          output = encode(420, 0.5);
         }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.65));
+        resolve(output);
       };
       img.onerror = reject;
       img.src = String(reader.result);
@@ -74,6 +79,7 @@ export function AdPostScreen({
   editingAd,
   farmerProfile,
   isCloudSignedIn = false,
+  onOpenLogin,
   onBack,
   onSaveAd,
 }: AdPostScreenProps) {
@@ -81,9 +87,9 @@ export function AdPostScreen({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [photos, setPhotos] = useState<string[]>(
-    editingAd?.photos?.length ? editingAd.photos : [MARKET_PRESET_PHOTOS[0]]
+    editingAd?.photos?.length ? editingAd.photos.slice(0, 4) : []
   );
-  const [showSamplePicker, setShowSamplePicker] = useState(false);
+  const [healthStatus, setHealthStatus] = useState(editingAd?.healthStatus || '');
   const [category, setCategory] = useState<MarketAdCategory>(
     editingAd?.category || 'nattu-kodi'
   );
@@ -103,8 +109,8 @@ export function AdPostScreen({
   const [priceUnit, setPriceUnit] = useState<MarketPriceUnit>(
     editingAd?.priceUnit || 'piece'
   );
-  const [village, setVillage] = useState(editingAd?.village || 'Kothagudem');
-  const [mandal, setMandal] = useState(editingAd?.mandal || 'Kothagudem');
+  const [village, setVillage] = useState(editingAd?.village || farmerProfile?.village || '');
+  const [mandal, setMandal] = useState(editingAd?.mandal || '');
   const [gpsCoords, setGpsCoords] = useState<{ lat: number; lng: number } | undefined>(
     editingAd?.gpsCoords
   );
@@ -113,17 +119,17 @@ export function AdPostScreen({
   const [descriptionTe, setDescriptionTe] = useState(editingAd?.descriptionTe || '');
   const [descriptionEn, setDescriptionEn] = useState(editingAd?.descriptionEn || '');
   const [ownerName, setOwnerName] = useState(
-    editingAd?.ownerName || farmerProfile?.name || 'రాజు గారు'
+    editingAd?.ownerName || farmerProfile?.name || ''
   );
   const [ownerPhone, setOwnerPhone] = useState(
-    editingAd?.ownerPhone || farmerProfile?.mobile || '9848012345'
+    editingAd?.ownerPhone || farmerProfile?.mobile || ''
   );
   const [error, setError] = useState('');
 
   const handlePhotoFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     if (files.length === 0) return;
-    const remaining = Math.max(0, 5 - photos.length);
+    const remaining = Math.max(0, 4 - photos.length);
     if (remaining <= 0) return;
 
     const loaded: string[] = [];
@@ -136,7 +142,7 @@ export function AdPostScreen({
       }
     }
     if (loaded.length > 0) {
-      setPhotos((prev) => [...prev, ...loaded].slice(0, 5));
+      setPhotos((prev) => [...prev, ...loaded].slice(0, 4));
     }
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
@@ -165,19 +171,31 @@ export function AdPostScreen({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isCloudSignedIn) {
+      setError(
+        te
+          ? 'ప్రకటన పోస్ట్ చేయడానికి ఫోన్ OTP తో లాగిన్ అవ్వండి.'
+          : 'Please log in with Phone OTP before posting an ad.'
+      );
+      return;
+    }
     const numericPrice = Math.max(0, Number(price) || 0);
     const cleanPhone = ownerPhone.replace(/\D/g, '').slice(-10);
 
     if (photos.length === 0) {
-      setError(te ? 'కనీసం 1 ఫోటో జోడించండి.' : 'Please add at least 1 photo.');
+      setError(te ? 'కనీసం 1 నిజమైన ఫోటో అప్‌లోడ్ చేయండి.' : 'Please upload at least 1 real photo.');
       return;
     }
     if (numericPrice <= 0) {
       setError(te ? 'సరైన ధర (₹) నమోదు చేయండి.' : 'Please enter a valid price.');
       return;
     }
-    if (cleanPhone.length !== 10) {
-      setError(te ? 'సరైన 10 అంకెల మొబైల్ నంబర్ ఇవ్వండి.' : 'Enter a valid 10-digit mobile number.');
+    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setError(
+        te
+          ? '6-9 తో మొదలయ్యే సరైన 10 అంకెల మొబైల్ నంబర్ ఇవ్వండి.'
+          : 'Enter a valid 10-digit Indian mobile number (starting with 6–9).'
+      );
       return;
     }
 
@@ -203,8 +221,8 @@ export function AdPostScreen({
       age,
       weight,
       quantity: Math.max(1, quantity),
-      village: village.trim() || 'Kothagudem',
-      mandal: mandal.trim() || 'Kothagudem',
+      village: village.trim(),
+      mandal: mandal.trim(),
       distanceKm: editingAd?.distanceKm ?? 2,
       gpsCoords,
       descriptionTe:
@@ -213,10 +231,11 @@ export function AdPostScreen({
       descriptionEn:
         descriptionEn.trim() ||
         `${finalTitleEn}. Healthy stock available for local pickup.`,
-      photos: photos.slice(0, 5),
+      healthStatus: healthStatus.trim() || undefined,
+      photos: photos.slice(0, 4),
       ownerName: ownerName.trim() || 'Farmer',
       ownerPhone: cleanPhone,
-      ownerVillage: village.trim() || 'Kothagudem',
+      ownerVillage: village.trim(),
       ownerTotalAds: editingAd?.ownerTotalAds ?? 1,
       status: editingAd?.status || 'active',
       isMine: true,
@@ -240,33 +259,50 @@ export function AdPostScreen({
         </button>
         <div>
           <h1 className="text-[19px] font-extrabold leading-tight text-[#14532D]">
-            {editingAd ? 'ప్రకటన మార్చండి' : 'కొత్త ప్రకటన'}
+            {editingAd
+              ? te ? 'ప్రకటన మార్చండి' : 'Edit Listing'
+              : te ? 'కొత్త ప్రకటన' : 'Post New Ad'}
           </h1>
-          <p className="text-[11px] font-semibold text-[#4B5C50]">
-            {editingAd ? 'Edit Ad Post' : 'Post New Ad'}
-          </p>
         </div>
       </header>
 
+      {!isCloudSignedIn && (
+        <section className="mx-3.5 mt-3 rounded-2xl border border-[#FDBA74] bg-[#FFF8E1] p-4 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#F97316] text-white">
+            <Lock className="h-6 w-6" />
+          </div>
+          <h2 className="mt-2.5 text-[16px] font-extrabold text-[#14532D]">
+            {te ? 'ఫోన్ OTP లాగిన్ అవసరం' : 'Phone OTP Login Required'}
+          </h2>
+          <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
+            {te
+              ? 'ప్రకటన పోస్ట్ చేయడానికి మీ మొబైల్ నంబర్‌తో OTP లాగిన్ అవ్వండి.'
+              : 'Verify your mobile number with Phone OTP to post a real listing.'}
+          </p>
+          {onOpenLogin && (
+            <button
+              type="button"
+              onClick={onOpenLogin}
+              className="mt-3 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#14532D] px-5 text-xs font-extrabold text-white shadow-xs"
+            >
+              {te ? 'ఫోన్ OTP తో లాగిన్ అవ్వండి' : 'Login with Phone OTP'}
+            </button>
+          )}
+        </section>
+      )}
+
       <form onSubmit={handleSubmit} className="space-y-3.5 px-3.5 pt-3">
-        {/* 1. Photos (1 to 5) */}
+        {/* 1. Photos (1 to 4 real photos) */}
         <section className="ncare-card p-4">
           <div className="mb-2 flex items-center justify-between">
             <div>
               <h2 className="text-[14.5px] font-extrabold text-[#14532D]">
-                ఫోటోలు జోడించండి (1–5)
+                {te ? 'ఫోటోలు అప్‌లోడ్ చేయండి (1–4)' : 'Upload Photos (1–4)'}
               </h2>
               <p className="text-[10.5px] font-semibold text-[#6B7280]">
-                Add Photos · {photos.length}/5 selected
+                {photos.length}/4 {te ? 'ఫోటోలు ఎంచుకున్నారు' : 'selected'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowSamplePicker((s) => !s)}
-              className="rounded-full border border-[#14532D]/20 bg-[#FFF8E1] px-2.5 py-1 text-[10.5px] font-extrabold text-[#14532D]"
-            >
-              {te ? 'నమూనా ఫోటోలు' : 'Samples'}
-            </button>
           </div>
 
           <input
@@ -301,47 +337,23 @@ export function AdPostScreen({
               </div>
             ))}
 
-            {photos.length < 5 && (
+            {photos.length < 4 && (
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-2xl border-2 border-dashed border-[#FF7A00] bg-[#FFF8EB] text-[#FF7A00]"
               >
                 <Camera className="h-5 w-5" />
-                <span className="text-[10px] font-extrabold">Add</span>
+                <span className="text-[10px] font-extrabold">{te ? 'ఫోటో' : 'Add'}</span>
               </button>
             )}
           </div>
-
-          {showSamplePicker && (
-            <div className="mt-2.5 grid grid-cols-4 gap-1.5 border-t border-[#F0E8D4] pt-2.5">
-              {MARKET_PRESET_PHOTOS.map((src, i) => {
-                const picked = photos.includes(src);
-                return (
-                  <button
-                    key={i}
-                    type="button"
-                    onClick={() => {
-                      if (picked) {
-                        setPhotos((prev) => prev.filter((p) => p !== src));
-                      } else if (photos.length < 5) {
-                        setPhotos((prev) => [...prev, src]);
-                      }
-                    }}
-                    className={`relative h-14 overflow-hidden rounded-xl border-2 ${
-                      picked ? 'border-[#14532D]' : 'border-transparent'
-                    }`}
-                  >
-                    <img src={src} alt="" className="h-full w-full object-cover" />
-                    {picked && (
-                      <span className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#14532D] text-white">
-                        <Check className="h-2.5 w-2.5" />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+          {photos.length === 0 && (
+            <p className="mt-2 text-[11px] font-semibold text-[#B45309]">
+              {te
+                ? 'కోడి లేదా గుడ్ల నిజమైన ఫోటోను కనీసం 1 అప్‌లోడ్ చేయండి.'
+                : 'Upload at least 1 real photo of your birds or eggs.'}
+            </p>
           )}
         </section>
 
@@ -650,9 +662,36 @@ export function AdPostScreen({
             type="text"
             value={descriptionEn}
             onChange={(e) => setDescriptionEn(e.target.value)}
-            placeholder="English description (Optional)"
+            placeholder={te ? 'English వివరణ (ఐచ్ఛికం)' : 'English description (Optional)'}
             className="min-h-[42px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-semibold text-[#1A1F1C]"
           />
+
+          <div className="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] p-2.5">
+            <label
+              htmlFor="ad-health-status"
+              className="mb-1 flex items-center gap-1.5 text-[12px] font-extrabold text-[#14532D]"
+            >
+              <ShieldCheck className="h-4 w-4 text-[#16A34A]" />
+              <span>
+                {te
+                  ? 'అమ్మకందారు చెబుతున్నది: ఆరోగ్యం / టీకా స్థితి'
+                  : 'Seller says: Health / Vaccination status'}
+              </span>
+            </label>
+            <input
+              id="ad-health-status"
+              type="text"
+              maxLength={200}
+              value={healthStatus}
+              onChange={(e) => setHealthStatus(e.target.value)}
+              placeholder={
+                te
+                  ? 'ఉదా: RD/Lasota టీకా పూర్తయింది, ఆరోగ్యంగా ఉన్నాయి'
+                  : 'e.g., Lasota vaccinated, active & eating well'
+              }
+              className="min-h-[42px] w-full rounded-xl border border-[#BBF7D0] bg-white px-3 text-xs font-semibold text-[#1A1F1C] focus:border-[#14532D] focus:outline-none"
+            />
+          </div>
 
           <div className="grid grid-cols-2 gap-2.5 pt-1">
             <input
@@ -686,17 +725,18 @@ export function AdPostScreen({
               ? 'లైవ్ సింక్ ఆన్: ఈ ప్రకటన అందరి రైతులకు వెంటనే కనిపిస్తుంది.'
               : 'Live Sync On: This ad will be visible to all farmers immediately.'
             : te
-              ? 'ఆఫ్‌లైన్ సేవ్: అందరికీ కనిపించడానికి Market లో Google Sign-In చేయండి.'
-              : 'Saved locally: Sign in with Google on Market to share live.'}
+              ? 'ప్రచురించడానికి ముందు ఫోన్ OTP లాగిన్ అవసరం.'
+              : 'Phone OTP login is required to publish.'}
         </p>
 
         <button
           type="submit"
-          className="flex min-h-[54px] w-full items-center justify-center rounded-2xl bg-[#FF7A00] text-[16px] font-extrabold text-white shadow-[0_8px_20px_rgba(255,122,0,0.35)] transition-transform active:scale-[0.99]"
+          disabled={!isCloudSignedIn}
+          className="flex min-h-[54px] w-full items-center justify-center rounded-2xl bg-[#FF7A00] text-[16px] font-extrabold text-white shadow-[0_8px_20px_rgba(255,122,0,0.35)] transition-transform active:scale-[0.99] disabled:opacity-50"
         >
           {editingAd
-            ? 'మార్పులు సేవ్ చేయండి / Save Changes'
-            : 'ప్రకటన ప్రచురించండి / Publish Ad'}
+            ? te ? 'మార్పులు సేవ్ చేయండి' : 'Save Changes'
+            : te ? 'ప్రకటన ప్రచురించండి' : 'Publish Ad'}
         </button>
       </form>
     </div>

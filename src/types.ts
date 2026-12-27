@@ -23,13 +23,17 @@ export type ScreenId =
   | 'owner-sell'
   | 'admin-approval'
   | 'community-chat'
+  | 'farm-care'
   | 'settings';
 
 export type BreedKey =
   | 'aseel'
   | 'kadaknath'
-  | 'sonali'
   | 'local'
+  | 'giriraja'
+  | 'vanaraja'
+  | 'other'
+  | 'sonali'
   | 'naatu-hen'
   | 'chicks';
 
@@ -51,6 +55,34 @@ export interface WeightLog {
   avgGrams: number;
 }
 
+export type BatchSource = 'hatchery' | 'own';
+
+export interface VaccineScheduleItem {
+  day: number;
+  nameTe: string;
+  nameEn: string;
+  methodTe: string;
+  methodEn: string;
+}
+
+export interface VaccineLogEntry {
+  day: number;
+  date: string; // YYYY-MM-DD
+  vaccineName: string;
+  doses: number;
+  note?: string;
+}
+
+export interface VaccineStockItem {
+  id: string;
+  name: string;
+  vials: number;
+  dosesPerVial: number;
+  dosesAvailable: number;
+  expiryDate: string; // YYYY-MM-DD
+  coldChainNote: string;
+}
+
 export interface Batch {
   id: string;
   name: string;
@@ -58,9 +90,16 @@ export interface Batch {
   startDate: string; // YYYY-MM-DD
   initialCount: number;
   aliveCount: number;
+  source?: BatchSource;
+  costPerChick?: number;
+  expectedSaleDays?: number;
   deathLogs: DeathLog[];
   weightLogs: WeightLog[];
   completedVaccines: number[]; // Day numbers: 1, 7, 14, 21, 28, 42, 56, 84
+  mareksAtHatchery?: boolean;
+  vaccineLogs?: VaccineLogEntry[];
+  notRecordedVaccines?: number[];
+  customVaccineSchedule?: VaccineScheduleItem[];
   pricePerBird?: number;
 }
 
@@ -69,6 +108,15 @@ export interface DailyTaskState {
   feedDone: boolean;
   waterDone: boolean;
   eggsDone: boolean;
+  cleanDone?: boolean;
+}
+
+export type ConfidenceLevel = 'Low' | 'Medium' | 'High';
+
+export interface PossibleConditionItem {
+  name: string;
+  confidence: ConfidenceLevel;
+  reason: string;
 }
 
 export interface AIScanResultData {
@@ -79,29 +127,62 @@ export interface AIScanResultData {
   immediateSteps: string[];
   isolateBird: boolean;
   isDemo?: boolean;
+  // Enhanced AI Doctor structured fields
+  summary?: string;
+  isEmergency?: boolean;
+  emergencyReason?: string;
+  possibleConditions?: PossibleConditionItem[];
+  whatToDoNow?: string[];
+  whatNotToDo?: string[];
+  whenToCallVet?: string[];
+  disclaimerTe?: string;
+  disclaimerEn?: string;
 }
 
 export interface ScanHistoryRecord {
   id: string;
   date: string; // YYYY-MM-DD
   scanType: ScanType;
+  batchId?: string;
+  batchName?: string;
+  symptoms?: string[];
+  symptomNotes?: string;
   photoDataUrl: string;
   result: AIScanResultData;
 }
+
+export type MoneyCategory =
+  | 'chick-purchase'
+  | 'feed'
+  | 'medicine'
+  | 'vaccine'
+  | 'labour'
+  | 'electricity'
+  | 'transport'
+  | 'bird-sale'
+  | 'egg-sale'
+  | 'other';
 
 export interface MoneyEntry {
   id: string;
   date: string; // YYYY-MM-DD
   type: 'income' | 'expense';
-  category: 'egg-sale' | 'bird-sale' | 'feed' | 'vaccine' | 'other';
+  category: MoneyCategory;
   amount: number;
   note: string;
+  batchId?: string;
+  batchName?: string;
 }
 
 export interface NCareSettings {
   language: Language;
   feedPricePerKg: number;
   eggPriceEach: number;
+  layingHensCount?: number;
+  farmName?: string;
+  farmLocation?: string;
+  morningRemindTime?: string; // HH:MM (e.g. '08:00')
+  eveningRemindTime?: string; // HH:MM (e.g. '18:00')
 }
 
 export type EggTypeKey = 'naatu' | 'kadaknath' | 'other';
@@ -120,6 +201,7 @@ export interface IncubatorRecord {
   hatchedCount: number;
   notHatchedCount: number;
   note?: string;
+  createdBatchId?: string;
 }
 
 export interface ShopOrderRecord {
@@ -136,10 +218,11 @@ export interface ShopOrderRecord {
 export interface FarmerProfile {
   name: string;
   mobile: string; // 10-digit Indian mobile number
+  village?: string;
   verifiedAt: string; // YYYY-MM-DD
 }
 
-export type MarketAdCategory = 'nattu-kodi' | 'punju' | 'pillalu' | 'gudlu';
+export type MarketAdCategory = 'nattu-kodi' | 'punju' | 'pillalu' | 'gudlu' | 'breeding';
 
 export type MarketPriceUnit = 'piece' | 'kg';
 
@@ -162,6 +245,7 @@ export interface MarketAd {
   gpsCoords?: { lat: number; lng: number };
   descriptionTe: string;
   descriptionEn: string;
+  healthStatus?: string; // Seller-declared health/vaccination status ("Seller says")
   photos: string[];
   ownerName: string;
   ownerPhone: string;
@@ -172,6 +256,64 @@ export interface MarketAd {
   ownerUid?: string;
   isCloud?: boolean;
   createdAt: string; // YYYY-MM-DD
+}
+
+export interface MarketRateSubmission {
+  id: string;
+  ownerUid: string;
+  area: string;
+  date: string; // YYYY-MM-DD
+  henPerKg?: number;
+  roosterPerKg?: number;
+  chickEach?: number;
+  eggEach?: number;
+  breedingPerBird?: number;
+}
+
+export interface SellerRating {
+  id: string; // `${sellerUid}_${raterUid}`
+  sellerUid: string;
+  raterUid: string;
+  rating: number; // 1..5
+  comment?: string;
+  updatedAtDate: string; // YYYY-MM-DD
+}
+
+export interface FeedSupplier {
+  id: string;
+  name: string;
+  area: string;
+  phone: string;
+  feedTypes: string[];
+  pricePerKg: number;
+  pricePerBag50Kg: number;
+  note?: string;
+  isCustom?: boolean;
+}
+
+export interface ConsultationMessage {
+  id: string;
+  senderRole: 'farmer' | 'vet';
+  senderName: string;
+  text: string;
+  createdAtDate: string; // YYYY-MM-DD
+  createdAtMs: number;
+}
+
+export interface ConsultationCase {
+  id: string;
+  vetId: string;
+  vetName: string;
+  vetSpecialty: string;
+  vetPhone?: string;
+  feeRs: number;
+  batchId?: string;
+  batchName?: string;
+  symptoms: string;
+  photos: string[];
+  status: 'booked' | 'replied' | 'closed';
+  createdAt: string; // YYYY-MM-DD
+  updatedAtDate: string; // YYYY-MM-DD
 }
 
 export interface BuyRequest {
@@ -211,13 +353,47 @@ export interface UdharPaymentLog {
 
 export interface UdharRecord {
   id: string;
+  partyType?: 'customer' | 'supplier';
   customerName: string;
   phone: string; // 10-digit Indian mobile (optional)
   itemNote: string;
   totalAmount: number;
   paidAmount: number;
   date: string; // YYYY-MM-DD
+  dueDate?: string; // YYYY-MM-DD
   payments?: UdharPaymentLog[];
+}
+
+export interface EquipmentItem {
+  id: string;
+  type: 'feeder' | 'drinker';
+  count: number;
+  location: string;
+  lastCleanedDate: string; // YYYY-MM-DD
+  cleanEveryDays: number;
+  note?: string;
+}
+
+export interface BiosecurityState {
+  weekStartISO: string; // YYYY-MM-DD (Monday)
+  footbath: boolean;
+  shedClean: boolean;
+  visitorControl: boolean;
+  quarantine: boolean;
+  updatedAtDate?: string;
+}
+
+export type PredatorType = 'fox' | 'eagle' | 'snake' | 'dog' | 'cat' | 'other';
+
+export interface PredatorLossLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  timeOfDay?: string;
+  predatorType: PredatorType;
+  count: number;
+  location: string;
+  actionTaken: string;
+  batchId?: string;
 }
 
 export interface FeedStockLog {
@@ -252,6 +428,11 @@ export interface NCareStore {
   udharRecords?: UdharRecord[];
   feedStock?: FeedStockState;
   vaccineReminders?: VaccineReminder[];
+  vaccineStock?: VaccineStockItem[];
+  consultations?: ConsultationCase[];
+  equipmentItems?: EquipmentItem[];
+  biosecurityChecklist?: BiosecurityState;
+  predatorLogs?: PredatorLossLog[];
   moneyEntries: MoneyEntry[];
   scanHistory: ScanHistoryRecord[];
   dailyTasks: DailyTaskState;

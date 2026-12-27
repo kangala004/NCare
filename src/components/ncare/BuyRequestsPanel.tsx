@@ -188,12 +188,12 @@ export function BuyRequestsPanel({
       <div className="ncare-card space-y-3 p-5 text-center">
         <ShoppingBag className="mx-auto h-9 w-9 text-[#FF7A00]" />
         <h2 className="text-[16px] font-extrabold text-[#14532D]">
-          {te ? 'కొనుగోలు అవసరం (Want to Buy)' : 'Want-to-Buy Requests'}
+          {te ? 'కొనుగోలు అభ్యర్థనలు' : 'Want-to-Buy Requests'}
         </h2>
         <p className="text-[12px] font-semibold leading-relaxed text-[#4B5C50]">
           {te
-            ? '“నాకు 50 నాటుకోడి గుడ్లు / 20 పిల్లలు కావాలి” అని అందరి రైతులకు కనిపించేలా లైవ్‌లో పోస్ట్ చేయడానికి Google లాగిన్ చేయండి.'
-            : 'Sign in with Google to view live buyer requests or post what Nattu Kodi stock you need.'}
+            ? 'లైవ్ కొనుగోలు అభ్యర్థనలను చూడటానికి లేదా పోస్ట్ చేయడానికి ఫోన్ నంబర్‌తో లాగిన్ అవ్వండి.'
+            : 'Sign in with your phone number to view or post live buyer requests.'}
         </p>
         {onCloudSignIn && (
           <button
@@ -204,7 +204,7 @@ export function BuyRequestsPanel({
           >
             {cloudSigningIn
               ? '...'
-              : te ? 'Google లాగిన్ చేయండి' : 'Sign in with Google'}
+              : te ? 'ఫోన్ నంబర్‌తో లాగిన్' : 'Sign in with Phone'}
           </button>
         )}
       </div>

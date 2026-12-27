@@ -16,13 +16,14 @@ import {
   TrendingUp,
   Wheat,
 } from 'lucide-react';
-import {
-  ASSETS,
-  NCARE_VACCINE_PLAN,
-} from '../../data/ncareData';
+import { ASSETS } from '../../data/ncareData';
 import type { Language, NCareStore, ScreenId } from '../../types';
 import { getUrgentHomeHatchAlerts } from '../../utils/broodingAlerts';
-import { addDaysISO, daysDiffFromToday, getTodayISO } from '../../utils/storage';
+import { getTodayISO } from '../../utils/storage';
+import {
+  getNextVaccineSummaryForBatches,
+  getVaccineStatusMeta,
+} from '../../utils/vaccineSchedule';
 import { getFeedStockSummary } from './FeedStockTrackerPanel';
 import { WeatherAlertCard } from './WeatherAlertCard';
 
@@ -33,7 +34,7 @@ interface HomeDashboardProps {
   onOpenVoice: () => void;
   onOpenLogin: () => void;
   onLogout: () => void;
-  onToggleTask: (task: 'feedDone' | 'waterDone' | 'eggsDone') => void;
+  onToggleTask: (task: 'feedDone' | 'waterDone' | 'eggsDone' | 'cleanDone') => void;
 }
 
 type FeedMixType = 'home' | 'commercial' | 'mixed';
@@ -61,44 +62,44 @@ export function HomeDashboard({
   const totalAlive = store.batches.reduce((sum, b) => sum + b.aliveCount, 0);
   const todayEggs = store.eggRecords[today] ?? 0;
 
-  let nextDiff: number | null = null;
-  let nextName = 'Ranikhet';
-  store.batches.forEach((b) => {
-    NCARE_VACCINE_PLAN.forEach((v) => {
-      if (b.completedVaccines.includes(v.day)) return;
-      const diff = daysDiffFromToday(addDaysISO(b.startDate, v.day - 1));
-      if (nextDiff === null || diff < nextDiff) {
-        nextDiff = diff;
-        nextName = te ? v.nameTe.split(' ')[0] : v.nameEn;
-      }
-    });
-  });
-
-  const nextValue =
-    nextDiff === null
-      ? '0'
-      : nextDiff < 0
-        ? `${Math.abs(nextDiff)}`
-        : nextDiff === 0
-          ? te
-            ? 'ఈరోజు'
-            : 'Today'
-          : `${nextDiff}`;
-
-  const nextSub =
-    nextDiff === null
+  const nextSummary = getNextVaccineSummaryForBatches(store.batches);
+  const nextStatus = nextSummary
+    ? nextSummary.status
+    : store.batches.length > 0
+      ? 'done'
+      : 'upcoming';
+  const nextStatusMeta = getVaccineStatusMeta(nextStatus, language);
+  const nextName = nextSummary
+    ? te
+      ? nextSummary.vaccine.nameTe.split(' ')[0]
+      : nextSummary.vaccine.nameEn.split(' ')[0]
+    : store.batches.length > 0
       ? te
-        ? 'పూర్తి'
-        : 'Done'
-      : nextDiff < 0
+        ? 'అన్నీ'
+        : 'All'
+      : te
+        ? 'బ్యాచ్ లేదు'
+        : 'No batch';
+
+  const nextValue = !nextSummary
+    ? store.batches.length > 0
+      ? '✓'
+      : '—'
+    : nextSummary.diff < 0
+      ? `${Math.abs(nextSummary.diff)}d`
+      : nextSummary.diff === 0
         ? te
-          ? 'పెండింగ్'
-          : 'Overdue'
-        : nextDiff === 0
-          ? nextName
-          : te
-            ? 'రోజుల్లో'
-            : 'days';
+          ? 'ఈరోజు'
+          : 'Today'
+        : `${nextSummary.diff}d`;
+
+  const nextSub = !nextSummary
+    ? store.batches.length > 0
+      ? nextStatusMeta.label
+      : te
+        ? 'జోడించు'
+        : 'Add'
+    : nextStatusMeta.label;
 
   const monthIncome = store.moneyEntries
     .filter((e) => e.date.startsWith(monthPrefix) && e.type === 'income')
@@ -152,6 +153,12 @@ export function HomeDashboard({
       sub: te ? 'గుడ్ల రికార్డు సేవ్ చేయండి' : 'Log daily count',
       done: store.dailyTasks.date === today ? store.dailyTasks.eggsDone : false,
     },
+    {
+      key: 'cleanDone' as const,
+      label: te ? 'షెడ్ & పాత్రల శుభ్రత' : 'Clean shed & bowls',
+      sub: te ? 'ఫీడర్లు, డ్రింకర్లు, పొట్టు పరిశీలన' : 'Wash feeders, drinkers & litter',
+      done: store.dailyTasks.date === today ? Boolean(store.dailyTasks.cleanDone) : false,
+    },
   ];
 
   return (
@@ -162,18 +169,18 @@ export function HomeDashboard({
           <h1 className="truncate text-[18px] font-bold leading-tight text-[#14532D]">
             {store.farmerProfile?.name
               ? te
-                ? `నమస్కారం, ${store.farmerProfile.name}! 🙏`
-                : `Namaskaram, ${store.farmerProfile.name}! 🙏`
+                ? `నమస్కారం, ${store.farmerProfile.name}!`
+                : `Namaskaram, ${store.farmerProfile.name}!`
               : te
-                ? 'నమస్కారం, రాజు గారు! 🙏'
-                : 'Namaskaram, Raju Garu! 🙏'}
+                ? 'నమస్కారం!'
+                : 'Namaskaram!'}
           </h1>
           <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-            {store.farmerProfile?.mobile
-              ? `${te ? 'తెలంగాణ' : 'Telangana'} · +91 ${store.farmerProfile.mobile.slice(0, 5)} ${store.farmerProfile.mobile.slice(5)}`
+            {store.farmerProfile?.village
+              ? store.farmerProfile.village
               : te
-                ? 'తెలంగాణ · వరంగల్'
-                : 'Telangana · Warangal'}
+                ? 'మీ నాటుకోళ్ల ఫామ్'
+                : 'Your native poultry farm'}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -247,6 +254,31 @@ export function HomeDashboard({
 
       {/* Live Weather & Nattu Kodi Heat/Rain/Cold Alert Strip */}
       <WeatherAlertCard language={language} />
+
+      {/* Friendly Empty State when farmer has zero batches */}
+      {store.batches.length === 0 && (
+        <section className="ncare-card border-2 border-dashed border-[#16A34A]/40 bg-[#F0FDF4] p-4 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#DCFCE7] text-[#14532D]">
+            <Bird className="h-6 w-6" />
+          </div>
+          <h2 className="mt-2 text-[16px] font-extrabold text-[#14532D]">
+            {te ? 'ఇంకా కోళ్ల బ్యాచ్ లేదు' : 'No chicken batches yet'}
+          </h2>
+          <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
+            {te
+              ? 'మీ కోళ్ల వివరాలు, టీకాలు, గుడ్లు, ఖర్చులు నమోదు చేయడానికి మొదటి బ్యాచ్ జోడించండి.'
+              : 'Add your first batch to track birds, vaccines, eggs, and expenses.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => onNavigate('batches')}
+            className="mt-3 inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] px-5 text-sm font-extrabold text-white shadow-sm"
+          >
+            <Plus className="h-4.5 w-4.5" />
+            <span>{te ? 'మొదటి బ్యాచ్ జోడించు' : 'Add First Batch'}</span>
+          </button>
+        </section>
+      )}
 
       {/* Urgent Incubator Day 1–21 / Chick Brooding Alerts (only when active) */}
       {getUrgentHomeHatchAlerts(store).map((alert) => (
@@ -366,7 +398,9 @@ export function HomeDashboard({
             {todayEggs}
           </p>
           <p className="mt-0.5 text-[9.5px] font-bold text-[#14532D]">
-            ▲ 67% {te ? 'సేకరణ' : 'laid'}
+            {store.settings.layingHensCount && store.settings.layingHensCount > 0
+              ? `${Math.round((todayEggs / store.settings.layingHensCount) * 100)}% ${te ? 'రేటు' : 'laying'}`
+              : te ? 'నమోదు చేయండి' : 'Log today'}
           </p>
         </button>
 
@@ -381,10 +415,10 @@ export function HomeDashboard({
           <p className="mt-1 text-[10px] font-bold leading-tight text-[#14532D]">
             {te ? 'తదుపరి టీకా' : 'Next Vaccine'}
           </p>
-          <p className="mt-0.5 text-[18px] font-extrabold leading-none text-[#1A1F1C] tabular-nums">
+          <p className={`mt-0.5 text-[18px] font-extrabold leading-none tabular-nums ${nextStatus === 'overdue' ? 'text-[#DC2626]' : nextStatus === 'done' ? 'text-[#16A34A]' : 'text-[#1A1F1C]'}`}>
             {nextValue}
           </p>
-          <p className="mt-0.5 truncate max-w-full text-[9.5px] font-bold text-[#FF7A00]">
+          <p className={`mt-0.5 truncate max-w-full text-[9.5px] font-bold ${nextStatusMeta.textClass}`}>
             {nextSub} · {nextName}
           </p>
         </button>
@@ -428,7 +462,7 @@ export function HomeDashboard({
               {te ? 'మేత కాలిక్యులేటర్' : 'Feed Calculator'}
             </h2>
             <p className="text-[10.5px] font-semibold text-[#4B5C50]">
-              {te ? 'Feed Calculator · సరైన మేత' : 'Daily ration & feed mix'}
+              {te ? 'సరైన రోజువారీ మేత' : 'Daily ration & feed mix'}
             </p>
           </button>
           <button
@@ -450,7 +484,6 @@ export function HomeDashboard({
             <p className="text-xs font-bold text-[#1A1F1C]">
               {te ? 'కోళ్ల సంఖ్య' : 'Number of Chickens'}
             </p>
-            <p className="text-[10px] text-[#4B5C50]">Number of Chickens</p>
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -479,9 +512,8 @@ export function HomeDashboard({
         <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-[#FFFDF7] px-3 py-2 border border-[#F2E9D2]">
           <div>
             <p className="text-xs font-bold text-[#1A1F1C]">
-              {te ? 'సగటు బరువు (గ్రా.)' : 'Average Weight (g)'}
+              {te ? 'సగటు బరువు (గ్రా)' : 'Average Weight (g)'}
             </p>
-            <p className="text-[10px] text-[#4B5C50]">Average Weight (g)</p>
           </div>
           <select
             value={avgWeightGrams}
@@ -719,6 +751,30 @@ export function HomeDashboard({
         <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
       </button>
 
+      {/* Farm Care: Feeders, Biosecurity & Predator Log Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate('farm-care')}
+        className="ncare-card flex w-full items-center justify-between gap-2.5 border-[#16A34A]/30 bg-[#F0FDF4] p-3 text-left transition-colors hover:border-[#14532D]"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#16A34A] text-xl text-white shadow-xs">
+            <span aria-hidden="true">🛡️</span>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[13.5px] font-extrabold text-[#14532D]">
+              {te ? 'ఫీడర్/డ్రింకర్ · బయోసెక్యూరిటీ · నష్టం' : 'Feeders · Biosecurity · Predators'}
+            </p>
+            <p className="text-[11px] font-semibold text-[#4B5C50]">
+              {te
+                ? 'శుభ్రత రిమైండర్ · వారపు చెక్‌లిస్ట్ · జంతు నష్టం'
+                : 'Cleaning alerts · Weekly score · Predator log'}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
+      </button>
+
       {/* Monthly Profit Strip */}
       <button
         type="button"
@@ -728,8 +784,8 @@ export function HomeDashboard({
         <div>
           <p className="text-[11px] font-semibold text-[#FFE082]">
             {monthProfit >= 0
-              ? te ? 'ఈ నెల లాభం · Monthly Profit' : 'This Month Profit'
-              : te ? 'ఈ నెల నష్టం · Monthly Loss' : 'This Month Loss'}
+              ? te ? 'ఈ నెల లాభం' : 'This Month Profit'
+              : te ? 'ఈ నెల నష్టం' : 'This Month Loss'}
           </p>
           <p className="mt-0.5 text-xl font-extrabold tabular-nums">
             Rs. {Math.abs(monthProfit).toLocaleString('en-IN')}
@@ -744,9 +800,6 @@ export function HomeDashboard({
       <section className="ncare-card p-3">
         <h2 className="text-[14.5px] font-bold text-[#14532D]">
           {te ? 'ఈ రోజు పనులు' : "Today's Tasks"}
-          <span className="ml-1.5 text-[11px] font-normal text-[#4B5C50]">
-            {te ? 'Daily checklist' : ''}
-          </span>
         </h2>
         <div className="mt-2 space-y-1.5">
           {tasks.map((task) => (

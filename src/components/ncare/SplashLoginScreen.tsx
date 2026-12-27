@@ -9,11 +9,17 @@ import {
   ScanLine,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Syringe,
   User,
 } from 'lucide-react';
+import {
+  auth,
+  RecaptchaVerifier,
+  signInWithPhoneNumber,
+  type ConfirmationResult,
+} from '../../firebase';
 import { ASSETS } from '../../data/ncareData';
+import { t } from '../../i18n/translations';
 import type { FarmerProfile, Language } from '../../types';
 import { getTodayISO } from '../../utils/storage';
 import { RoosterLogo } from './RoosterLogo';
@@ -25,19 +31,35 @@ interface SplashLoginScreenProps {
   onToggleLanguage: () => void;
   onSplashDone: () => void;
   onComplete: (profile: FarmerProfile) => void;
-  onSkip: () => void;
+  onSkip?: () => void;
 }
 
 type LoginStep = 'details' | 'otp';
-
-function generateDemoOtp(): string {
-  return String(Math.floor(1000 + Math.random() * 9000));
-}
 
 function formatMobileDisplay(digits: string): string {
   const clean = digits.replace(/\D/g, '').slice(0, 10);
   if (clean.length <= 5) return clean;
   return `${clean.slice(0, 5)} ${clean.slice(5)}`;
+}
+
+function mapPhoneAuthError(err: unknown, language: Language): string {
+  const code = String((err as { code?: string })?.code || '');
+  if (code === 'auth/operation-not-allowed') return t(language, 'errPhoneAuthDisabled');
+  if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded') {
+    return t(language, 'errQuota');
+  }
+  if (code === 'auth/invalid-verification-code' || code === 'auth/code-expired') {
+    return t(language, 'errOtpWrong');
+  }
+  if (code === 'auth/captcha-check-failed' || code === 'auth/invalid-app-credential') {
+    return t(language, 'errCaptcha');
+  }
+  if (code === 'auth/invalid-phone-number') {
+    return t(language, 'errPhoneInvalid');
+  }
+  return language === 'te'
+    ? 'లాగిన్ కాలేదు. ఇంటర్నెట్ చూసి మళ్ళీ ప్రయత్నించండి.'
+    : 'Could not send OTP. Check internet and try again.';
 }
 
 export function SplashLoginScreen({
@@ -47,7 +69,6 @@ export function SplashLoginScreen({
   onToggleLanguage,
   onSplashDone,
   onComplete,
-  onSkip,
 }: SplashLoginScreenProps) {
   const te = language === 'te';
 
@@ -56,14 +77,17 @@ export function SplashLoginScreen({
   const [name, setName] = useState(initialProfile?.name || '');
   const [mobile, setMobile] = useState(initialProfile?.mobile || '');
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  // OTP state
-  const [generatedOtp, setGeneratedOtp] = useState('');
-  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '']);
+  // Real Firebase Phone Auth 6-digit OTP state
+  const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
   const [resendTimer, setResendTimer] = useState(0);
   const [verifiedSuccess, setVerifiedSuccess] = useState(false);
 
   const otpRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const recaptchaContainerRef = useRef<HTMLDivElement | null>(null);
+  const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null);
+  const confirmationRef = useRef<ConfirmationResult | null>(null);
 
   useEffect(() => {
     if (mode !== 'splash') return;
@@ -78,50 +102,92 @@ export function SplashLoginScreen({
 
   useEffect(() => {
     if (step !== 'otp' || resendTimer <= 0) return;
-    const t = window.setTimeout(() => setResendTimer((s) => Math.max(0, s - 1)), 1000);
-    return () => window.clearTimeout(t);
+    const timer = window.setTimeout(() => setResendTimer((s) => Math.max(0, s - 1)), 1000);
+    return () => window.clearTimeout(timer);
   }, [step, resendTimer]);
 
-  const handleSendOtp = (e?: React.FormEvent) => {
+  useEffect(() => {
+    return () => {
+      if (recaptchaVerifierRef.current) {
+        try {
+          recaptchaVerifierRef.current.clear();
+        } catch {
+          // ignore cleanup errors
+        }
+        recaptchaVerifierRef.current = null;
+      }
+    };
+  }, []);
+
+  const ensureVerifier = (): RecaptchaVerifier => {
+    if (recaptchaVerifierRef.current) {
+      return recaptchaVerifierRef.current;
+    }
+    const container = recaptchaContainerRef.current;
+    if (!container) {
+      throw new Error('Missing recaptcha container');
+    }
+    const verifier = new RecaptchaVerifier(auth, container, {
+      size: 'invisible',
+    });
+    recaptchaVerifierRef.current = verifier;
+    return verifier;
+  };
+
+  const resetVerifier = () => {
+    if (recaptchaVerifierRef.current) {
+      try {
+        recaptchaVerifierRef.current.clear();
+      } catch {
+        // ignore
+      }
+      recaptchaVerifierRef.current = null;
+    }
+  };
+
+  const sendSmsOtp = async () => {
+    const cleanMobile = mobile.replace(/\D/g, '');
+    setBusy(true);
+    setError('');
+    try {
+      const verifier = ensureVerifier();
+      const confirmation = await signInWithPhoneNumber(auth, `+91${cleanMobile}`, verifier);
+      confirmationRef.current = confirmation;
+      setOtpDigits(['', '', '', '', '', '']);
+      setResendTimer(45);
+      setStep('otp');
+      window.setTimeout(() => {
+        otpRefs.current[0]?.focus();
+      }, 150);
+    } catch (err) {
+      resetVerifier();
+      setError(mapPhoneAuthError(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSendOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleanName = name.trim();
     const cleanMobile = mobile.replace(/\D/g, '');
 
     if (cleanName.length < 2) {
-      setError(te ? 'దయచేసి మీ పేరు నమోదు చేయండి (కనీసం 2 అక్షరాలు).' : 'Please enter your name (at least 2 letters).');
+      setError(t(language, 'errNameRequired'));
       return;
     }
     if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
-      setError(te ? 'సరైన 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి.' : 'Enter a valid 10-digit Indian mobile number.');
+      setError(t(language, 'errPhoneInvalid'));
       return;
     }
 
-    const code = generateDemoOtp();
-    setGeneratedOtp(code);
-    setOtpDigits(['', '', '', '']);
-    setResendTimer(30);
-    setError('');
-    setStep('otp');
-
-    window.setTimeout(() => {
-      otpRefs.current[0]?.focus();
-    }, 120);
+    await sendSmsOtp();
   };
 
-  const handleResendOtp = () => {
-    if (resendTimer > 0) return;
-    const code = generateDemoOtp();
-    setGeneratedOtp(code);
-    setOtpDigits(['', '', '', '']);
-    setResendTimer(30);
-    setError('');
-    otpRefs.current[0]?.focus();
-  };
-
-  const handleAutoFillOtp = () => {
-    if (!generatedOtp) return;
-    setOtpDigits(generatedOtp.split(''));
-    setError('');
+  const handleResendOtp = async () => {
+    if (resendTimer > 0 || busy) return;
+    resetVerifier();
+    await sendSmsOtp();
   };
 
   const handleOtpChange = (idx: number, raw: string) => {
@@ -135,9 +201,8 @@ export function SplashLoginScreen({
       return;
     }
 
-    // Handle paste of full 4-digit OTP
     if (digitsOnly.length > 1) {
-      const slice = digitsOnly.slice(0, 4).split('');
+      const slice = digitsOnly.slice(0, 6).split('');
       setOtpDigits((prev) => {
         const next = [...prev];
         slice.forEach((d, i) => {
@@ -146,7 +211,7 @@ export function SplashLoginScreen({
         return next;
       });
       setError('');
-      otpRefs.current[Math.min(3, slice.length - 1)]?.focus();
+      otpRefs.current[Math.min(5, slice.length - 1)]?.focus();
       return;
     }
 
@@ -156,7 +221,7 @@ export function SplashLoginScreen({
       return next;
     });
     setError('');
-    if (idx < 3) {
+    if (idx < 5) {
       otpRefs.current[idx + 1]?.focus();
     }
   };
@@ -167,27 +232,35 @@ export function SplashLoginScreen({
     }
   };
 
-  const handleVerifyOtp = (e?: React.FormEvent) => {
+  const handleVerifyOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const entered = otpDigits.join('');
-    if (entered.length !== 4) {
-      setError(te ? '4 అంకెల OTP పూర్తిగా నమోదు చేయండి.' : 'Please enter all 4 OTP digits.');
+    if (entered.length !== 6) {
+      setError(t(language, 'errOtpInvalid'));
       return;
     }
-    if (entered !== generatedOtp) {
-      setError(te ? 'OTP తప్పుగా ఉంది. పై ఉన్న కోడ్ చూసి మళ్లీ నమోదు చేయండి.' : 'Incorrect OTP. Check the code shown above and retry.');
+    if (!confirmationRef.current) {
+      setError(t(language, 'errOtpWrong'));
       return;
     }
 
+    setBusy(true);
     setError('');
-    setVerifiedSuccess(true);
-    window.setTimeout(() => {
-      onComplete({
-        name: name.trim(),
-        mobile: mobile.replace(/\D/g, ''),
-        verifiedAt: getTodayISO(),
-      });
-    }, 650);
+    try {
+      await confirmationRef.current.confirm(entered);
+      setVerifiedSuccess(true);
+      window.setTimeout(() => {
+        onComplete({
+          name: name.trim(),
+          mobile: mobile.replace(/\D/g, ''),
+          verifiedAt: getTodayISO(),
+        });
+      }, 450);
+    } catch (err) {
+      setError(mapPhoneAuthError(err, language));
+    } finally {
+      setBusy(false);
+    }
   };
 
   if (mode === 'splash') {
@@ -649,6 +722,9 @@ export function SplashLoginScreen({
 
   return (
     <div className="relative flex min-h-screen flex-col justify-between bg-gradient-to-b from-[#FFF8E1] via-[#FFFBF0] to-[#F0F7F1] px-4 py-6 sm:min-h-[calc(100vh-2rem)]">
+      {/* Invisible reCAPTCHA mount point for Firebase Phone Auth */}
+      <div ref={recaptchaContainerRef} />
+
       {/* Top Bar */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -658,7 +734,9 @@ export function SplashLoginScreen({
               <span className="text-[#14532D]">SV </span>
               <span className="text-[#FF7A00]">Farms</span>
             </p>
-            <p className="text-[10px] font-bold text-[#14532D]">Nattu Kodi Care / నాటుకోడి కేర్</p>
+            <p className="text-[10px] font-bold text-[#14532D]">
+              {t(language, 'appSubtitle')}
+            </p>
           </div>
         </div>
 
@@ -667,7 +745,7 @@ export function SplashLoginScreen({
           onClick={onToggleLanguage}
           className="min-h-[34px] rounded-xl border border-[#14532D]/20 bg-white px-3 text-[11px] font-extrabold text-[#14532D] shadow-xs"
         >
-          {te ? 'TE / EN' : 'EN / TE'}
+          {te ? 'EN' : 'తెలుగు'}
         </button>
       </div>
 
@@ -676,7 +754,7 @@ export function SplashLoginScreen({
         <div className="flex flex-col items-center text-center">
           <img
             src={ASSETS.logoEmblem}
-            alt="SV Farms - Nattu Kodi Care / నాటుకోడి కేర్"
+            alt="SV Farms"
             className="h-24 w-24 object-contain drop-shadow-[0_6px_14px_rgba(20,83,45,0.12)]"
           />
           <p className="mt-1.5 text-[28px] font-extrabold leading-none tracking-tight">
@@ -684,21 +762,15 @@ export function SplashLoginScreen({
             <span className="text-[#FF7A00]">Farms</span>
           </p>
           <p className="mt-1 text-[11.5px] font-bold text-[#14532D]">
-            Nattu Kodi Care / నాటుకోడి కేర్
+            {t(language, 'appSubtitle')}
           </p>
           <h1 className="mt-2 text-[22px] font-extrabold leading-tight text-[#14532D]">
-            {step === 'details'
-              ? te ? 'రైతు లాగిన్' : 'Farmer Login'
-              : te ? 'OTP ధృవీకరణ' : 'Verify OTP'}
+            {step === 'details' ? t(language, 'loginHeading') : t(language, 'verifyOtp')}
           </h1>
           <p className="mt-0.5 text-xs font-semibold text-[#4B5C50]">
             {step === 'details'
-              ? te
-                ? 'మీ పేరు మరియు మొబైల్ నంబర్ నమోదు చేయండి'
-                : 'Enter your name and mobile number'
-              : te
-                ? `+91 ${formatMobileDisplay(mobile)} నంబర్‌కు కోడ్ సిద్ధంగా ఉంది`
-                : `Code ready for +91 ${formatMobileDisplay(mobile)}`}
+              ? t(language, 'loginSub')
+              : `${t(language, 'otpSentTo')} +91 ${formatMobileDisplay(mobile)}`}
           </p>
         </div>
 
@@ -719,16 +791,12 @@ export function SplashLoginScreen({
         <div className="ncare-card p-5">
           {step === 'details' ? (
             <form onSubmit={handleSendOtp} className="space-y-4">
-              {/* Name Input */}
               <div>
                 <label
                   htmlFor="farmer-name"
                   className="mb-1.5 block text-sm font-extrabold text-[#14532D]"
                 >
-                  {te ? 'మీ పేరు' : 'Full Name'}{' '}
-                  <span className="text-[11px] font-semibold text-[#6B7280]">
-                    {te ? '(Name)' : ''}
-                  </span>
+                  {t(language, 'farmerNameLabel')}
                 </label>
                 <div className="flex min-h-[52px] items-center gap-2.5 rounded-2xl border border-[#DDD5BC] bg-[#FFFDF7] px-3.5 focus-within:border-[#14532D] focus-within:ring-2 focus-within:ring-[#14532D]/15">
                   <User className="h-5 w-5 shrink-0 text-[#14532D]" />
@@ -741,22 +809,18 @@ export function SplashLoginScreen({
                       setName(e.target.value);
                       setError('');
                     }}
-                    placeholder={te ? 'ఉదా: రాజు గారు' : 'e.g., Raju Garu'}
+                    placeholder={t(language, 'farmerNamePlaceholder')}
                     className="w-full bg-transparent text-[15px] font-bold text-[#1A1F1C] placeholder:text-[#9CA3AF] focus:outline-none"
                   />
                 </div>
               </div>
 
-              {/* Mobile Number Input */}
               <div>
                 <label
                   htmlFor="farmer-mobile"
                   className="mb-1.5 block text-sm font-extrabold text-[#14532D]"
                 >
-                  {te ? 'మొబైల్ నంబర్' : 'Mobile Number'}{' '}
-                  <span className="text-[11px] font-semibold text-[#6B7280]">
-                    {te ? '(10 అంకెలు)' : '(10 digits)'}
-                  </span>
+                  {t(language, 'mobileLabel')}
                 </label>
                 <div className="flex min-h-[52px] items-center gap-2 rounded-2xl border border-[#DDD5BC] bg-[#FFFDF7] px-3.5 focus-within:border-[#14532D] focus-within:ring-2 focus-within:ring-[#14532D]/15">
                   <Phone className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
@@ -774,7 +838,7 @@ export function SplashLoginScreen({
                       setMobile(e.target.value.replace(/\D/g, '').slice(0, 10));
                       setError('');
                     }}
-                    placeholder="98480 12345"
+                    placeholder={t(language, 'mobilePlaceholder')}
                     className="w-full bg-transparent text-[16px] font-extrabold tracking-wide text-[#1A1F1C] tabular-nums placeholder:font-semibold placeholder:text-[#9CA3AF] focus:outline-none"
                   />
                 </div>
@@ -788,16 +852,15 @@ export function SplashLoginScreen({
 
               <button
                 type="submit"
-                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[16px] font-extrabold text-white shadow-[0_6px_16px_rgba(255,122,0,0.3)] transition-transform active:scale-[0.99]"
+                disabled={busy}
+                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[16px] font-extrabold text-white shadow-[0_6px_16px_rgba(255,122,0,0.3)] transition-transform active:scale-[0.99] disabled:opacity-60"
               >
-                <span>{te ? 'OTP పంపండి' : 'Send OTP'}</span>
+                <span>{busy ? t(language, 'sendingOtp') : t(language, 'sendOtp')}</span>
                 <ArrowRight className="h-5 w-5" />
               </button>
 
               <p className="text-center text-[11px] font-semibold text-[#6B7280]">
-                {te
-                  ? 'మీ వివరాలన్నీ మీ ఫోన్‌లోనే సురక్షితంగా సేవ్ అవుతాయి.'
-                  : 'Your farmer profile stays safely saved on this device.'}
+                {t(language, 'loginPrivacyNote')}
               </p>
             </form>
           ) : verifiedSuccess ? (
@@ -806,15 +869,14 @@ export function SplashLoginScreen({
                 <CheckCircle2 className="h-10 w-10" />
               </div>
               <p className="mt-3 text-lg font-extrabold text-[#14532D]">
-                {te ? `స్వాగతం, ${name.trim()}!` : `Welcome, ${name.trim()}!`}
+                {t(language, 'namaste')}, {name.trim()}!
               </p>
               <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
-                {te ? 'లాగిన్ విజయవంతమైంది...' : 'Login verified...'}
+                {t(language, 'loading')}
               </p>
             </div>
           ) : (
             <form onSubmit={handleVerifyOtp} className="space-y-4">
-              {/* Back / Change Number Row */}
               <div className="flex items-center justify-between text-xs">
                 <button
                   type="button"
@@ -825,39 +887,18 @@ export function SplashLoginScreen({
                   className="inline-flex items-center gap-1 font-extrabold text-[#14532D]"
                 >
                   <ArrowLeft className="h-4 w-4" />
-                  <span>{te ? 'నంబర్ మార్చండి' : 'Change Number'}</span>
+                  <span>{t(language, 'changeNumber')}</span>
                 </button>
                 <span className="font-bold text-[#6B7280] tabular-nums">
                   +91 {formatMobileDisplay(mobile)}
                 </span>
               </div>
 
-              {/* Honest Demo OTP Helper Banner */}
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#86EFAC] bg-[#F0FDF4] px-3.5 py-2.5">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1 text-[11px] font-extrabold text-[#14532D]">
-                    <Sparkles className="h-3.5 w-3.5 text-[#FF7A00]" />
-                    <span>{te ? 'డెమో OTP కోడ్' : 'Demo OTP Code'}</span>
-                  </p>
-                  <p className="mt-0.5 text-[20px] font-extrabold tracking-[0.25em] text-[#14532D] tabular-nums">
-                    {generatedOtp}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAutoFillOtp}
-                  className="shrink-0 rounded-xl bg-[#14532D] px-3 py-2 text-xs font-extrabold text-white"
-                >
-                  {te ? 'ఆటో ఫిల్' : 'Auto-fill'}
-                </button>
-              </div>
-
-              {/* 4 Chunky OTP Digit Boxes */}
               <div>
                 <p className="mb-2 text-center text-xs font-bold text-[#4B5C50]">
-                  {te ? '4 అంకెల OTP నమోదు చేయండి' : 'Enter the 4-digit OTP'}
+                  {t(language, 'enterOtp')}
                 </p>
-                <div className="grid grid-cols-4 gap-3">
+                <div className="grid grid-cols-6 gap-2">
                   {otpDigits.map((digit, idx) => (
                     <input
                       key={idx}
@@ -866,12 +907,12 @@ export function SplashLoginScreen({
                       }}
                       type="text"
                       inputMode="numeric"
-                      maxLength={4}
+                      maxLength={6}
                       aria-label={`OTP digit ${idx + 1}`}
                       value={digit}
                       onChange={(e) => handleOtpChange(idx, e.target.value)}
                       onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                      className="h-14 w-full rounded-2xl border-2 border-[#DDD5BC] bg-[#FFFDF7] text-center text-[24px] font-extrabold text-[#14532D] tabular-nums focus:border-[#FF7A00] focus:bg-white focus:outline-none"
+                      className="h-13 w-full rounded-xl border-2 border-[#DDD5BC] bg-[#FFFDF7] text-center text-[22px] font-extrabold text-[#14532D] tabular-nums focus:border-[#FF7A00] focus:bg-white focus:outline-none"
                     />
                   ))}
                 </div>
@@ -885,53 +926,36 @@ export function SplashLoginScreen({
 
               <button
                 type="submit"
-                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[16px] font-extrabold text-white shadow-[0_6px_16px_rgba(20,83,45,0.28)] transition-transform active:scale-[0.99]"
+                disabled={busy}
+                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[16px] font-extrabold text-white shadow-[0_6px_16px_rgba(20,83,45,0.28)] transition-transform active:scale-[0.99] disabled:opacity-60"
               >
                 <ShieldCheck className="h-5 w-5" />
-                <span>{te ? 'ధృవీకరించి ప్రారంభించండి' : 'Verify & Enter'}</span>
+                <span>{busy ? t(language, 'verifyingOtp') : t(language, 'verifyOtp')}</span>
               </button>
 
-              {/* Resend Countdown */}
               <div className="flex items-center justify-center">
                 <button
                   type="button"
-                  disabled={resendTimer > 0}
+                  disabled={resendTimer > 0 || busy}
                   onClick={handleResendOtp}
                   className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#14532D] disabled:text-[#9CA3AF]"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
                   <span>
                     {resendTimer > 0
-                      ? te
-                        ? `${resendTimer} సెకన్లలో మళ్లీ పంపవచ్చు`
-                        : `Resend OTP in ${resendTimer}s`
-                      : te
-                        ? 'OTP మళ్లీ పంపండి'
-                        : 'Resend OTP'}
+                      ? `${t(language, 'resendOtp')} (${resendTimer}s)`
+                      : t(language, 'resendOtp')}
                   </span>
                 </button>
               </div>
-
-              <p className="rounded-xl bg-[#FFF8E1] px-3 py-2 text-center text-[10.5px] font-semibold text-[#92400E]">
-                {te
-                  ? 'గమనిక: ఇది ఆఫ్‌లైన్ డెమో OTP. రియల్ SMS సేవ ఇంకా కలుపలేదు.'
-                  : 'Note: Offline demo OTP. Live SMS gateway is not connected yet.'}
-              </p>
             </form>
           )}
         </div>
       </div>
 
-      {/* Bottom Skip Link */}
-      <div className="text-center">
-        <button
-          type="button"
-          onClick={onSkip}
-          className="rounded-full px-4 py-2 text-xs font-bold text-[#4B5C50] underline decoration-[#4B5C50]/40 underline-offset-4"
-        >
-          {te ? 'ఇప్పుడే డెమోగా చూడండి (Skip)' : 'Skip & explore app'}
-        </button>
-      </div>
+      <p className="text-center text-[11px] font-semibold text-[#6B7280]">
+        {t(language, 'tagline')}
+      </p>
     </div>
   );
 }

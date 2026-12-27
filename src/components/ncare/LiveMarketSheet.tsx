@@ -4,7 +4,6 @@ import {
   ExternalLink,
   Loader2,
   MapPin,
-  PhoneCall,
   RefreshCw,
   Table2,
   Users,
@@ -113,32 +112,7 @@ export function LiveMarketSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  const buyersList = [
-    {
-      name: te ? 'శ్రీనివాస్ పౌల్ట్రీ ట్రేడర్స్' : 'Srinivas Poultry Traders',
-      area: te ? 'వరంగల్' : 'Warangal',
-      phone: '98480 11223',
-      rate: te ? 'నాటు కోడి కొనుగోలు' : 'Native chicken buyer',
-    },
-    {
-      name: te ? 'లక్ష్మి నాటు కోళ్ల మార్కెట్' : 'Lakshmi Naatu Kodi Market',
-      area: te ? 'హనుమకొండ' : 'Hanamkonda',
-      phone: '94401 44556',
-      rate: te ? 'గుడ్ల ట్రే హోల్‌సేల్' : 'Egg tray wholesale',
-    },
-    {
-      name: te ? 'రామకృష్ణ ఫార్మ్ బయర్స్' : 'Ramakrishna Farm Buyers',
-      area: te ? 'ఖాజీపేట' : 'Kazipet',
-      phone: '90005 77889',
-      rate: te ? 'లైవ్ కోళ్లు & గుడ్లు' : 'Live birds & eggs',
-    },
-    {
-      name: te ? 'గోదావరి ఆగ్రో ఫీడ్స్' : 'Godavari Agro Feeds',
-      area: te ? 'కరీంనగర్' : 'Karimnagar',
-      phone: '98662 33441',
-      rate: te ? 'మొక్కజొన్న & దాణా సరఫరా' : 'Maize & feed supplier',
-    },
-  ];
+  const buyersList: Array<{ name: string; area: string; rate: string }> = [];
 
   const visibleRows = (snapshot?.markets ?? []).filter((row) =>
     region === 'all' ? true : row.state.toLowerCase() === region
@@ -398,7 +372,7 @@ export function LiveMarketSheet({
               {snapshot?.sources && snapshot.sources.length > 0 && (
                 <div className="space-y-1.5 rounded-2xl border border-[#EFECE4] bg-white p-3">
                   <p className="text-[11px] font-bold text-[#4B5C50]">
-                    {te ? 'సమాచార మూలాలు (Sources)' : 'Sources'}
+                    {te ? 'సమాచార మూలాలు' : 'Sources'}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {snapshot.sources.map((src) => (
@@ -427,26 +401,33 @@ export function LiveMarketSheet({
             </>
           ) : (
             <div className="space-y-2.5">
-              {buyersList.map((b) => (
-                <a
-                  key={b.phone}
-                  href={`tel:${b.phone.replace(/\s+/g, '')}`}
-                  className="flex items-center justify-between rounded-2xl border border-[#EFECE4] bg-white p-3.5 shadow-xs"
-                >
-                  <div>
-                    <p className="text-sm font-bold text-[#1A1F1C]">{b.name}</p>
-                    <p className="text-xs text-[#6B7280]">
-                      {b.area} · {b.rate}
-                    </p>
-                    <p className="mt-0.5 text-xs font-bold text-[#14532D] tabular-nums">
-                      {b.phone}
-                    </p>
+              {buyersList.length === 0 ? (
+                <div className="rounded-2xl border border-[#EFECE4] bg-white p-6 text-center">
+                  <Users className="mx-auto h-8 w-8 text-[#14532D]/50" />
+                  <p className="mt-2 text-sm font-bold text-[#14532D]">
+                    {te ? 'ఇంకా కొనుగోలుదారులు నమోదు కాలేదు' : 'No verified buyers listed yet'}
+                  </p>
+                  <p className="mt-1 text-xs text-[#6B7280]">
+                    {te
+                      ? 'లైవ్ కొనుగోలు అభ్యర్థనల కోసం మార్కెట్‌లోని కొనుగోలు అభ్యర్థనలు ట్యాబ్ చూడండి.'
+                      : 'Check the Buy Requests tab in Market for live buyer needs.'}
+                  </p>
+                </div>
+              ) : (
+                buyersList.map((b) => (
+                  <div
+                    key={b.name}
+                    className="flex items-center justify-between rounded-2xl border border-[#EFECE4] bg-white p-3.5 shadow-xs"
+                  >
+                    <div>
+                      <p className="text-sm font-bold text-[#1A1F1C]">{b.name}</p>
+                      <p className="text-xs text-[#6B7280]">
+                        {b.area} · {b.rate}
+                      </p>
+                    </div>
                   </div>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[#DCFCE7] text-[#14532D]">
-                    <PhoneCall className="h-4.5 w-4.5" />
-                  </span>
-                </a>
-              ))}
+                ))
+              )}
             </div>
           )}
         </div>

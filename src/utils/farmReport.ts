@@ -2,7 +2,10 @@ import type { NCareStore } from '../types';
 import { getTodayISO } from './storage';
 
 function csvCell(val: string | number | undefined | null): string {
-  const s = String(val ?? '');
+  let s = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
   if (/[",\n\r]/.test(s)) {
     return `"${s.replace(/"/g, '""')}"`;
   }
@@ -21,9 +24,9 @@ function triggerDownload(filename: string, content: string, mimeType: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 500);
 }
 
-export function computeFarmSummary(store: NCareStore) {
+export function computeFarmSummary(store: NCareStore, monthPrefixOverride?: string) {
   const today = getTodayISO();
-  const monthPrefix = today.slice(0, 7);
+  const monthPrefix = monthPrefixOverride || today.slice(0, 7);
 
   const totalBatches = store.batches.length;
   const totalAlive = store.batches.reduce((s, b) => s + b.aliveCount, 0);
@@ -63,8 +66,12 @@ export function computeFarmSummary(store: NCareStore) {
   };
 }
 
-export function buildWhatsAppFarmReport(store: NCareStore, te: boolean): string {
-  const s = computeFarmSummary(store);
+export function buildWhatsAppFarmReport(
+  store: NCareStore,
+  te: boolean,
+  monthPrefixOverride?: string
+): string {
+  const s = computeFarmSummary(store, monthPrefixOverride);
   const farmer = store.farmerProfile?.name || (te ? 'రైతు' : 'Farmer');
 
   if (te) {
@@ -164,11 +171,15 @@ export function exportFarmExcelCsv(store: NCareStore) {
 
   // Section 3: Money Entries
   lines.push('MONEY RECORDS');
-  lines.push(['Date', 'Type', 'Category', 'Amount (INR)', 'Note'].join(','));
+  lines.push(['Date', 'Type', 'Category', 'Batch', 'Amount (INR)', 'Note'].join(','));
   [...store.moneyEntries]
     .sort((a, b) => b.date.localeCompare(a.date))
     .forEach((m) => {
-      lines.push([m.date, m.type, m.category, m.amount, m.note].map(csvCell).join(','));
+      lines.push(
+        [m.date, m.type, m.category, m.batchName || 'General', m.amount, m.note]
+          .map(csvCell)
+          .join(',')
+      );
     });
   lines.push('');
 
@@ -184,11 +195,13 @@ export function exportFarmExcelCsv(store: NCareStore) {
   if (store.udharRecords && store.udharRecords.length > 0) {
     lines.push('');
     lines.push('UDHAR / CREDIT DUE');
-    lines.push(['Date', 'Customer', 'Phone', 'Item', 'Total (INR)', 'Paid (INR)', 'Pending (INR)'].join(','));
+    lines.push(['Date', 'Due Date', 'Party Type', 'Name', 'Phone', 'Item', 'Total (INR)', 'Paid (INR)', 'Pending (INR)'].join(','));
     store.udharRecords.forEach((u) => {
       lines.push(
         [
           u.date,
+          u.dueDate || '',
+          u.partyType || 'customer',
           u.customerName,
           u.phone,
           u.itemNote,
@@ -262,6 +275,12 @@ export function parseFarmJsonBackup(rawText: string): NCareStore | null {
         candidate.feedStock && typeof candidate.feedStock === 'object'
           ? candidate.feedStock
           : undefined,
+      equipmentItems: Array.isArray(candidate.equipmentItems) ? candidate.equipmentItems : [],
+      biosecurityChecklist:
+        candidate.biosecurityChecklist && typeof candidate.biosecurityChecklist === 'object'
+          ? candidate.biosecurityChecklist
+          : undefined,
+      predatorLogs: Array.isArray(candidate.predatorLogs) ? candidate.predatorLogs : [],
       moneyEntries: candidate.moneyEntries,
       scanHistory: Array.isArray(candidate.scanHistory) ? candidate.scanHistory : [],
       dailyTasks: candidate.dailyTasks,

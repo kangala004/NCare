@@ -87,10 +87,22 @@ export function WeatherAlertCard({ language }: WeatherAlertCardProps) {
         cached.locationEn,
         cached.isGps
       );
-    } else {
-      const def = WEATHER_LOCATIONS[0]; // Warangal default
-      void loadWeather(def.lat, def.lng, def.nameTe, def.nameEn, false);
+      return;
     }
+    // Try live GPS automatically; never hardcode Warangal
+    setGpsBusy(true);
+    requestCurrentGps(
+      (coords) => {
+        const nearest = findNearestPresetName(coords.lat, coords.lng);
+        setGpsBusy(false);
+        void loadWeather(coords.lat, coords.lng, nearest.nameTe, nearest.nameEn, true);
+      },
+      () => {
+        setGpsBusy(false);
+      },
+      te,
+      { highAccuracy: false }
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -128,8 +140,7 @@ export function WeatherAlertCard({ language }: WeatherAlertCardProps) {
         weather.isGps
       );
     } else {
-      const def = WEATHER_LOCATIONS[0];
-      void loadWeather(def.lat, def.lng, def.nameTe, def.nameEn, false);
+      handleUseGps();
     }
   };
 

@@ -1,5 +1,7 @@
 import { FormEvent, useState } from 'react';
 import {
+  AlertTriangle,
+  CalendarClock,
   CheckCircle2,
   MessageCircle,
   Phone,
@@ -9,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Language, UdharRecord } from '../../types';
-import { formatShortDate, getTodayISO } from '../../utils/storage';
+import { daysDiffFromToday, formatShortDate, getTodayISO } from '../../utils/storage';
 
 interface UdharTrackerPanelProps {
   records: UdharRecord[];
@@ -40,12 +42,14 @@ export function UdharTrackerPanel({
   const [showAdd, setShowAdd] = useState(false);
 
   // Add form state
+  const [partyType, setPartyType] = useState<'customer' | 'supplier'>('customer');
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [totalAmount, setTotalAmount] = useState('');
   const [paidNow, setPaidNow] = useState('');
   const [itemNote, setItemNote] = useState('');
   const [date, setDate] = useState(getTodayISO());
+  const [dueDate, setDueDate] = useState('');
   const [formError, setFormError] = useState('');
 
   // Collect payment inline state
@@ -96,21 +100,25 @@ export function UdharTrackerPanel({
 
     onAddUdhar({
       id: `ud-${Date.now()}`,
+      partyType,
       customerName: cleanName,
       phone: cleanPhone,
       itemNote: itemNote.trim() || (te ? 'నాటుకోడి / గుడ్లు' : 'Nattu Kodi / Eggs'),
       totalAmount: total,
       paidAmount: advance,
       date: date || getTodayISO(),
+      ...(dueDate ? { dueDate } : {}),
       payments: advance > 0 ? [{ id: `pay-${Date.now()}`, date: date || getTodayISO(), amount: advance }] : [],
     });
 
+    setPartyType('customer');
     setCustomerName('');
     setPhone('');
     setTotalAmount('');
     setPaidNow('');
     setItemNote('');
     setDate(getTodayISO());
+    setDueDate('');
     setFormError('');
     setShowAdd(false);
     setFilter('pending');
@@ -210,8 +218,30 @@ export function UdharTrackerPanel({
       {showAdd && (
         <form onSubmit={handleSubmitAdd} className="ncare-card space-y-2.5 p-3.5">
           <h2 className="text-[14.5px] font-extrabold text-[#14532D]">
-            {te ? 'కొత్త కస్టమర్ బాకీ నమోదు' : 'New Customer Udhar'}
+            {te ? 'కొత్త ఉధార్ / బాకీ నమోదు' : 'New Udhar / Due'}
           </h2>
+
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: 'customer' as const, te: 'కస్టమర్ (రావాల్సింది)', en: 'Customer' },
+                { id: 'supplier' as const, te: 'సప్లయర్ (ఇవ్వాల్సింది)', en: 'Supplier' },
+              ]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPartyType(opt.id)}
+                className={`min-h-[38px] rounded-xl text-[11.5px] font-extrabold ${
+                  partyType === opt.id
+                    ? 'bg-[#14532D] text-white'
+                    : 'border border-[#EAE0C8] bg-[#FFFDF7] text-[#4B5C50]'
+                }`}
+              >
+                {te ? opt.te : opt.en}
+              </button>
+            ))}
+          </div>
 
           {formError && (
             <p className="rounded-lg border border-[#FCA5A5] bg-[#FEF2F2] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#991B1B]">
@@ -224,7 +254,11 @@ export function UdharTrackerPanel({
               type="text"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
-              placeholder={te ? 'కస్టమర్ పేరు *' : 'Customer Name *'}
+              placeholder={
+                partyType === 'supplier'
+                  ? te ? 'సప్లయర్ పేరు *' : 'Supplier Name *'
+                  : te ? 'కస్టమర్ పేరు *' : 'Customer Name *'
+              }
               className="min-h-[42px] rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-[13.5px] font-semibold"
               required
             />
@@ -281,20 +315,37 @@ export function UdharTrackerPanel({
             })}
           </div>
 
+          <input
+            type="text"
+            value={itemNote}
+            onChange={(e) => setItemNote(e.target.value)}
+            placeholder={te ? 'వివరాలు (ఉదా: 30 గుడ్లు / 2 బస్తాలు)' : 'Item note (e.g. 30 eggs / 2 bags)'}
+            className="min-h-[40px] w-full rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-[12.5px]"
+          />
+
           <div className="grid grid-cols-2 gap-2">
-            <input
-              type="text"
-              value={itemNote}
-              onChange={(e) => setItemNote(e.target.value)}
-              placeholder={te ? 'వివరాలు (ఉదా: 30 గుడ్లు)' : 'Item note (e.g. 30 eggs)'}
-              className="min-h-[40px] rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-[12.5px]"
-            />
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="min-h-[40px] rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-2.5 text-[12px] font-bold tabular-nums"
-            />
+            <label className="block">
+              <span className="mb-0.5 block text-[10px] font-bold text-[#4B5C50]">
+                {te ? 'నమోదు తేదీ' : 'Date'}
+              </span>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="min-h-[40px] w-full rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-2.5 text-[12px] font-bold tabular-nums"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-0.5 block text-[10px] font-bold text-[#9A3412]">
+                {te ? 'గడువు తేదీ (Due Date)' : 'Due Date (Reminder)'}
+              </span>
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+                className="min-h-[40px] w-full rounded-xl border border-[#FDBA74] bg-[#FFFDF7] px-2.5 text-[12px] font-bold tabular-nums"
+              />
+            </label>
           </div>
 
           <button
@@ -358,29 +409,62 @@ export function UdharTrackerPanel({
             );
             const isCollecting = collectingId === rec.id;
             const isConfirmDelete = confirmDeleteId === rec.id;
+            const dueDiff = rec.dueDate ? daysDiffFromToday(rec.dueDate) : null;
+            const isOverdue = !isSettled && dueDiff !== null && dueDiff < 0;
+            const isDueSoon = !isSettled && dueDiff !== null && dueDiff >= 0 && dueDiff <= 2;
 
             return (
               <div
                 key={rec.id}
                 className={`ncare-card p-3.5 ${
-                  isSettled ? 'border-[#BBF7D0] bg-[#F0FDF4]' : ''
+                  isSettled
+                    ? 'border-[#BBF7D0] bg-[#F0FDF4]'
+                    : isOverdue
+                      ? 'border-[#FCA5A5] bg-[#FEF2F2]'
+                      : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2.5">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <p className="truncate text-[14.5px] font-extrabold text-[#1A1F1C]">
                         {rec.customerName}
                       </p>
+                      <span
+                        className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-extrabold ${
+                          rec.partyType === 'supplier'
+                            ? 'bg-[#FFF3E0] text-[#9A3412]'
+                            : 'bg-[#E8F5E9] text-[#14532D]'
+                        }`}
+                      >
+                        {rec.partyType === 'supplier'
+                          ? te ? 'సప్లయర్' : 'Supplier'
+                          : te ? 'కస్టమర్' : 'Customer'}
+                      </span>
                       {isSettled && (
                         <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-[#16A34A] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
                           <CheckCircle2 className="h-3 w-3" />
                           {te ? 'పూర్తి' : 'Paid'}
                         </span>
                       )}
+                      {isOverdue && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-[#DC2626] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                          <AlertTriangle className="h-3 w-3" />
+                          {te ? 'గడువు ముగిసింది' : 'Overdue'}
+                        </span>
+                      )}
+                      {isDueSoon && (
+                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-[#EA580C] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                          <CalendarClock className="h-3 w-3" />
+                          {dueDiff === 0 ? (te ? 'ఈరోజు గడువు' : 'Due today') : `${dueDiff}d`}
+                        </span>
+                      )}
                     </div>
                     <p className="mt-0.5 truncate text-[11.5px] font-semibold text-[#4B5C50]">
                       {rec.itemNote} · {formatShortDate(rec.date, language)}
+                      {rec.dueDate
+                        ? ` · ${te ? 'గడువు' : 'Due'}: ${formatShortDate(rec.dueDate, language)}`
+                        : ''}
                     </p>
                     {rec.phone && (
                       <p className="mt-0.5 text-[11px] font-semibold text-[#14532D] tabular-nums">
@@ -423,14 +507,24 @@ export function UdharTrackerPanel({
                 {/* Actions Row */}
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5 border-t border-[#F2E9D2] pt-2.5">
                   {!isSettled && (
-                    <button
-                      type="button"
-                      onClick={() => openCollect(rec)}
-                      className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg bg-[#14532D] px-2.5 text-[11.5px] font-extrabold text-white"
-                    >
-                      <Wallet className="h-3.5 w-3.5" />
-                      <span>{te ? 'వసూలు' : 'Collect'}</span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => openCollect(rec)}
+                        className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg bg-[#14532D] px-2.5 text-[11.5px] font-extrabold text-white"
+                      >
+                        <Wallet className="h-3.5 w-3.5" />
+                        <span>{te ? 'వసూలు' : 'Part Pay'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onCollectPayment(rec.id, remaining, true)}
+                        className="inline-flex min-h-[34px] flex-1 items-center justify-center gap-1 rounded-lg bg-[#0F766E] px-2.5 text-[11.5px] font-extrabold text-white"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{te ? 'పూర్తి చెల్లించారు' : 'Mark Paid'}</span>
+                      </button>
+                    </>
                   )}
 
                   {!isSettled && (

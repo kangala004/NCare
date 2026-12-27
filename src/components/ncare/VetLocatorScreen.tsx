@@ -18,9 +18,11 @@ import {
   PhoneCall,
   Search,
   Star,
+  Stethoscope,
 } from 'lucide-react';
-import type { Language } from '../../types';
+import type { Batch, ConsultationCase, ConsultationMessage, Language } from '../../types';
 import { requestCurrentGps } from '../../utils/gps';
+import { AskDoctorPanel } from './AskDoctorPanel';
 
 type StoreFilter = 'all' | 'vet' | 'medical' | 'hatchery';
 
@@ -39,7 +41,7 @@ interface NearbyStore {
   openNow?: boolean;
 }
 
-const DEFAULT_CENTER = { lat: 17.9689, lng: 79.5941 }; // Warangal, Telangana
+const TELANGANA_AP_OVERVIEW = { lat: 16.9, lng: 79.8 };
 
 function haversineKm(
   lat1: number,
@@ -423,16 +425,34 @@ function VetMapInner({
 
 interface VetLocatorScreenProps {
   language: Language;
+  batches?: Batch[];
+  consultations?: ConsultationCase[];
+  currentUid?: string;
+  farmerName?: string;
+  onRequireLogin?: () => void;
+  onCreateConsultation?: (record: ConsultationCase, initialMessage: ConsultationMessage) => void;
+  onDeleteConsultation?: (id: string) => void;
   onBack: () => void;
 }
 
-export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
+export function VetLocatorScreen({
+  language,
+  batches = [],
+  consultations = [],
+  currentUid,
+  farmerName,
+  onRequireLogin,
+  onCreateConsultation,
+  onDeleteConsultation,
+  onBack,
+}: VetLocatorScreenProps) {
   const te = language === 'te';
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined;
 
-  const [center, setCenter] = useState(DEFAULT_CENTER);
+  const [activeTab, setActiveTab] = useState<'map' | 'ask'>('map');
+  const [center, setCenter] = useState(TELANGANA_AP_OVERVIEW);
   const [locationLabel, setLocationLabel] = useState(
-    te ? 'వరంగల్, తెలంగాణ (ప్రాథమిక స్థానం)' : 'Warangal, Telangana (default)'
+    te ? 'GPS లొకేషన్ ఆన్ చేయండి' : 'Enable GPS location'
   );
   const [searchInput, setSearchInput] = useState('');
   const [areaQuery, setAreaQuery] = useState('');
@@ -456,7 +476,7 @@ export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
         setAreaQuery('');
         setSearchInput('');
         setLocationLabel(
-          te ? 'మీ ప్రస్తుత GPS స్థానం (లైవ్)' : 'Your live GPS location'
+          te ? 'మీ ప్రస్తుత GPS స్థానం' : 'Your live GPS location'
         );
         setSearchNonce((n) => n + 1);
         setLocating(false);
@@ -464,7 +484,6 @@ export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
       },
       (msg) => {
         setLocating(false);
-        setGpsReady(true);
         if (!silentOnFail) {
           setErrorMsg(msg);
         }
@@ -559,6 +578,56 @@ export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
         </div>
       </a>
 
+      {/* 2-Tab Switcher: Nearby Map vs Ask a Doctor */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-[#FFF8E1]/80 p-1">
+        <button
+          type="button"
+          onClick={() => setActiveTab('map')}
+          className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-[12.5px] font-extrabold transition-colors ${
+            activeTab === 'map'
+              ? 'bg-[#14532D] text-white shadow-xs'
+              : 'text-[#4B5C50]'
+          }`}
+        >
+          <MapPin className="h-4 w-4" />
+          <span>{te ? 'సమీప వెట్ మ్యాప్' : 'Nearby Map'}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('ask')}
+          className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl text-[12.5px] font-extrabold transition-colors ${
+            activeTab === 'ask'
+              ? 'bg-[#F97316] text-white shadow-xs'
+              : 'text-[#9A3412]'
+          }`}
+        >
+          <Stethoscope className="h-4 w-4" />
+          <span>{te ? 'డాక్టర్‌ను అడగండి' : 'Ask a Doctor'}</span>
+        </button>
+      </div>
+
+      {activeTab === 'ask' ? (
+        <AskDoctorPanel
+          language={language}
+          batches={batches}
+          consultations={consultations}
+          nearbyVets={stores
+            .filter((s) => s.kind === 'vet')
+            .map((s) => ({
+              id: s.id,
+              name: s.name,
+              address: s.address,
+              phone: s.phone,
+              distanceKm: s.distanceKm,
+            }))}
+          currentUid={currentUid}
+          farmerName={farmerName}
+          onRequireLogin={onRequireLogin}
+          onCreateConsultation={(rec, msg) => onCreateConsultation?.(rec, msg)}
+          onDeleteConsultation={(id) => onDeleteConsultation?.(id)}
+        />
+      ) : (
+        <>
       {/* Search Village / Town / City */}
       <form onSubmit={handleSearchArea} className="flex items-center gap-2">
         <div className="relative flex-1">
@@ -635,8 +704,8 @@ export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
             <div className="h-[250px] w-full">
               <GoogleMap
                 mapId="DEMO_MAP_ID"
-                defaultCenter={DEFAULT_CENTER}
-                defaultZoom={12}
+                defaultCenter={center}
+                defaultZoom={gpsReady ? 12 : 6}
                 gestureHandling="greedy"
                 disableDefaultUI
                 internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
@@ -709,10 +778,26 @@ export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
         )}
 
         {!loading && stores.length === 0 && !errorMsg && apiKey && (
-          <div className="ncare-card p-5 text-center text-xs font-bold text-[#4B5C50]">
-            {te
-              ? 'ఈ ప్రాంతంలో ఫలితాలు దొరకలేదు. వేరే పట్టణం పేరుతో వెతకండి.'
-              : 'No results found here. Try searching a nearby district town.'}
+          <div className="ncare-card space-y-2 p-5 text-center text-xs font-bold text-[#4B5C50]">
+            <p>
+              {!gpsReady
+                ? te
+                  ? 'మీ ప్రాంతంలోని వెటర్నరీ డాక్టర్లు చూడటానికి GPS ఆన్ చేయండి లేదా ఊరు పేరు వెతకండి.'
+                  : 'Enable GPS or search your village/town to find nearby vets.'
+                : te
+                  ? 'ఈ ప్రాంతంలో ఫలితాలు దొరకలేదు. వేరే పట్టణం పేరుతో వెతకండి.'
+                  : 'No results found here. Try searching a nearby district town.'}
+            </p>
+            {!gpsReady && (
+              <button
+                type="button"
+                onClick={handleUseGPS}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#14532D] px-4 text-xs font-extrabold text-white"
+              >
+                <LocateFixed className="h-4 w-4" />
+                <span>{te ? 'GPS ఆన్ చేయి' : 'Enable GPS'}</span>
+              </button>
+            )}
           </div>
         )}
 
@@ -797,6 +882,8 @@ export function VetLocatorScreen({ language, onBack }: VetLocatorScreenProps) {
           );
         })}
       </section>
+        </>
+      )}
     </div>
   );
 }

@@ -88,7 +88,7 @@ export function downloadVaccineCalendarAlarm(params: {
     `DESCRIPTION:${summary}`,
     'END:VALARM',
     'BEGIN:VALARM',
-    'TRIGGER:-PT60M',
+    'TRIGGER:-P1D',
     'ACTION:DISPLAY',
     `DESCRIPTION:${summary}`,
     'END:VALARM',
@@ -163,11 +163,14 @@ export function notifyDueSavedRemindersOnceToday(
   te: boolean
 ): VaccineReminder[] {
   const today = getTodayISO();
+  // Notify 1 day before (diff === 1), due today (diff === 0), and overdue (diff < 0 within 14 days)
   const activeDue = reminders.filter((rem) => {
     if (!rem.enabled) return false;
     const batch = batches.find((b) => b.id === rem.batchId);
     if (!batch || batch.completedVaccines.includes(rem.vaccineDay)) return false;
-    return daysDiffFromToday(rem.dueDate) <= 0;
+    if (batch.notRecordedVaccines?.includes(rem.vaccineDay)) return false;
+    const diff = daysDiffFromToday(rem.dueDate);
+    return diff <= 1 && diff >= -14;
   });
 
   if (activeDue.length === 0) return [];
@@ -181,11 +184,26 @@ export function notifyDueSavedRemindersOnceToday(
       Notification.permission === 'granted'
     ) {
       try {
-        const first = activeDue[0];
+        const first = activeDue.sort(
+          (a, b) => daysDiffFromToday(a.dueDate) - daysDiffFromToday(b.dueDate)
+        )[0];
+        const firstDiff = daysDiffFromToday(first.dueDate);
+        const timingLabel =
+          firstDiff === 1
+            ? te
+              ? 'రేపు 8:00 AM'
+              : 'Tomorrow 8:00 AM'
+            : firstDiff === 0
+              ? te
+                ? 'ఈరోజు 8:00 AM'
+                : 'Today 8:00 AM'
+              : te
+                ? 'ఆలస్యం'
+                : 'Overdue';
         const title = te
-          ? `SV Farms: ఈరోజు ${activeDue.length} టీకా రిమైండర్`
-          : `SV Farms: ${activeDue.length} Vaccine Reminder(s) Due`;
-        const body = `${first.batchName} · ${te ? first.vaccineNameTe : first.vaccineNameEn} (${first.dueDate})`;
+          ? `SV Farms: ${activeDue.length} టీకా రిమైండర్`
+          : `SV Farms: ${activeDue.length} Vaccine Reminder(s)`;
+        const body = `${first.batchName} · ${te ? first.vaccineNameTe : first.vaccineNameEn} (${timingLabel})`;
         new Notification(title, { body, icon: '/pwa-192x192.png' });
       } catch {
         // Ignore restricted WebView notification errors
