@@ -25,6 +25,7 @@ import {
   getVaccineStatusMeta,
 } from '../../utils/vaccineSchedule';
 import { getFeedStockSummary } from './FeedStockTrackerPanel';
+import { PoultryHealthBanner } from './PoultryHealthBanner';
 import { WeatherAlertCard } from './WeatherAlertCard';
 
 interface HomeDashboardProps {
@@ -774,6 +775,9 @@ export function HomeDashboard({
         </div>
         <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
       </button>
+
+      {/* Poultry Health & Veterinary Care Banner Card */}
+      <PoultryHealthBanner onOpen={() => onNavigate('poultry-health')} />
 
       {/* Monthly Profit Strip */}
       <button

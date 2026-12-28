@@ -24,6 +24,8 @@ export type ScreenId =
   | 'admin-approval'
   | 'community-chat'
   | 'farm-care'
+  | 'poultry-health'
+  | 'poultry-health-module'
   | 'settings';
 
 export type BreedKey =

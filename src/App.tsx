@@ -66,6 +66,11 @@ import { MyAdsScreen } from './components/ncare/MyAdsScreen';
 import { OfflineDiseaseCheckScreen } from './components/ncare/OfflineDiseaseCheckScreen';
 import { OwnerSellScreen } from './components/ncare/OwnerSellScreen';
 import { PlansAndShopScreen } from './components/ncare/PlansAndShopScreen';
+import {
+  PoultryHealthModuleDetailScreen,
+  PoultryHealthModulesScreen,
+  type PoultryHealthModuleId,
+} from './components/ncare/PoultryHealthModulesScreen';
 import { RoosterLogo } from './components/ncare/RoosterLogo';
 import { SettingsScreen } from './components/ncare/SettingsScreen';
 import { SplashLoginScreen } from './components/ncare/SplashLoginScreen';
@@ -142,6 +147,8 @@ export default function App() {
   const [sellerRatings, setSellerRatings] = useState<SellerRating[]>([]);
   const [cloudError, setCloudError] = useState('');
   const [selectedBatchId, setSelectedBatchId] = useState<string>('');
+  const [selectedHealthModuleId, setSelectedHealthModuleId] =
+    useState<PoultryHealthModuleId>('health-dashboard');
   const [vaccineBatchId, setVaccineBatchId] = useState<string>('');
   const [scanType, setScanType] = useState<ScanType>('chicken');
   const [selectedAdId, setSelectedAdId] = useState<string>('');
@@ -1601,7 +1608,12 @@ export default function App() {
     store.batches.find((b) => b.id === selectedBatchId) || store.batches[0];
 
   const isHomeActive =
-    screen === 'home' || screen === 'feed' || screen === 'settings' || screen === 'farm-care';
+    screen === 'home' ||
+    screen === 'feed' ||
+    screen === 'settings' ||
+    screen === 'farm-care' ||
+    screen === 'poultry-health' ||
+    screen === 'poultry-health-module';
   const isBatchActive =
     screen === 'batches' ||
     screen === 'batch-detail' ||
@@ -2265,6 +2277,25 @@ export default function App() {
               farmerProfile={store.farmerProfile}
               onBack={() => navigate('home')}
               onOpenLogin={() => setAuthStage('login')}
+            />
+          )}
+
+          {screen === 'poultry-health' && (
+            <PoultryHealthModulesScreen
+              onBack={() => navigate('home')}
+              onSelectModule={(moduleId) => {
+                setSelectedHealthModuleId(moduleId);
+                navigate('poultry-health-module');
+              }}
+            />
+          )}
+
+          {screen === 'poultry-health-module' && (
+            <PoultryHealthModuleDetailScreen
+              moduleId={selectedHealthModuleId}
+              onBack={() => navigate('poultry-health')}
+              onOpenMortality={() => navigate('mortality')}
+              onOpenVaccination={() => navigate('vaccines')}
             />
           )}
 
