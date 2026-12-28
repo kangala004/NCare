@@ -2296,6 +2296,11 @@ export default function App() {
               onBack={() => navigate('poultry-health')}
               onOpenMortality={() => navigate('mortality')}
               onOpenVaccination={() => navigate('vaccines')}
+              onOpenModule={(nextModId) => {
+                setSelectedHealthModuleId(nextModId);
+                navigate('poultry-health-module');
+              }}
+              onOpenScanner={() => navigate('ai-doctor')}
             />
           )}
 

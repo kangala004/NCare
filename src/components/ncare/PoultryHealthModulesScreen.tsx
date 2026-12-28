@@ -15,8 +15,13 @@ import {
   Syringe,
 } from 'lucide-react';
 import { ASSETS } from '../../data/ncareData';
+import { DiseaseGuideScreen } from './DiseaseGuideScreen';
+import { DosageCalculatorScreen } from './DosageCalculatorScreen';
 import { HealthDashboardScreen } from './HealthDashboardScreen';
+import { HomeRemediesScreen } from './HomeRemediesScreen';
+import { MedicineGuideScreen } from './MedicineGuideScreen';
 import { RoosterLogo } from './RoosterLogo';
+import { VaccinationHealthScreen } from './VaccinationHealthScreen';
 
 export type PoultryHealthModuleId =
   | 'health-dashboard'
@@ -254,6 +259,8 @@ interface PoultryHealthModuleDetailScreenProps {
   onBack: () => void;
   onOpenMortality?: () => void;
   onOpenVaccination?: () => void;
+  onOpenModule?: (moduleId: PoultryHealthModuleId) => void;
+  onOpenScanner?: () => void;
 }
 
 export function PoultryHealthModuleDetailScreen({
@@ -261,6 +268,8 @@ export function PoultryHealthModuleDetailScreen({
   onBack,
   onOpenMortality,
   onOpenVaccination,
+  onOpenModule,
+  onOpenScanner,
 }: PoultryHealthModuleDetailScreenProps) {
   if (moduleId === 'health-dashboard') {
     return (
@@ -270,6 +279,39 @@ export function PoultryHealthModuleDetailScreen({
         onVaccinationDone={onOpenVaccination}
       />
     );
+  }
+
+  if (moduleId === 'home-remedies') {
+    return <HomeRemediesScreen onBack={onBack} />;
+  }
+
+  if (moduleId === 'medicine-guide') {
+    return (
+      <MedicineGuideScreen
+        onBack={onBack}
+        onOpenDosageCalculator={() => onOpenModule?.('dosage-calculator')}
+      />
+    );
+  }
+
+  if (moduleId === 'vaccination') {
+    return <VaccinationHealthScreen onBack={onBack} />;
+  }
+
+  if (moduleId === 'disease-guide') {
+    return (
+      <DiseaseGuideScreen
+        onBack={onBack}
+        onOpenMedicineGuide={() => onOpenModule?.('medicine-guide')}
+        onOpenHomeRemedies={() => onOpenModule?.('home-remedies')}
+        onOpenVaccination={() => onOpenModule?.('vaccination')}
+        onOpenScanner={onOpenScanner}
+      />
+    );
+  }
+
+  if (moduleId === 'dosage-calculator') {
+    return <DosageCalculatorScreen onBack={onBack} />;
   }
 
   const mod =
