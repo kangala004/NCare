@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,11 +7,11 @@ import {
   CheckCircle2,
   Crown,
   Layers,
+  Loader2,
   Lock,
   Megaphone,
   MessageCircle,
   Phone,
-  PhoneCall,
   ShieldCheck,
   Star,
   X,
@@ -21,10 +21,107 @@ import type { FarmerProfile, Language } from '../../types';
 const KODIMITRA_LOGO =
   '/assets/aistudio/Meta_AI_kodimitra_logo_darkgreen_20261228_203804_d2b15129.png';
 
+const PAYMENT_BACKEND_URL = 'https://kodimitra-payment.mr-kangala004.workers.dev';
+const RAZORPAY_SCRIPT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
+
 export const USER_PLAN_STORAGE_KEY = 'kodimitra_user_plan_v1';
 export const USER_TYPE_STORAGE_KEY = 'kodimitra_user_type_v1';
 const FEATURED_PRICE = 99;
 const DEFAULT_TRIAL_DAYS = 90;
+
+export type RazorpayPlanId =
+  | 'owner_monthly'
+  | 'owner_yearly'
+  | 'vet_monthly'
+  | 'vet_yearly'
+  | 'shop_village'
+  | 'shop_town'
+  | 'shop_district';
+export type RazorpayFeaturedId = '' | 'featured_7' | 'featured_15';
+
+interface RazorpayHandlerResponse {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
+interface RazorpayCheckoutOptions {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  prefill?: {
+    name?: string;
+    contact?: string;
+  };
+  theme?: {
+    color?: string;
+  };
+  modal?: {
+    ondismiss?: () => void;
+  };
+  handler: (response: RazorpayHandlerResponse) => void | Promise<void>;
+}
+
+interface RazorpayInstance {
+  open: () => void;
+  on: (event: string, cb: () => void) => void;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: new (options: RazorpayCheckoutOptions) => RazorpayInstance;
+  }
+}
+
+function getRazorpayPlanId(
+  userType: UserRoleType,
+  shopTier: ShopTier,
+  plan: PlanChoice
+): RazorpayPlanId {
+  if (userType === 'vet') {
+    return plan === 'yearly' ? 'vet_yearly' : 'vet_monthly';
+  }
+  if (userType === 'shop') {
+    if (shopTier === 'district') return 'shop_district';
+    if (shopTier === 'town') return 'shop_town';
+    return 'shop_village';
+  }
+  return plan === 'yearly' ? 'owner_yearly' : 'owner_monthly';
+}
+
+function ensureRazorpayLoaded(): Promise<boolean> {
+  if (typeof window === 'undefined') return Promise.resolve(false);
+  if (typeof window.Razorpay === 'function') return Promise.resolve(true);
+
+  return new Promise((resolve) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${RAZORPAY_SCRIPT_SRC}"]`
+    );
+    if (existing) {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (!settled) {
+          settled = true;
+          resolve(ok);
+        }
+      };
+      existing.addEventListener('load', () => done(typeof window.Razorpay === 'function'), { once: true });
+      existing.addEventListener('error', () => done(false), { once: true });
+      window.setTimeout(() => done(typeof window.Razorpay === 'function'), 4500);
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = RAZORPAY_SCRIPT_SRC;
+    script.async = true;
+    script.onload = () => resolve(typeof window.Razorpay === 'function');
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
 
 export type UserRoleType = 'owner' | 'vet' | 'shop' | 'buyer';
 export type ShopTier = 'village' | 'town' | 'district';
@@ -39,6 +136,10 @@ export interface SavedUserPlan {
   activatedByAdmin?: boolean;
   userType?: UserRoleType;
   shopTier?: ShopTier;
+  paymentId?: string;
+  orderId?: string;
+  amountPaid?: number;
+  featuredAdded?: boolean;
 }
 
 export interface PlanSnapshot {
@@ -58,10 +159,7 @@ interface PricingTable {
   perMonthYearly: number;
 }
 
-const ADMIN_PHONE_RAW = String(
-  (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    ?.VITE_ADMIN_PHONE || ''
-).replace(/\D/g, '');
+
 
 function getTodayISO(): string {
   const d = new Date();
@@ -291,13 +389,22 @@ export function UpgradePlanScreen({
     [userTypeProp]
   );
   const [shopTier, setShopTier] = useState<ShopTier>(() => getSavedShopTier());
-  const [planSnapshot] = useState<PlanSnapshot>(() => getLocalPlanSnapshot());
+  const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshot>(() => getLocalPlanSnapshot());
 
   const [selectedPlan, setSelectedPlan] = useState<PlanChoice | null>(null);
   const [featuredAdded, setFeaturedAdded] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [showSummaryModal, setShowSummaryModal] = useState(false);
-  const [showComingSoon, setShowComingSoon] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
+  const payingRef = useRef(false);
+  const [paymentError, setPaymentError] = useState('');
+  const [paymentSuccess, setPaymentSuccess] = useState<{
+    planName: string;
+    paymentId: string;
+    startDateISO: string;
+    expiryDateISO: string;
+    amountPaid: number;
+  } | null>(null);
 
   const pricing = useMemo(
     () => getPricingForUser(resolvedUserType, shopTier),
@@ -381,7 +488,8 @@ export function UpgradePlanScreen({
       return;
     }
     setErrorMsg('');
-    setShowComingSoon(false);
+    setPaymentError('');
+    setPaymentSuccess(null);
     setShowSummaryModal(true);
   };
 
@@ -398,51 +506,196 @@ export function UpgradePlanScreen({
 
   const featuredLabel = te ? 'ఫీచర్డ్ ప్రకటన (7 రోజులు)' : 'Featured Ad (7 days)';
 
-  const buildAdminTelUrl = () => {
-    if (!ADMIN_PHONE_RAW) return 'tel:';
-    const digits = ADMIN_PHONE_RAW.length === 10 ? `+91${ADMIN_PHONE_RAW}` : `+${ADMIN_PHONE_RAW}`;
-    return `tel:${digits}`;
+  const handleCloseSummaryModal = () => {
+    if (isPaying) return;
+    setShowSummaryModal(false);
+    setPaymentError('');
+    setPaymentSuccess(null);
   };
 
-  const buildAdminWhatsAppUrl = () => {
-    const name = farmerProfile?.name || (te ? 'నమోదు చేయలేదు' : 'Not provided');
-    const mobile = farmerProfile?.mobile
-      ? `+91 ${farmerProfile.mobile}`
-      : te
-        ? 'నమోదు చేయలేదు'
-        : 'Not provided';
-    const featuredLine = featuredAdded
-      ? `${featuredLabel}: ${formatINR(addonPrice)}`
-      : te
-        ? 'ఫీచర్డ్ యాడ్-ఆన్: లేదు'
-        : 'Featured Ad: No';
+  const handlePayNow = async () => {
+    if (!selectedPlan || payingRef.current || isPaying) return;
 
-    const lines = te
-      ? [
-          'KodiMitra ప్లాన్ అప్‌గ్రేడ్ అభ్యర్థన',
-          `పేరు: ${name}`,
-          `మొబైల్: ${mobile}`,
-          `వినియోగదారు రకం: ${userTypeLabel}`,
-          `ఎంచుకున్న ప్లాన్: ${selectedPlanName} (${formatINR(selectedPlanPrice)})`,
-          featuredLine,
-          `మొత్తం మొత్తం: ${formatINR(totalAmount)}`,
-        ]
-      : [
-          'KodiMitra Upgrade Plan Request',
-          `Name: ${name}`,
-          `Mobile: ${mobile}`,
-          `User Type: ${userTypeLabel}`,
-          `Selected Plan: ${selectedPlanName} (${formatINR(selectedPlanPrice)})`,
-          featuredLine,
-          `Total Amount: ${formatINR(totalAmount)}`,
-        ];
+    payingRef.current = true;
+    setIsPaying(true);
+    setPaymentError('');
 
-    const text = encodeURIComponent(lines.join('\n'));
-    const fullPhone =
-      ADMIN_PHONE_RAW.length === 10 ? `91${ADMIN_PHONE_RAW}` : ADMIN_PHONE_RAW;
-    return fullPhone
-      ? `https://wa.me/${fullPhone}?text=${text}`
-      : `https://wa.me/?text=${text}`;
+    const planId = getRazorpayPlanId(resolvedUserType, shopTier, selectedPlan);
+    const featuredId: RazorpayFeaturedId = featuredAdded ? 'featured_7' : '';
+    const cleanName = (farmerProfile?.name || 'Farmer').trim();
+    const cleanMobile = String(farmerProfile?.mobile || '').replace(/\D/g, '').slice(-10);
+
+    try {
+      const scriptReady = await ensureRazorpayLoaded();
+      if (!scriptReady || typeof window.Razorpay !== 'function') {
+        setPaymentError(
+          te
+            ? 'చెల్లింపు సర్వర్ అందుబాటులో లేదు, మళ్లీ ప్రయత్నించండి.'
+            : 'Payment server not reachable, try again.'
+        );
+        payingRef.current = false;
+        setIsPaying(false);
+        return;
+      }
+
+      let orderJson: {
+        ok?: boolean;
+        keyId?: string;
+        orderId?: string;
+        amount?: number;
+        currency?: string;
+      };
+
+      try {
+        const orderRes = await fetch(`${PAYMENT_BACKEND_URL}/create-order`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            plan: planId,
+            featured: featuredId,
+            name: cleanName,
+            mobile: cleanMobile,
+          }),
+        });
+        if (!orderRes.ok) {
+          throw new Error('CREATE_ORDER_FAILED');
+        }
+        orderJson = (await orderRes.json()) as typeof orderJson;
+      } catch {
+        setPaymentError(
+          te
+            ? 'చెల్లింపు సర్వర్ అందుబాటులో లేదు, మళ్లీ ప్రయత్నించండి.'
+            : 'Payment server not reachable, try again.'
+        );
+        payingRef.current = false;
+        setIsPaying(false);
+        return;
+      }
+
+      if (
+        !orderJson.ok ||
+        !orderJson.keyId ||
+        !orderJson.orderId ||
+        typeof orderJson.amount !== 'number' ||
+        orderJson.amount <= 0
+      ) {
+        setPaymentError(
+          te
+            ? 'చెల్లింపు సర్వర్ అందుబాటులో లేదు, మళ్లీ ప్రయత్నించండి.'
+            : 'Payment server not reachable, try again.'
+        );
+        payingRef.current = false;
+        setIsPaying(false);
+        return;
+      }
+
+      const rzp = new window.Razorpay({
+        key: orderJson.keyId,
+        amount: Math.round(orderJson.amount * 100),
+        currency: orderJson.currency || 'INR',
+        name: 'KodiMitra',
+        description: featuredAdded ? `${selectedPlanName} + ${featuredLabel}` : selectedPlanName,
+        order_id: orderJson.orderId,
+        theme: { color: '#0B4D2E' },
+        prefill: {
+          name: cleanName,
+          contact: cleanMobile,
+        },
+        modal: {
+          ondismiss: () => {
+            setPaymentError(te ? 'చెల్లింపు రద్దు చేయబడింది.' : 'Payment cancelled.');
+            payingRef.current = false;
+            setIsPaying(false);
+          },
+        },
+        handler: async (response: RazorpayHandlerResponse) => {
+          try {
+            const verifyRes = await fetch(`${PAYMENT_BACKEND_URL}/verify`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              }),
+            });
+            if (!verifyRes.ok) {
+              setPaymentError(
+                te ? 'చెల్లింపు ధృవీకరణ విఫలమైంది.' : 'Payment verification failed.'
+              );
+              payingRef.current = false;
+              setIsPaying(false);
+              return;
+            }
+            const verifyData = (await verifyRes.json()) as { ok?: boolean };
+            if (verifyData?.ok === true) {
+              const startDateISO = getTodayISO();
+              const totalDays = selectedPlan === 'yearly' ? 365 : 30;
+              const expiryDateISO = addDaysISO(startDateISO, totalDays);
+              const savedPlan: SavedUserPlan = {
+                planKey: selectedPlan,
+                planLabel: selectedPlanName,
+                startDateISO,
+                expiryDateISO,
+                totalDays,
+                activatedByAdmin: false,
+                userType: resolvedUserType,
+                shopTier: resolvedUserType === 'shop' ? shopTier : undefined,
+                paymentId: response.razorpay_payment_id,
+                orderId: response.razorpay_order_id,
+                amountPaid: totalAmount,
+                featuredAdded,
+              };
+              try {
+                window.localStorage.setItem(USER_PLAN_STORAGE_KEY, JSON.stringify(savedPlan));
+              } catch {
+                // ignore storage quota errors
+              }
+              setPlanSnapshot(getLocalPlanSnapshot());
+              setPaymentError('');
+              setPaymentSuccess({
+                planName: selectedPlanName,
+                paymentId: response.razorpay_payment_id,
+                startDateISO,
+                expiryDateISO,
+                amountPaid: totalAmount,
+              });
+            } else {
+              setPaymentError(
+                te ? 'చెల్లింపు ధృవీకరణ విఫలమైంది.' : 'Payment verification failed.'
+              );
+            }
+          } catch {
+            setPaymentError(
+              te
+                ? 'చెల్లింపు సర్వర్ అందుబాటులో లేదు, మళ్లీ ప్రయత్నించండి.'
+                : 'Payment server not reachable, try again.'
+            );
+          } finally {
+            payingRef.current = false;
+            setIsPaying(false);
+          }
+        },
+      });
+
+      rzp.on('payment.failed', () => {
+        setPaymentError(
+          te ? 'చెల్లింపు ధృవీకరణ విఫలమైంది.' : 'Payment verification failed.'
+        );
+        payingRef.current = false;
+        setIsPaying(false);
+      });
+
+      rzp.open();
+    } catch {
+      setPaymentError(
+        te
+          ? 'చెల్లింపు సర్వర్ అందుబాటులో లేదు, మళ్లీ ప్రయత్నించండి.'
+          : 'Payment server not reachable, try again.'
+      );
+      payingRef.current = false;
+      setIsPaying(false);
+    }
   };
 
   // Buyer screen: Buyer access is always free
@@ -1027,112 +1280,171 @@ export function UpgradePlanScreen({
         </p>
       </div>
 
-      {/* Payment Summary Modal */}
+      {/* Payment Summary / Payment Successful Modal */}
       {showSummaryModal && selectedPlan && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center"
-          onClick={() => setShowSummaryModal(false)}
+          onClick={handleCloseSummaryModal}
         >
           <div
             className="w-full max-w-[390px] rounded-[24px] border border-[#EAE0C8] bg-[#FFFDF0] p-4 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#EAE0C8] pb-2.5">
-              <h2 className="text-[17px] font-extrabold text-[#0B4D2E]">
-                {te ? 'చెల్లింపు సారాంశం' : 'Payment Summary'}
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowSummaryModal(false)}
-                aria-label={te ? 'మూసివేయి' : 'Close'}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#4B5C50] shadow-xs"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mt-3 space-y-2 rounded-2xl border border-[#EAE0C8] bg-white p-3.5 text-[13px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#4B5C50]">
-                  {te ? 'వినియోగదారు రకం' : 'User Type'}
-                </span>
-                <span className="font-extrabold text-[#0B4D2E]">{userTypeLabel}</span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#4B5C50]">{selectedPlanName}</span>
-                <span className="font-extrabold text-[#0B4D2E] tabular-nums">
-                  {formatINR(selectedPlanPrice)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#4B5C50]">
-                  {featuredAdded
-                    ? featuredLabel
-                    : te
-                      ? 'ఫీచర్డ్ ప్రకటన'
-                      : 'Featured Ad'}
-                </span>
-                <span className="font-extrabold text-[#0B4D2E] tabular-nums">
-                  {formatINR(addonPrice)}
-                </span>
-              </div>
-              <div className="border-t border-dashed border-[#E5DFCD] pt-2">
-                <div className="flex items-center justify-between gap-2 text-[15px]">
-                  <span className="font-extrabold text-[#0B4D2E]">
-                    {te ? 'మొత్తం మొత్తం' : 'Total Amount'}
-                  </span>
-                  <span className="font-extrabold text-[#EA580C] tabular-nums">
-                    {formatINR(totalAmount)}
-                  </span>
+            {paymentSuccess ? (
+              <div className="space-y-3 py-2 text-center">
+                <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#DCFCE7] text-[#16A34A]">
+                  <CheckCircle2 className="h-9 w-9" strokeWidth={2.4} />
                 </div>
-                <p className="mt-0.5 text-right text-[10.5px] font-semibold text-[#6B7280]">
-                  {te ? 'GST కలుపబడింది' : 'GST included'}
+                <h2 className="text-[20px] font-extrabold text-[#0B4D2E]">
+                  {te ? 'చెల్లింపు విజయవంతమైంది' : 'Payment Successful'}
+                </h2>
+                <p className="text-xs font-semibold text-[#4B5C50]">
+                  {te
+                    ? 'మీ ప్లాన్ విజయవంతంగా యాక్టివేట్ చేయబడింది.'
+                    : 'Your plan is now active.'}
                 </p>
-              </div>
-            </div>
 
-            {!showComingSoon ? (
-              <button
-                type="button"
-                onClick={() => setShowComingSoon(true)}
-                className="mt-3.5 flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#F97316] text-[15px] font-extrabold text-white shadow-md active:scale-[0.98]"
-              >
-                {te ? 'ఇప్పుడే చెల్లించండి' : 'Pay Now'}
-              </button>
+                <div className="space-y-2 rounded-2xl border border-[#EAE0C8] bg-white p-3.5 text-left text-[12.5px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#4B5C50]">
+                      {te ? 'ప్లాన్' : 'Plan'}
+                    </span>
+                    <span className="font-extrabold text-[#0B4D2E]">
+                      {paymentSuccess.planName}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#4B5C50]">
+                      {te ? 'చెల్లింపు సంఖ్య' : 'Payment ID'}
+                    </span>
+                    <span className="truncate font-extrabold text-[#0B4D2E] tabular-nums">
+                      {paymentSuccess.paymentId}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#4B5C50]">
+                      {te ? 'ప్రారంభ తేదీ' : 'Start Date'}
+                    </span>
+                    <span className="font-extrabold text-[#0B4D2E]">
+                      {formatExpiryDate(paymentSuccess.startDateISO, language)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#4B5C50]">
+                      {te ? 'గడువు తేదీ' : 'Expiry Date'}
+                    </span>
+                    <span className="font-extrabold text-[#15803D]">
+                      {formatExpiryDate(paymentSuccess.expiryDateISO, language)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#E5DFCD] pt-2">
+                    <span className="font-extrabold text-[#0B4D2E]">
+                      {te ? 'చెల్లించిన మొత్తం' : 'Amount Paid'}
+                    </span>
+                    <span className="font-extrabold text-[#EA580C] tabular-nums">
+                      {formatINR(paymentSuccess.amountPaid)}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleCloseSummaryModal}
+                  className="mt-2 flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#0B4D2E] text-[15px] font-extrabold text-white shadow-md active:scale-[0.98]"
+                >
+                  {te ? 'పూర్తయింది' : 'Done'}
+                </button>
+              </div>
             ) : (
-              <div className="mt-3.5 space-y-2.5">
-                <div className="rounded-2xl border border-[#FDBA74] bg-[#FFF7ED] p-3 text-center">
-                  <p className="text-[13px] font-extrabold text-[#9A3412]">
-                    {te
-                      ? 'చెల్లింపు త్వరలో అందుబాటులోకి వస్తుంది. దయచేసి అడ్మిన్‌ను సంప్రదించండి.'
-                      : 'Payment coming soon. Please contact Admin.'}
-                  </p>
-                  <p className="mt-1 text-[11px] font-medium text-[#7C2D12]">
-                    {te
-                      ? 'అడ్మిన్ ధృవీకరించిన తర్వాత మాత్రమే మీ ప్లాన్ యాక్టివేట్ అవుతుంది.'
-                      : 'Your plan activates only after Admin confirms payment.'}
-                  </p>
+              <>
+                <div className="flex items-center justify-between border-b border-[#EAE0C8] pb-2.5">
+                  <h2 className="text-[17px] font-extrabold text-[#0B4D2E]">
+                    {te ? 'చెల్లింపు సారాంశం' : 'Payment Summary'}
+                  </h2>
+                  <button
+                    type="button"
+                    disabled={isPaying}
+                    onClick={handleCloseSummaryModal}
+                    aria-label={te ? 'మూసివేయి' : 'Close'}
+                    className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#4B5C50] shadow-xs disabled:opacity-50"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2">
-                  <a
-                    href={buildAdminWhatsAppUrl()}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-3 text-[12px] font-extrabold text-white shadow-xs active:scale-[0.98]"
-                  >
-                    <MessageCircle className="h-4 w-4 shrink-0" />
-                    <span>{te ? 'WhatsApp అడ్మిన్' : 'WhatsApp Admin'}</span>
-                  </a>
-                  <a
-                    href={buildAdminTelUrl()}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0B4D2E] px-3 text-[12px] font-extrabold text-white shadow-xs active:scale-[0.98]"
-                  >
-                    <PhoneCall className="h-4 w-4 shrink-0" />
-                    <span>{te ? 'అడ్మిన్‌కు కాల్' : 'Call Admin'}</span>
-                  </a>
+                <div className="mt-3 space-y-2 rounded-2xl border border-[#EAE0C8] bg-white p-3.5 text-[13px]">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#4B5C50]">
+                      {te ? 'వినియోగదారు రకం' : 'User Type'}
+                    </span>
+                    <span className="font-extrabold text-[#0B4D2E]">{userTypeLabel}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#4B5C50]">{selectedPlanName}</span>
+                    <span className="font-extrabold text-[#0B4D2E] tabular-nums">
+                      {formatINR(selectedPlanPrice)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[#4B5C50]">
+                      {featuredAdded
+                        ? featuredLabel
+                        : te
+                          ? 'ఫీచర్డ్ ప్రకటన'
+                          : 'Featured Ad'}
+                    </span>
+                    <span className="font-extrabold text-[#0B4D2E] tabular-nums">
+                      {formatINR(addonPrice)}
+                    </span>
+                  </div>
+                  <div className="border-t border-dashed border-[#E5DFCD] pt-2">
+                    <div className="flex items-center justify-between gap-2 text-[15px]">
+                      <span className="font-extrabold text-[#0B4D2E]">
+                        {te ? 'మొత్తం మొత్తం' : 'Total Amount'}
+                      </span>
+                      <span className="font-extrabold text-[#EA580C] tabular-nums">
+                        {formatINR(totalAmount)}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-right text-[10.5px] font-semibold text-[#6B7280]">
+                      {te ? 'పన్ను కలుపబడింది' : 'GST included'}
+                    </p>
+                  </div>
                 </div>
-              </div>
+
+                {paymentError && (
+                  <p className="mt-3 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-center text-[12px] font-bold text-[#B91C1C]">
+                    {paymentError}
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isPaying}
+                  onClick={() => void handlePayNow()}
+                  className="mt-3.5 flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-[15.5px] font-extrabold text-white shadow-md active:scale-[0.98] disabled:opacity-70"
+                >
+                  {isPaying && <Loader2 className="h-4.5 w-4.5 animate-spin" />}
+                  <span className="tabular-nums">
+                    {isPaying
+                      ? te
+                        ? 'చెల్లింపు తెరుస్తున్నాము...'
+                        : 'Processing...'
+                      : te
+                        ? `ఇప్పుడే చెల్లించండి ${formatINR(totalAmount)}`
+                        : `Pay Now ${formatINR(totalAmount)}`}
+                  </span>
+                </button>
+
+                <p className="mt-2 flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#4B5C50]">
+                  <Lock className="h-3 w-3 text-[#15803D]" strokeWidth={2.4} />
+                  <span>
+                    {te
+                      ? 'రేజర్‌పే ద్వారా సురక్షిత చెల్లింపు'
+                      : 'Secure Payment by Razorpay'}
+                  </span>
+                </p>
+              </>
             )}
           </div>
         </div>
