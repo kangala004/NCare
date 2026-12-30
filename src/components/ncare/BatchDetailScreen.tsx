@@ -191,7 +191,7 @@ export function BatchDetailScreen({
             <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-[#DC2626]" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-extrabold text-[#991B1B]">
-                వెంటనే వెట్‌ను సంప్రదించండి / Call 1962
+                {te ? 'వెంటనే వెట్‌ను సంప్రదించండి (1962)' : 'Contact a vet immediately / Call 1962'}
               </p>
               <p className="mt-1 text-xs font-semibold leading-snug text-[#7F1D1D]">
                 {te

@@ -692,7 +692,7 @@ export function MoneyScreen({
             <div className="space-y-3 border-t border-b border-[#EAE0C8] py-3 text-sm text-[#1A1F1C]">
               <div>
                 <p className="text-lg font-extrabold text-[#14532D]">
-                  {store.settings.farmName || 'SV Farms — Nattu Kodi Care'}
+                  {store.settings.farmName || 'KodiMitra — Nattu Kodi Care'}
                 </p>
                 <p className="text-xs font-semibold text-[#4B5C50]">
                   {monthLabel} {store.settings.farmLocation ? `· ${store.settings.farmLocation}` : ''}

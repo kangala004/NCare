@@ -1,16 +1,22 @@
 import { ArrowRight, ChevronRight, HeartPulse, Plus } from 'lucide-react';
 import { ASSETS } from '../../data/ncareData';
+import type { Language } from '../../types';
 
 interface PoultryHealthBannerProps {
+  language: Language;
   onOpen: () => void;
 }
 
-export function PoultryHealthBanner({ onOpen }: PoultryHealthBannerProps) {
+export function PoultryHealthBanner({ language, onOpen }: PoultryHealthBannerProps) {
+  const te = language === 'te';
+
   return (
     <button
       type="button"
       onClick={onOpen}
-      aria-label="Open Poultry Health & Veterinary Care"
+      aria-label={
+        te ? 'కోళ్ల ఆరోగ్యం & పశువైద్య సంరక్షణ తెరవండి' : 'Open Poultry Health & Veterinary Care'
+      }
       className="group relative w-full overflow-hidden rounded-[22px] bg-[#14532D] text-left shadow-[0_8px_22px_rgba(20,83,45,0.24)] transition-transform active:scale-[0.99]"
     >
       {/* Subtle layered green ambient glow on the right behind the rooster */}
@@ -69,7 +75,7 @@ export function PoultryHealthBanner({ onOpen }: PoultryHealthBannerProps) {
             {/* HEALTH • CARE Orange Badge */}
             <div className="inline-flex items-center gap-1.5 rounded-full bg-[#F97316] px-2.5 py-1 shadow-xs">
               <span className="text-[10px] font-extrabold tracking-[0.06em] text-[#FFFDF0]">
-                HEALTH • CARE
+                {te ? 'ఆరోగ్యం • సంరక్షణ' : 'HEALTH • CARE'}
               </span>
               <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#FFFDF0] text-[#F97316]">
                 <Plus className="h-2.5 w-2.5" strokeWidth={3.2} />
@@ -78,26 +84,33 @@ export function PoultryHealthBanner({ onOpen }: PoultryHealthBannerProps) {
 
             {/* Title */}
             <h2 className="mt-2 text-[19px] font-extrabold leading-[1.12] tracking-tight text-[#FFFDF0]">
-              Poultry Health
-              <br />
-              &amp; Veterinary Care
+              {te ? (
+                <>
+                  కోళ్ల ఆరోగ్యం
+                  <br />
+                  &amp; పశువైద్య సంరక్షణ
+                </>
+              ) : (
+                <>
+                  Poultry Health
+                  <br />
+                  &amp; Veterinary Care
+                </>
+              )}
             </h2>
 
-            {/* Telugu Subtitle */}
-            <p className="mt-1 text-[12px] font-bold leading-snug text-[#FFFDF0]/95">
-              కోళ్ల ఆరోగ్యం &amp; పశువైద్య సంరక్షణ
-            </p>
-
             {/* Supporting Line */}
-            <p className="mt-1 text-[10.5px] font-medium leading-snug text-[#FFFDF0]/80">
-              Expert care, disease guidance &amp; treatment support for your flock.
+            <p className="mt-1.5 text-[11px] font-medium leading-snug text-[#FFFDF0]/85">
+              {te
+                ? 'మీ కోళ్ల మందకు నిపుణుల సంరక్షణ, వ్యాధుల గుర్తింపు & చికిత్స సహాయం.'
+                : 'Expert care, disease guidance & treatment support for your flock.'}
             </p>
           </div>
 
           {/* Tap to Open CTA Pill */}
           <div className="mt-2.5 inline-flex w-fit items-center gap-2 rounded-full bg-[#FFFDF0] py-1 pl-3.5 pr-1 shadow-sm transition-transform group-hover:translate-x-0.5">
             <span className="text-[12px] font-extrabold text-[#14532D]">
-              Tap to Open
+              {te ? 'తెరవండి' : 'Tap to Open'}
             </span>
             <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#F97316] text-[#FFFDF0]">
               <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.8} />
@@ -109,7 +122,7 @@ export function PoultryHealthBanner({ onOpen }: PoultryHealthBannerProps) {
         <div className="relative flex w-[36%] min-w-[110px] max-w-[148px] shrink-0 items-end justify-end">
           <img
             src={ASSETS.watermark}
-            alt="Nattu Kodi rooster"
+            alt={te ? 'నాటు కోడి పుంజు' : 'Nattu Kodi rooster'}
             className="pointer-events-none h-[138px] w-full select-none object-contain object-bottom drop-shadow-[0_6px_12px_rgba(0,0,0,0.35)]"
           />
 

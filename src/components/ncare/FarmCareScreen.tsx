@@ -114,7 +114,7 @@ export function FarmCareScreen({
   }> = [
     {
       key: 'footbath',
-      te: 'ఫుట్‌బాత్ (Footbath)',
+      te: 'ఫుట్‌బాత్ క్రిమిసంహారకం',
       en: 'Footbath Disinfectant',
       subTe: 'షెడ్ గేట్ దగ్గర సున్నం / క్రిమిసంహారక నీరు పెట్టండి',
       subEn: 'Keep disinfectant dip at shed entrance',

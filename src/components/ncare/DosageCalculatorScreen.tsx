@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -15,6 +15,8 @@ import {
   ShieldAlert,
   Trash2,
 } from 'lucide-react';
+import type { Language } from '../../types';
+import { persistHealthKey } from '../../utils/healthSync';
 
 const SAVED_CALCS_KEY = 'sv_farms_dosage_calculations_v1';
 const TREATMENT_RECORDS_KEY = 'sv_farms_treatment_records_v1';
@@ -370,11 +372,47 @@ function loadSavedCalculations(): SavedCalculation[] {
   }
 }
 
+const MED_TYPE_TE: Record<string, string> = {
+  Antibiotic: 'యాంటీబయాటిక్',
+  Vitamin: 'విటమిన్',
+  Dewormer: 'పురుగుల మందు',
+  'Liver Tonic': 'లివర్ టానిక్',
+  Electrolyte: 'ఎలక్ట్రోలైట్',
+  'Wound Spray': 'గాయం స్ప్రే',
+  'Eye Drops': 'కంటి చుక్కలు',
+};
+
+const DAYS_LABEL_TE: Record<string, string> = {
+  '3–5 days (per vet)': '3–5 రోజులు (వెట్ సూచన ప్రకారం)',
+  '3–5 days': '3–5 రోజులు',
+  '5–7 days / month': 'నెలకు 5–7 రోజులు',
+  '1 single dose': '1 సారి మోతాదు',
+  '1 single morning dose': 'ఉదయం 1 సారి మోతాదు',
+  '5–7 days': '5–7 రోజులు',
+  '3–5 days (heat stress)': '3–5 రోజులు (ఎండ వేడి)',
+  '3–5 days (1–2x daily)': '3–5 రోజులు (రోజుకు 1–2 సార్లు)',
+  '3–5 days (morning & eve)': '3–5 రోజులు (ఉదయం, సాయంత్రం)',
+};
+
+const WITHDRAWAL_TE: Record<string, string> = {
+  '0 days': '0 రోజులు',
+  '3–5 days': '3–5 రోజులు',
+  '3–7 days': '3–7 రోజులు',
+  '4–7 days': '4–7 రోజులు',
+  '5–7 days': '5–7 రోజులు',
+  '7 days': '7 రోజులు',
+  '7–14 days': '7–14 రోజులు',
+  '10–14 days': '10–14 రోజులు',
+  '14–21 days': '14–21 రోజులు',
+};
+
 interface DosageCalculatorScreenProps {
+  language: Language;
   onBack: () => void;
 }
 
-export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) {
+export function DosageCalculatorScreen({ language, onBack }: DosageCalculatorScreenProps) {
+  const te = language === 'te';
   const [medicineId, setMedicineId] = useState<string>(MEDICINE_SPECS[3].id); // Default Vitamin B Complex (safe instant calc)
   const [birdType, setBirdType] = useState<BirdType>('Hen');
   const [birdsInput, setBirdsInput] = useState<string>('20');
@@ -391,6 +429,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
   const [savedCalcs, setSavedCalcs] = useState<SavedCalculation[]>(() =>
     loadSavedCalculations()
   );
+  const [deleteCalcTarget, setDeleteCalcTarget] = useState<SavedCalculation | null>(null);
   const [toast, setToast] = useState('');
 
   const selectedMedicine = useMemo(
@@ -413,12 +452,28 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [birdType, medicineId]);
 
+  const didMountRef = useRef(false);
+  const skipPersistRef = useRef(false);
+
   useEffect(() => {
-    try {
-      window.localStorage.setItem(SAVED_CALCS_KEY, JSON.stringify(savedCalcs));
-    } catch {
-      // ignore storage errors
+    const onSynced = () => {
+      skipPersistRef.current = true;
+      setSavedCalcs(loadSavedCalculations());
+    };
+    window.addEventListener('svfarms-health-synced', onSynced);
+    return () => window.removeEventListener('svfarms-health-synced', onSynced);
+  }, []);
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
     }
+    if (skipPersistRef.current) {
+      skipPersistRef.current = false;
+      return;
+    }
+    persistHealthKey('sv_farms_dosage_calculations_v1', savedCalcs);
   }, [savedCalcs]);
 
   const showToast = (msg: string) => {
@@ -442,7 +497,9 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
     const birds = Number(birdsInput);
     if (!birdsInput.trim() || Number.isNaN(birds) || birds <= 0) {
       setFormError(
-        'Please enter number of birds (minimum 1) / కోళ్ల సంఖ్య కనీసం 1 నమోదు చేయండి.'
+        te
+          ? 'కోళ్ల సంఖ్య కనీసం 1 నమోదు చేయండి.'
+          : 'Please enter number of birds (minimum 1).'
       );
       setResult(null);
       return;
@@ -454,6 +511,9 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
     const waterL = Math.max(0.1, Number(waterLitresInput) || (birds * preset.waterMlPerBird) / 1000);
     const feedKg = Math.max(0.1, Number(feedKgInput) || (birds * preset.feedGramsPerBird) / 1000);
     const enteredRate = customRateInput.trim() ? Number(customRateInput) : null;
+    const daysText = te
+      ? DAYS_LABEL_TE[selectedMedicine.daysLabelEn] || selectedMedicine.daysLabelEn
+      : selectedMedicine.daysLabelEn;
 
     if (selectedMedicine.externalOnly) {
       setResult({
@@ -462,10 +522,14 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
         birdsCount: birds,
         weightKg,
         method: 'direct',
-        mixVolumeLabel: 'Apply directly on skin wound only (NO water/feed)',
-        totalPerDayLabel: 'Thin layer on wound',
-        perBirdLabel: 'External swab / spray only',
-        fullCourseLabel: `Use 1 bottle (50–100 ml) for ${selectedMedicine.daysLabelEn}`,
+        mixVolumeLabel: te
+          ? 'చర్మ గాయంపై మాత్రమే రాయండి (నీరు/మేతలో కలపకండి)'
+          : 'Apply directly on skin wound only (no water/feed)',
+        totalPerDayLabel: te ? 'గాయంపై పలుచటి పొర' : 'Thin layer on wound',
+        perBirdLabel: te ? 'బయటి పూత / స్ప్రే మాత్రమే' : 'External swab / spray only',
+        fullCourseLabel: te
+          ? `${daysText} వరకు 1 బాటిల్ (50–100 మి.లీ)`
+          : `Use 1 bottle (50–100 ml) for ${daysText}`,
         hasNumericDose: false,
         isHighDose: false,
         rateUsed: null,
@@ -482,10 +546,18 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
         birdsCount: birds,
         weightKg,
         method: 'direct',
-        mixVolumeLabel: 'Direct eye drops only (DO NOT mix in water)',
-        totalPerDayLabel: `${totalDropsDay} drops / day`,
-        perBirdLabel: `${dropsPerBird} drop(s) / eye (M & E)`,
-        fullCourseLabel: `${totalDropsDay * selectedMedicine.daysCount} drops (~10 ml bottle)`,
+        mixVolumeLabel: te
+          ? 'కంటిలో నేరుగా మాత్రమే (నీటిలో కలపకండి)'
+          : 'Direct eye drops only (do not mix in water)',
+        totalPerDayLabel: te
+          ? `రోజుకు ${totalDropsDay} చుక్కలు`
+          : `${totalDropsDay} drops / day`,
+        perBirdLabel: te
+          ? `కంటికి ${dropsPerBird} చుక్క(లు) (ఉదయం, సాయంత్రం)`
+          : `${dropsPerBird} drop(s) / eye (M & E)`,
+        fullCourseLabel: te
+          ? `${totalDropsDay * selectedMedicine.daysCount} చుక్కలు (~10 మి.లీ బాటిల్)`
+          : `${totalDropsDay * selectedMedicine.daysCount} drops (~10 ml bottle)`,
         hasNumericDose: true,
         isHighDose: false,
         rateUsed: dropsPerBird,
@@ -504,10 +576,16 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
 
     const mixVolumeLabel =
       method === 'water'
-        ? `${formatNum(waterL)} Litre water / లీటర్ల నీరు`
+        ? te
+          ? `${formatNum(waterL)} లీటర్ల నీరు`
+          : `${formatNum(waterL)} Litre water`
         : method === 'feed'
-          ? `${formatNum(feedKg)} kg feed / కిలోల మేత`
-          : 'Direct oral (per Vet advice)';
+          ? te
+            ? `${formatNum(feedKg)} కిలోల మేత`
+            : `${formatNum(feedKg)} kg feed`
+          : te
+            ? 'నోటి ద్వారా నేరుగా (వెట్ సలహాతో)'
+            : 'Direct oral (per Vet advice)';
 
     if (validRate === null) {
       setResult({
@@ -517,9 +595,11 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
         weightKg,
         method,
         mixVolumeLabel,
-        totalPerDayLabel: 'Confirm with Vet / Label',
-        perBirdLabel: 'Vet prescription required',
-        fullCourseLabel: `Buy after Vet confirms (${selectedMedicine.daysLabelEn})`,
+        totalPerDayLabel: te ? 'వెట్ / లేబుల్‌తో నిర్ధారించండి' : 'Confirm with Vet / Label',
+        perBirdLabel: te ? 'వెట్ చీటీ అవసరం' : 'Vet prescription required',
+        fullCourseLabel: te
+          ? `వెట్ నిర్ధారించాక తీసుకోండి (${daysText})`
+          : `Buy after Vet confirms (${daysText})`,
         hasNumericDose: false,
         isHighDose,
         rateUsed: null,
@@ -531,7 +611,14 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
     const totalPerDay = validRate * baseQty;
     const perBird = totalPerDay / birds;
     const totalCourse = totalPerDay * selectedMedicine.daysCount;
-    const unitLabel = selectedMedicine.unit === 'g' ? 'g' : 'ml';
+    const unitLabel =
+      selectedMedicine.unit === 'g'
+        ? te
+          ? 'గ్రా'
+          : 'g'
+        : te
+          ? 'మి.లీ'
+          : 'ml';
 
     setResult({
       medicine: selectedMedicine,
@@ -541,8 +628,12 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
       method,
       mixVolumeLabel,
       totalPerDayLabel: `${formatNum(totalPerDay)} ${unitLabel}`,
-      perBirdLabel: `${formatNum(perBird)} ${unitLabel} / bird`,
-      fullCourseLabel: `${formatNum(totalCourse)} ${unitLabel} (${selectedMedicine.daysCount} days)`,
+      perBirdLabel: te
+        ? `కోడికి ${formatNum(perBird)} ${unitLabel}`
+        : `${formatNum(perBird)} ${unitLabel} / bird`,
+      fullCourseLabel: te
+        ? `${formatNum(totalCourse)} ${unitLabel} (${selectedMedicine.daysCount} రోజులు)`
+        : `${formatNum(totalCourse)} ${unitLabel} (${selectedMedicine.daysCount} days)`,
       hasNumericDose: true,
       isHighDose,
       rateUsed: validRate,
@@ -562,17 +653,18 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
       waterOrFeedSummary: result.mixVolumeLabel,
     };
     setSavedCalcs((prev) => [entry, ...prev]);
-    showToast('Calculation saved! / లెక్క సేవ్ అయింది!');
+    showToast(te ? 'లెక్క సేవ్ అయింది!' : 'Calculation saved!');
   };
 
   const handleAddToTreatmentRecords = () => {
     if (!result) return;
     try {
+      const id = `tr-${Date.now()}`;
       const raw = window.localStorage.getItem(TREATMENT_RECORDS_KEY);
       const list = raw ? JSON.parse(raw) : [];
       const safeList = Array.isArray(list) ? list : [];
       const record = {
-        id: `tr-${Date.now()}`,
+        id,
         date: getTodayISO(),
         medicine: result.medicine.nameEn,
         birdType: result.birdType,
@@ -583,34 +675,100 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
         withdrawalMeat: result.medicine.withdrawalMeatEn,
         notes: `Full course: ${result.fullCourseLabel}`,
       };
-      window.localStorage.setItem(
-        TREATMENT_RECORDS_KEY,
-        JSON.stringify([record, ...safeList])
-      );
-      showToast('Added to Treatment Records / చికిత్స చరిత్రలో చేరింది');
+      if (!persistHealthKey('sv_farms_treatment_records_v1', [record, ...safeList])) {
+        return;
+      }
+
+      // Also write directly into common svfarms_treatment_records so Egg & Meat Safety sees it immediately
+      const commonKey = 'svfarms_treatment_records';
+      const rawCommon = window.localStorage.getItem(commonKey);
+      const commonList = rawCommon ? JSON.parse(rawCommon) : [];
+      const safeCommon = Array.isArray(commonList) ? commonList : [];
+      const parseMaxDays = (txt: string) => {
+        const nums = String(txt || '').match(/\d+/g);
+        return nums && nums.length > 0 ? Math.max(...nums.map(Number)) : 0;
+      };
+      const ref = `calc:${id}`;
+      if (!safeCommon.some((item: { sourceRef?: string }) => item?.sourceRef === ref)) {
+        let batchName = 'All Birds';
+        try {
+          const bRaw = window.localStorage.getItem('sv_farms_ph_batch_v1');
+          const bObj = bRaw ? JSON.parse(bRaw) : null;
+          if (bObj?.name) batchName = String(bObj.name);
+        } catch {
+          // ignore
+        }
+        safeCommon.unshift({
+          id: `tr-calc-${id}`,
+          date: record.date,
+          batchName,
+          birdType: result.birdType,
+          affectedCount: result.birdsCount,
+          totalBirds: result.birdsCount,
+          diseaseEn: 'Other',
+          diseaseTe: 'ఇతర సమస్య',
+          symptoms: [],
+          treatmentType: 'Medicine',
+          medicineName: result.medicine.nameEn,
+          dose: result.totalPerDayLabel,
+          days: result.medicine.daysCount || 3,
+          withdrawalEggDays: parseMaxDays(result.medicine.withdrawalEggEn),
+          withdrawalMeatDays: parseMaxDays(result.medicine.withdrawalMeatEn),
+          costRs: 0,
+          status: 'Under Treatment',
+          notes: record.notes,
+          followUps: [],
+          sourceRef: ref,
+        });
+        persistHealthKey('svfarms_treatment_records', safeCommon);
+      }
+
+      showToast(te ? 'చికిత్స చరిత్రలో చేరింది' : 'Added to Treatment Records');
     } catch {
-      showToast('Could not save record');
+      showToast(te ? 'రికార్డు సేవ్ కాలేదు' : 'Could not save record');
     }
   };
 
-  const handleDeleteCalc = (id: string) => {
-    setSavedCalcs((prev) => prev.filter((item) => item.id !== id));
-    showToast('Deleted / తొలగించబడింది');
+  const handleConfirmDeleteCalc = () => {
+    if (!deleteCalcTarget) return;
+    setSavedCalcs((prev) => prev.filter((item) => item.id !== deleteCalcTarget.id));
+    setDeleteCalcTarget(null);
+    showToast(te ? 'తొలగించబడింది' : 'Deleted');
   };
 
   const buildWhatsAppUrl = () => {
     if (!result) return 'https://wa.me/';
-    const lines = [
-      'SV Farms - Dosage Calculator (Guidance Only)',
-      `Medicine: ${result.medicine.nameEn} (${result.medicine.nameTe})`,
-      `Birds: ${result.birdsCount} ${result.birdType}`,
-      `Total/Day: ${result.totalPerDayLabel}`,
-      `Mix in: ${result.mixVolumeLabel}`,
-      `Per Bird: ${result.perBirdLabel}`,
-      `Course: ${result.fullCourseLabel}`,
-      `Withdrawal: Egg ${result.medicine.withdrawalEggEn}, Meat ${result.medicine.withdrawalMeatEn}`,
-      'Note: Confirm dose with Vet before giving medicine.',
-    ];
+    const medName = te ? result.medicine.nameTe : result.medicine.nameEn;
+    const birdLabel = te ? BIRD_PRESETS[result.birdType].te : BIRD_PRESETS[result.birdType].en;
+    const eggWd = te
+      ? WITHDRAWAL_TE[result.medicine.withdrawalEggEn] || result.medicine.withdrawalEggEn
+      : result.medicine.withdrawalEggEn;
+    const meatWd = te
+      ? WITHDRAWAL_TE[result.medicine.withdrawalMeatEn] || result.medicine.withdrawalMeatEn
+      : result.medicine.withdrawalMeatEn;
+    const lines = te
+      ? [
+          'KodiMitra - సురక్షిత మోతాదు (మార్గదర్శకం మాత్రమే)',
+          `మందు: ${medName}`,
+          `కోళ్లు: ${result.birdsCount} ${birdLabel}`,
+          `రోజుకు మొత్తం: ${result.totalPerDayLabel}`,
+          `కలపాల్సింది: ${result.mixVolumeLabel}`,
+          `కోడికి: ${result.perBirdLabel}`,
+          `కోర్సు: ${result.fullCourseLabel}`,
+          `వేచి ఉండాల్సిన సమయం: గుడ్డు ${eggWd}, మాంసం ${meatWd}`,
+          'గమనిక: మందు ఇచ్చే ముందు పశువైద్యుడితో నిర్ధారించుకోండి.',
+        ]
+      : [
+          'KodiMitra - Dosage Calculator (Guidance Only)',
+          `Medicine: ${medName}`,
+          `Birds: ${result.birdsCount} ${birdLabel}`,
+          `Total/Day: ${result.totalPerDayLabel}`,
+          `Mix in: ${result.mixVolumeLabel}`,
+          `Per Bird: ${result.perBirdLabel}`,
+          `Course: ${result.fullCourseLabel}`,
+          `Withdrawal: Egg ${eggWd}, Meat ${meatWd}`,
+          'Note: Confirm dose with Vet before giving medicine.',
+        ];
     return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
   };
 
@@ -627,14 +785,13 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
           className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-[#0B4D2E]/20 bg-white px-3 text-xs font-extrabold text-[#0B4D2E] shadow-xs active:scale-[0.98]"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          <span>Back / వెనుకకు</span>
+          <span>{te ? 'వెనుకకు' : 'Back'}</span>
         </button>
 
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-            Dosage Calculator
+            {te ? 'సురక్షిత మోతాదు' : 'Dosage Calculator'}
           </h1>
-          <p className="truncate text-[12px] font-bold text-[#F97316]">సురక్షిత మోతాదు</p>
         </div>
       </div>
 
@@ -642,14 +799,11 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
       <section className="rounded-[18px] border border-[#F97316]/35 border-l-[5px] border-l-[#DC2626] bg-[#FFF7ED] p-3.5 shadow-xs">
         <div className="flex items-start gap-2.5">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" />
-          <div className="space-y-0.5 text-[11.5px] font-bold leading-snug text-[#991B1B]">
-            <p>
-              Calculator is for guidance only. Confirm dose with Vet before giving medicine.
-            </p>
-            <p className="text-[11px] text-[#7F1D1D]">
-              ఇది మార్గదర్శకం మాత్రమే. మందు ఇచ్చే ముందు పశువైద్యుడిని అడగండి.
-            </p>
-          </div>
+          <p className="text-[11.5px] font-bold leading-snug text-[#991B1B]">
+            {te
+              ? 'ఇది మార్గదర్శకం మాత్రమే. మందు ఇచ్చే ముందు పశువైద్యుడిని అడగండి.'
+              : 'Calculator is for guidance only. Confirm dose with Vet before giving medicine.'}
+          </p>
         </div>
       </section>
 
@@ -661,7 +815,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
             htmlFor="dc-medicine"
             className="mb-1 block text-[11.5px] font-extrabold text-[#0B4D2E]"
           >
-            1. Select Medicine / మందు ఎంచుకోండి
+            {te ? '1. మందు ఎంచుకోండి' : '1. Select Medicine'}
           </label>
           <select
             id="dc-medicine"
@@ -671,19 +825,21 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
           >
             {MEDICINE_SPECS.map((med) => (
               <option key={med.id} value={med.id}>
-                {med.nameEn} ({med.typeEn})
+                {te
+                  ? `${med.nameTe} (${MED_TYPE_TE[med.typeEn] || med.typeEn})`
+                  : `${med.nameEn} (${med.typeEn})`}
               </option>
             ))}
           </select>
           <p className="mt-1 text-[10.5px] font-semibold text-[#4B5C50]">
-            {selectedMedicine.noteEn}
+            {te ? selectedMedicine.noteTe : selectedMedicine.noteEn}
           </p>
         </div>
 
         {/* 2. Bird Type Selector - 3 big cards */}
         <div>
           <p className="mb-1.5 text-[11.5px] font-extrabold text-[#0B4D2E]">
-            2. Bird Type / కోడి రకం
+            {te ? '2. కోడి రకం' : '2. Bird Type'}
           </p>
           <div className="grid grid-cols-3 gap-2">
             {(['Chick', 'Hen', 'Rooster'] as BirdType[]).map((type) => {
@@ -701,21 +857,14 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                   }`}
                 >
                   <span className="text-[13px] font-extrabold leading-tight">
-                    {preset.en}
+                    {te ? preset.te : preset.en}
                   </span>
                   <span
-                    className={`mt-0.5 text-[11px] font-bold ${
-                      active ? 'text-[#F97316]' : 'text-[#F97316]'
-                    }`}
-                  >
-                    {preset.te}
-                  </span>
-                  <span
-                    className={`mt-0.5 text-[9.5px] font-semibold ${
+                    className={`mt-1 text-[9.5px] font-semibold ${
                       active ? 'text-white/80' : 'text-[#4B5C50]'
                     }`}
                   >
-                    {preset.waterMlPerBird} ml/day
+                    {te ? `${preset.waterMlPerBird} మి.లీ/రోజు` : `${preset.waterMlPerBird} ml/day`}
                   </span>
                 </button>
               );
@@ -727,11 +876,9 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
         {showChickAntibioticCaution && (
           <div className="rounded-xl border-2 border-[#DC2626]/70 bg-[#FEF2F2] p-2.5 text-[11px] font-bold text-[#991B1B]">
             <AlertTriangle className="mr-1 inline h-4 w-4 text-[#DC2626]" />
-            Extra Caution for Chicks: Do NOT give antibiotics to young chicks without
-            direct Vet prescription and exact pack strength check!
-            <p className="mt-0.5 text-[10.5px] text-[#7F1D1D]">
-              చిన్న పిల్లలకు వెట్ సలహా లేకుండా యాంటీబయాటిక్స్ ఇవ్వకండి.
-            </p>
+            {te
+              ? 'చిన్న పిల్లలకు పశువైద్యుడి చీటీ మరియు ప్యాక్ బలం తనిఖీ లేకుండా యాంటీబయాటిక్స్ ఇవ్వకండి.'
+              : 'Extra Caution for Chicks: Do not give antibiotics to young chicks without direct Vet prescription and exact pack strength check!'}
           </div>
         )}
 
@@ -742,13 +889,13 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
               htmlFor="dc-birds"
               className="mb-1 block text-[11.5px] font-extrabold text-[#0B4D2E]"
             >
-              3. Number of Birds / కోళ్ల సంఖ్య
+              {te ? '3. కోళ్ల సంఖ్య' : '3. Number of Birds'}
             </label>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => adjustBirds(-5)}
-                aria-label="Decrease birds"
+                aria-label={te ? 'కోళ్ల సంఖ్య తగ్గించండి' : 'Decrease birds'}
                 className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border border-[#0B4D2E]/20 bg-[#FFFDF0] text-[#0B4D2E] active:scale-95"
               >
                 <Minus className="h-4 w-4" strokeWidth={2.8} />
@@ -770,13 +917,13 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                   }
                   setFormError('');
                 }}
-                placeholder="e.g. 20"
+                placeholder={te ? 'ఉదా: 20' : 'e.g. 20'}
                 className="min-h-[46px] w-full rounded-xl border border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 text-center text-base font-extrabold text-[#0B4D2E]"
               />
               <button
                 type="button"
                 onClick={() => adjustBirds(5)}
-                aria-label="Increase birds"
+                aria-label={te ? 'కోళ్ల సంఖ్య పెంచండి' : 'Increase birds'}
                 className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl bg-[#0B4D2E] text-white active:scale-95"
               >
                 <Plus className="h-4 w-4" strokeWidth={2.8} />
@@ -790,7 +937,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
               htmlFor="dc-weight"
               className="mb-1 block text-[11.5px] font-extrabold text-[#0B4D2E]"
             >
-              4. Avg Weight (kg) / సగటు బరువు
+              {te ? '4. సగటు బరువు (కిలోలు)' : '4. Avg Weight (kg)'}
             </label>
             <input
               id="dc-weight"
@@ -808,7 +955,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
         {/* 5. Method Selector */}
         <div>
           <p className="mb-1.5 text-[11.5px] font-extrabold text-[#0B4D2E]">
-            5. Method / ఇచ్చే విధానం
+            {te ? '5. ఇచ్చే విధానం' : '5. Method'}
           </p>
           <div className="grid grid-cols-3 gap-2">
             {(
@@ -824,17 +971,14 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                   key={opt.id}
                   type="button"
                   onClick={() => setMethod(opt.id)}
-                  className={`rounded-xl border px-2 py-2 text-center transition-colors ${
+                  className={`rounded-xl border px-2 py-2.5 text-center transition-colors ${
                     active
                       ? 'border-[#F97316] bg-[#FFF7ED] text-[#C2410C]'
                       : 'border-[#0B4D2E]/15 bg-[#FFFDF0] text-[#0B4D2E]'
                   }`}
                 >
-                  <span className="block text-[10.5px] font-extrabold leading-tight">
-                    {opt.en}
-                  </span>
-                  <span className="block text-[9.5px] font-bold text-[#4B5C50]">
-                    {opt.te}
+                  <span className="block text-[11px] font-extrabold leading-tight">
+                    {te ? opt.te : opt.en}
                   </span>
                 </button>
               );
@@ -851,7 +995,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                   htmlFor="dc-feed"
                   className="mb-1 block text-[11px] font-extrabold text-[#0B4D2E]"
                 >
-                  6. Feed Quantity (kg) / మేత
+                  {te ? '6. మేత పరిమాణం (కిలో)' : '6. Feed Quantity (kg)'}
                 </label>
                 <input
                   id="dc-feed"
@@ -870,7 +1014,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                   htmlFor="dc-water"
                   className="mb-1 block text-[11px] font-extrabold text-[#0B4D2E]"
                 >
-                  6. Water Quantity (L) / నీరు
+                  {te ? '6. నీటి పరిమాణం (లీ)' : '6. Water Quantity (L)'}
                 </label>
                 <input
                   id="dc-water"
@@ -890,7 +1034,9 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                 htmlFor="dc-rate"
                 className="mb-1 block text-[11px] font-extrabold text-[#0B4D2E]"
               >
-                Label Rate ({selectedMedicine.unit}/{method === 'feed' ? 'kg' : 'L'})
+                {te
+                  ? `లేబుల్ మోతాదు (${selectedMedicine.unit}/${method === 'feed' ? 'కిలో' : 'లీ'})`
+                  : `Label Rate (${selectedMedicine.unit}/${method === 'feed' ? 'kg' : 'L'})`}
               </label>
               <input
                 id="dc-rate"
@@ -901,7 +1047,13 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                 value={customRateInput}
                 onChange={(e) => setCustomRateInput(e.target.value)}
                 placeholder={
-                  selectedMedicine.requiresVetLabelRate ? 'From Vet/Label' : 'Auto'
+                  selectedMedicine.requiresVetLabelRate
+                    ? te
+                      ? 'వెట్/లేబుల్ ప్రకారం'
+                      : 'From Vet/Label'
+                    : te
+                      ? 'ఆటో'
+                      : 'Auto'
                 }
                 className="min-h-[44px] w-full rounded-xl border border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 text-sm font-bold text-[#0B4D2E] placeholder:text-[11px] placeholder:font-semibold"
               />
@@ -923,7 +1075,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
           className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-sm font-extrabold text-white shadow-md active:scale-[0.98]"
         >
           <Calculator className="h-5 w-5" />
-          <span>Calculate Dose / మోతాదు లెక్కించు</span>
+          <span>{te ? 'మోతాదు లెక్కించు' : 'Calculate Dose'}</span>
         </button>
       </section>
 
@@ -932,14 +1084,15 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
         <section className="overflow-hidden rounded-[22px] border border-[#0B4D2E]/15 bg-white shadow-[0_6px_20px_rgba(11,77,46,0.12)]">
           <div className="bg-[#0B4D2E] px-4 py-3 text-white">
             <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#FFFDF0]/85">
-              Calculation Result / మోతాదు వివరాలు
+              {te ? 'మోతాదు వివరాలు' : 'Calculation Result'}
             </p>
             <h2 className="mt-0.5 text-[18px] font-extrabold leading-tight">
-              {result.medicine.nameEn}
+              {te ? result.medicine.nameTe : result.medicine.nameEn}
             </h2>
             <p className="text-[12px] font-bold text-[#F97316]">
-              {result.birdsCount} {BIRD_PRESETS[result.birdType].en} (
-              {BIRD_PRESETS[result.birdType].te}) · Avg {result.weightKg} kg
+              {result.birdsCount}{' '}
+              {te ? BIRD_PRESETS[result.birdType].te : BIRD_PRESETS[result.birdType].en} ·{' '}
+              {te ? `సగటు ${result.weightKg} కిలో` : `Avg ${result.weightKg} kg`}
             </p>
           </div>
 
@@ -948,39 +1101,42 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
             {result.isHighDose && (
               <div className="rounded-2xl border-2 border-[#DC2626] bg-[#FEF2F2] p-3 text-[11.5px] font-extrabold text-[#991B1B]">
                 <AlertTriangle className="mr-1 inline h-4 w-4 text-[#DC2626]" />
-                Dose too high, check again! / మోతాదు చాలా ఎక్కువగా ఉంది, మళ్లీ తనిఖీ
-                చేయండి!
+                {te
+                  ? 'మోతాదు చాలా ఎక్కువగా ఉంది, మళ్లీ తనిఖీ చేయండి!'
+                  : 'Dose too high, check again!'}
               </div>
             )}
 
             {/* Total Medicine Per Day */}
             <div className="rounded-2xl border border-[#F97316]/30 bg-[#FFF7ED] p-3.5 text-center">
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#9A3412]">
-                Total Medicine Per Day / రోజుకు మొత్తం మందు
+                {te ? 'రోజుకు మొత్తం మందు' : 'Total Medicine Per Day'}
               </p>
               <p className="mt-1 text-[28px] font-extrabold leading-none text-[#F97316]">
                 {result.totalPerDayLabel}
               </p>
               <p className="mt-1 text-[11px] font-bold text-[#0B4D2E]">
-                Mix in / కలపాల్సింది: {result.mixVolumeLabel}
+                {te ? 'కలపాల్సింది' : 'Mix in'}: {result.mixVolumeLabel}
               </p>
             </div>
 
             {/* Key Metrics Grid */}
             <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div className="rounded-xl bg-[#FFFDF0] p-2.5 border border-[#0B4D2E]/10">
-                <p className="font-bold text-[#4B5C50]">Per Bird / కోడికి</p>
+                <p className="font-bold text-[#4B5C50]">{te ? 'కోడికి' : 'Per Bird'}</p>
                 <p className="mt-0.5 text-[13px] font-extrabold text-[#0B4D2E]">
                   {result.perBirdLabel}
                 </p>
               </div>
               <div className="rounded-xl bg-[#FFFDF0] p-2.5 border border-[#0B4D2E]/10">
-                <p className="font-bold text-[#4B5C50]">Give For / ఎన్ని రోజులు</p>
+                <p className="font-bold text-[#4B5C50]">{te ? 'ఎన్ని రోజులు' : 'Give For'}</p>
                 <p className="mt-0.5 text-[13px] font-extrabold text-[#0B4D2E]">
-                  {result.medicine.daysLabelEn}
+                  {te
+                    ? DAYS_LABEL_TE[result.medicine.daysLabelEn] || result.medicine.daysLabelEn
+                    : result.medicine.daysLabelEn}
                 </p>
                 <p className="text-[9.5px] font-semibold text-[#4B5C50]">
-                  {result.medicine.timingEn}
+                  {te ? result.medicine.timingTe : result.medicine.timingEn}
                 </p>
               </div>
             </div>
@@ -988,7 +1144,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
             {/* Full Course Total */}
             <div className="flex items-center justify-between gap-2 rounded-xl bg-[#ECFDF3] px-3 py-2.5 border border-[#16A34A]/25">
               <span className="text-[11.5px] font-extrabold text-[#0B4D2E]">
-                Total for Full Course / మొత్తం కోర్సుకు:
+                {te ? 'మొత్తం కోర్సుకు:' : 'Total for Full Course:'}
               </span>
               <span className="text-[12.5px] font-extrabold text-[#0B4D2E]">
                 {result.fullCourseLabel}
@@ -1011,14 +1167,12 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                       : 'text-[#16A34A]'
                   }`}
                 />
-                <span>Withdrawal Period / వేచి ఉండాల్సిన సమయం</span>
+                <span>{te ? 'వేచి ఉండాల్సిన సమయం' : 'Withdrawal Period'}</span>
               </div>
               <p className="mt-1 text-[11.5px] font-extrabold text-[#9A3412]">
-                Egg wait: {result.medicine.withdrawalEggEn} · Meat wait:{' '}
-                {result.medicine.withdrawalMeatEn}
-                {result.medicine.hasWithdrawalWarning
-                  ? ' — Do not sell! / అమ్మకండి!'
-                  : ' (Safe supplement)'}
+                {te
+                  ? `గుడ్డు: ${WITHDRAWAL_TE[result.medicine.withdrawalEggEn] || result.medicine.withdrawalEggEn} · మాంసం: ${WITHDRAWAL_TE[result.medicine.withdrawalMeatEn] || result.medicine.withdrawalMeatEn}${result.medicine.hasWithdrawalWarning ? ' — అమ్మకండి!' : ' (సురక్షితం)'}`
+                  : `Egg wait: ${result.medicine.withdrawalEggEn} · Meat wait: ${result.medicine.withdrawalMeatEn}${result.medicine.hasWithdrawalWarning ? ' — Do not sell!' : ' (Safe supplement)'}`}
               </p>
             </div>
 
@@ -1026,13 +1180,23 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
             <div className="rounded-xl bg-[#FFFDF0] p-3 text-[11px] font-semibold text-[#0B4D2E] border border-[#0B4D2E]/10">
               <p className="mb-1 flex items-center gap-1 font-extrabold">
                 <Clock className="h-3.5 w-3.5 text-[#16A34A]" />
-                <span>Important Steps / ముఖ్య సూచనలు</span>
+                <span>{te ? 'ముఖ్య సూచనలు' : 'Important Steps'}</span>
               </p>
               <ul className="list-disc space-y-0.5 pl-4">
-                <li>Use fresh clean water daily / రోజూ తాజా శుభ్రమైన నీరు వాడండి</li>
-                <li>Mix thoroughly before offering / బాగా కలిపి ఇవ్వండి</li>
-                <li>Give during morning cool hours / ఉదయం చల్లని సమయంలో ఇవ్వండి</li>
-                <li>Remove leftover old water after 4–6 hrs / పాత నీరు తీసివేయండి</li>
+                <li>
+                  {te ? 'రోజూ తాజా శుభ్రమైన నీరు వాడండి' : 'Use fresh clean water daily'}
+                </li>
+                <li>
+                  {te ? 'బాగా కలిపి ఇవ్వండి' : 'Mix thoroughly before offering'}
+                </li>
+                <li>
+                  {te ? 'ఉదయం చల్లని సమయంలో ఇవ్వండి' : 'Give during morning cool hours'}
+                </li>
+                <li>
+                  {te
+                    ? '4–6 గంటల తర్వాత పాత నీరు తీసివేయండి'
+                    : 'Remove leftover old water after 4–6 hrs'}
+                </li>
               </ul>
             </div>
 
@@ -1044,7 +1208,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-xs font-extrabold text-white shadow-sm active:scale-[0.98]"
               >
                 <Save className="h-4 w-4" />
-                <span>Save Calculation / సేవ్ చేయి</span>
+                <span>{te ? 'లెక్క సేవ్ చేయి' : 'Save Calculation'}</span>
               </button>
 
               <button
@@ -1053,7 +1217,9 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl border border-[#0B4D2E]/20 bg-[#FFFDF0] text-xs font-extrabold text-[#0B4D2E] active:scale-[0.98]"
               >
                 <ClipboardPlus className="h-4 w-4 text-[#16A34A]" />
-                <span>Add to Treatment Records / చికిత్స చరిత్రలో చేర్చు</span>
+                <span>
+                  {te ? 'చికిత్స చరిత్రలో చేర్చు' : 'Add to Treatment Records'}
+                </span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
@@ -1064,14 +1230,14 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
                   className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#16A34A] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
                 >
                   <MessageCircle className="h-4 w-4" />
-                  <span>Share WhatsApp</span>
+                  <span>{te ? 'వాట్సాప్ షేర్' : 'Share WhatsApp'}</span>
                 </a>
                 <a
                   href="tel:1962"
                   className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#0B4D2E] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
                 >
                   <PhoneCall className="h-4 w-4" />
-                  <span>Call Vet / కాల్</span>
+                  <span>{te ? 'వెట్‌కు కాల్' : 'Call Vet'}</span>
                 </a>
               </div>
             </div>
@@ -1083,7 +1249,7 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
       <section className="rounded-[20px] border border-[#0B4D2E]/10 bg-white p-4 shadow-[0_3px_12px_rgba(11,77,46,0.06)]">
         <div className="mb-2.5 flex items-center justify-between">
           <h2 className="text-[14.5px] font-extrabold text-[#0B4D2E]">
-            Recent Calculations / ఇటీవలి లెక్కలు
+            {te ? 'ఇటీవలి లెక్కలు' : 'Recent Calculations'}
           </h2>
           <span className="rounded-full bg-[#0B4D2E]/10 px-2 py-0.5 text-[10px] font-extrabold text-[#0B4D2E]">
             {Math.min(5, savedCalcs.length)}/5
@@ -1094,43 +1260,84 @@ export function DosageCalculatorScreen({ onBack }: DosageCalculatorScreenProps) 
           <div className="rounded-2xl bg-[#FFFDF0] p-4 text-center">
             <CheckCircle2 className="mx-auto h-6 w-6 text-[#0B4D2E]/30" />
             <p className="mt-1 text-xs font-extrabold text-[#0B4D2E]">
-              No saved calculation yet
-            </p>
-            <p className="text-[10.5px] font-semibold text-[#4B5C50]">
-              ఇంకా సేవ్ చేసిన లెక్కలు లేవు.
+              {te ? 'ఇంకా సేవ్ చేసిన లెక్కలు లేవు.' : 'No saved calculation yet'}
             </p>
           </div>
         ) : (
           <div className="space-y-2">
-            {savedCalcs.slice(0, 5).map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between gap-2 rounded-2xl border border-[#0B4D2E]/10 bg-[#FFFDF0] px-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-[13px] font-extrabold text-[#0B4D2E]">
-                    {item.medicineName}
-                  </p>
-                  <p className="truncate text-[11px] font-bold text-[#F97316]">
-                    {item.doseSummary} · {item.birdsCount} {item.birdType}
-                  </p>
-                  <p className="truncate text-[10px] font-semibold text-[#4B5C50]">
-                    {formatShortDate(item.date)} · {item.waterOrFeedSummary}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteCalc(item.id)}
-                  aria-label="Delete calculation"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#DC2626] shadow-xs active:scale-95"
+            {savedCalcs.slice(0, 5).map((item) => {
+              const medSpec = MEDICINE_SPECS.find((m) => m.nameEn === item.medicineName);
+              const medLabel = te && medSpec ? medSpec.nameTe : item.medicineName;
+              const birdLabel = te ? BIRD_PRESETS[item.birdType].te : BIRD_PRESETS[item.birdType].en;
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#0B4D2E]/10 bg-[#FFFDF0] px-3 py-2.5"
                 >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0">
+                    <p className="truncate text-[13px] font-extrabold text-[#0B4D2E]">
+                      {medLabel}
+                    </p>
+                    <p className="truncate text-[11px] font-bold text-[#F97316]">
+                      {item.doseSummary} · {item.birdsCount} {birdLabel}
+                    </p>
+                    <p className="truncate text-[10px] font-semibold text-[#4B5C50]">
+                      {formatShortDate(item.date)} · {item.waterOrFeedSummary}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteCalcTarget(item)}
+                    aria-label={te ? 'లెక్క తొలగించండి' : 'Delete calculation'}
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-[#DC2626] shadow-xs active:scale-95"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              );
+            })}
           </div>
         )}
       </section>
+
+      {/* Delete Confirmation Modal */}
+      {deleteCalcTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setDeleteCalcTarget(null)}
+        >
+          <div
+            className="w-full max-w-[330px] rounded-[24px] bg-white p-5 text-center shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Trash2 className="mx-auto h-8 w-8 text-[#DC2626]" />
+            <h3 className="mt-2 text-[16px] font-extrabold text-[#0B4D2E]">
+              {te ? 'లెక్కను తొలగించాలా?' : 'Delete Calculation?'}
+            </h3>
+            <p className="mt-1 text-xs font-bold text-[#4B5C50]">
+              {te
+                ? `“${MEDICINE_SPECS.find((m) => m.nameEn === deleteCalcTarget.medicineName)?.nameTe || deleteCalcTarget.medicineName}” లెక్కను తొలగించాలా?`
+                : `Delete calculation for “${deleteCalcTarget.medicineName}”?`}
+            </p>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteCalcTarget(null)}
+                className="min-h-[42px] rounded-xl border border-[#0B4D2E]/20 text-xs font-extrabold text-[#0B4D2E]"
+              >
+                {te ? 'రద్దు' : 'Cancel'}
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDeleteCalc}
+                className="min-h-[42px] rounded-xl bg-[#DC2626] text-xs font-extrabold text-white"
+              >
+                {te ? 'తొలగించు' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toast */}
       {toast && (

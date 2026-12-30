@@ -110,7 +110,7 @@ export function EggRecordScreen({
     try {
       if (window.sessionStorage.getItem(guardKey)) return;
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-        new Notification('SV Farms', {
+        new Notification('KodiMitra', {
           body: te ? 'ఈరోజు గుడ్ల ఎంట్రీ చేయలేదు' : 'No egg entry logged today',
         });
         window.sessionStorage.setItem(guardKey, '1');

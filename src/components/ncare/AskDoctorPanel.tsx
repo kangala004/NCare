@@ -248,7 +248,7 @@ export function AskDoctorPanel({
 
   if (activeCase) {
     const shareText = encodeURIComponent(
-      `${te ? 'SV Farms డాక్టర్ కేసు' : 'SV Farms Vet Case'}\n• ${te ? 'వెట్' : 'Vet'}: ${activeCase.vetName}\n• ${te ? 'ఫీజు' : 'Fee'}: ₹${activeCase.feeRs}\n${activeCase.batchName ? `• Batch: ${activeCase.batchName}\n` : ''}• ${te ? 'లక్షణాలు' : 'Symptoms'}: ${activeCase.symptoms}`
+      `${te ? 'KodiMitra డాక్టర్ కేసు' : 'KodiMitra Vet Case'}\n• ${te ? 'వెట్' : 'Vet'}: ${activeCase.vetName}\n• ${te ? 'ఫీజు' : 'Fee'}: ₹${activeCase.feeRs}\n${activeCase.batchName ? `• Batch: ${activeCase.batchName}\n` : ''}• ${te ? 'లక్షణాలు' : 'Symptoms'}: ${activeCase.symptoms}`
     );
     const digits = (activeCase.vetPhone || '').replace(/\D/g, '').slice(-10);
     return (

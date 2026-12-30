@@ -254,7 +254,7 @@ export function MyAdsScreen({
           className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[14px] font-extrabold text-white shadow-[0_8px_22px_rgba(255,122,0,0.4)] active:scale-[0.99]"
         >
           <Plus className="h-5 w-5" strokeWidth={3} />
-          <span>New Ad Post కొత్త ప్రకటన పెట్టండి</span>
+          <span>{te ? 'కొత్త ప్రకటన పెట్టండి' : 'Post New Ad'}</span>
         </button>
       </div>
     </div>

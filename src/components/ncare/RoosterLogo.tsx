@@ -9,7 +9,7 @@ export function RoosterLogo({ size = 40 }: { size?: number }) {
     >
       <img
         src={ASSETS.logoEmblem}
-        alt="SV Farms"
+        alt="KodiMitra"
         className="h-full w-full object-contain"
       />
     </div>

@@ -193,7 +193,7 @@ export function VaccinationScreen({
     });
 
     const perm = await requestAndShowTestNotification(
-      te ? 'SV Farms: టీకా రిమైండర్ సేవ్ అయింది' : 'SV Farms: Reminder Saved',
+      te ? 'KodiMitra: టీకా రిమైండర్ సేవ్ అయింది' : 'KodiMitra: Reminder Saved',
       `${batch.name} · ${te ? v.nameTe : v.nameEn} (${formatShortDate(dueDate, language)} ${formatTime12h(remindTime)})`
     );
 
@@ -221,6 +221,7 @@ export function VaccinationScreen({
       vaccineNameEn: v.nameEn,
       dueDate,
       remindTime: timeStr,
+      te,
     });
     onSaveReminder({
       id: makeReminderId(batch.id, v.day),
@@ -379,7 +380,7 @@ export function VaccinationScreen({
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="mb-1 block text-[10.5px] font-bold text-[#4B5C50]">
-                    {te ? 'వయల్స్ (Vials)' : 'Vials'}
+                    {te ? 'వయల్స్' : 'Vials'}
                   </label>
                   <input
                     type="number"
@@ -404,7 +405,7 @@ export function VaccinationScreen({
               </div>
               <div>
                 <label className="mb-1 block text-[10.5px] font-bold text-[#4B5C50]">
-                  {te ? 'గడువు తేదీ (Expiry Date)' : 'Expiry Date'}
+                  {te ? 'గడువు తేదీ' : 'Expiry Date'}
                 </label>
                 <input
                   type="date"
@@ -675,6 +676,7 @@ export function VaccinationScreen({
                       dueDate: nextDueIso,
                       remindTime: activeTime,
                       phone: farmerProfile?.mobile,
+                      te,
                     })}
                     target="_blank"
                     rel="noopener noreferrer"

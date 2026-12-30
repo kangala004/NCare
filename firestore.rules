@@ -32,7 +32,7 @@ service cloud.firestore {
     }
 
     function isOwner(uid) {
-      return isSignedIn() && isValidId(uid) && request.auth.uid == uid;
+      return isVerifiedOrPhoneUser() && isValidId(uid) && request.auth.uid == uid;
     }
 
     function isValidId(id) {
@@ -88,6 +88,45 @@ service cloud.firestore {
         && (!('biosecurityChecklist' in data) || data.biosecurityChecklist is map)
         && (!('predatorLogs' in data) || (data.predatorLogs is list && data.predatorLogs.size() <= 200))
         && data.updatedAt is timestamp;
+    }
+
+    function isValidUserHealthState(data) {
+      return data.keys().hasAll(['updatedAt'])
+        && data.keys().hasOnly([
+          'healthDashboardRecords', 'savedRemedyIds', 'savedMedicineIds', 'savedDiseaseIds',
+          'phBatch', 'phVaccinations', 'healthRemindersLegacy', 'healthReminders',
+          'healthRemindersSeeded', 'healthAlerts', 'dosageCalculations',
+          'treatmentRecordsLegacy', 'treatmentRecords',
+          'vetBookings', 'vetRegistration', 'safetyChecklist',
+          'updatedAt'
+        ])
+        && (!('healthDashboardRecords' in data) || (data.healthDashboardRecords is list && data.healthDashboardRecords.size() <= 300))
+        && (!('savedRemedyIds' in data) || (data.savedRemedyIds is list && data.savedRemedyIds.size() <= 200 && (data.savedRemedyIds.size() == 0 || data.savedRemedyIds[0] is string)))
+        && (!('savedMedicineIds' in data) || (data.savedMedicineIds is list && data.savedMedicineIds.size() <= 200 && (data.savedMedicineIds.size() == 0 || data.savedMedicineIds[0] is string)))
+        && (!('savedDiseaseIds' in data) || (data.savedDiseaseIds is list && data.savedDiseaseIds.size() <= 200 && (data.savedDiseaseIds.size() == 0 || data.savedDiseaseIds[0] is string)))
+        && (!('phBatch' in data) || data.phBatch is map)
+        && (!('phVaccinations' in data) || (data.phVaccinations is list && data.phVaccinations.size() <= 200))
+        && (!('healthRemindersLegacy' in data) || (data.healthRemindersLegacy is list && data.healthRemindersLegacy.size() <= 300))
+        && (!('healthReminders' in data) || (data.healthReminders is list && data.healthReminders.size() <= 300))
+        && (!('healthRemindersSeeded' in data) || data.healthRemindersSeeded is bool)
+        && (!('healthAlerts' in data) || data.healthAlerts is map)
+        && (!('dosageCalculations' in data) || (data.dosageCalculations is list && data.dosageCalculations.size() <= 200))
+        && (!('treatmentRecordsLegacy' in data) || (data.treatmentRecordsLegacy is list && data.treatmentRecordsLegacy.size() <= 300))
+        && (!('treatmentRecords' in data) || (data.treatmentRecords is list && data.treatmentRecords.size() <= 300))
+        && (!('vetBookings' in data) || (data.vetBookings is list && data.vetBookings.size() <= 200))
+        && (!('vetRegistration' in data) || data.vetRegistration is map)
+        && (!('safetyChecklist' in data) || data.safetyChecklist is map)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserMigrationSentinel(data) {
+      return data.keys().hasAll(['version', 'migratedCount', 'migratedKeys', 'migratedAt'])
+        && data.keys().hasOnly(['version', 'migratedCount', 'migratedKeys', 'migratedAt'])
+        && data.version is number && data.version >= 1 && data.version <= 100
+        && data.migratedCount is number && data.migratedCount >= 0 && data.migratedCount <= 10000
+        && data.migratedKeys is list && data.migratedKeys.size() <= 50
+        && (data.migratedKeys.size() == 0 || data.migratedKeys[0] is string)
+        && data.migratedAt is timestamp;
     }
 
     function isValidBatchDoc(data) {
@@ -351,6 +390,27 @@ service cloud.firestore {
       allow create, update: if isOwner(uid)
         && isValidUserAppState(incoming())
         && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid);
+    }
+
+    // Strict owner-only Poultry Health module state (all 10 Poultry Health screens)
+    match /users/{uid}/state/health {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid)
+        && isValidUserHealthState(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid);
+    }
+
+    // Strict owner-only create-once migration sentinel
+    match /users/{uid}/state/migration {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create: if isOwner(uid)
+        && isValidUserMigrationSentinel(incoming())
+        && incoming().migratedAt == request.time;
+      allow update: if false;
       allow delete: if isOwner(uid);
     }
 

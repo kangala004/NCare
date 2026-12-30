@@ -161,7 +161,7 @@ export function MortalityRecordScreen({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `sv-farms-mortality-${getTodayISO()}.csv`;
+    link.download = `kodimitra-mortality-${getTodayISO()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -210,7 +210,7 @@ export function MortalityRecordScreen({
             <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0 text-[#DC2626]" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-extrabold text-[#991B1B]">
-                వెంటనే వెట్‌ను సంప్రదించండి / Call 1962
+                {te ? 'వెంటనే వెట్‌ను సంప్రదించండి (1962)' : 'Contact a vet immediately / Call 1962'}
               </p>
               <ul className="mt-1 space-y-1 text-xs font-semibold leading-snug text-[#7F1D1D]">
                 {mortalityAlerts.map((alert) => (
@@ -628,7 +628,7 @@ export function MortalityRecordScreen({
 
       <p className="rounded-2xl bg-[#FFF8E1] px-3.5 py-2.5 text-center text-[11px] font-semibold text-[#4B5C50]">
         {te
-          ? '💡 రికార్డు తొలగిస్తే (Undo) ఆ కోళ్ల సంఖ్య తిరిగి బ్యాచ్‌లో చేర్చబడుతుంది.'
+          ? '💡 రికార్డు తొలగిస్తే ఆ కోళ్ల సంఖ్య తిరిగి బ్యాచ్‌లో చేర్చబడుతుంది.'
           : '💡 Deleting a record restores those birds back to the batch alive count.'}
       </p>
     </div>

@@ -75,8 +75,8 @@ export function BackupReportModal({
       if (!restored) {
         setErrorMsg(
           te
-            ? 'సరైన SV Farms బ్యాకప్ ఫైల్ (.json) ఎంచుకోండి.'
-            : 'Invalid SV Farms backup (.json) file.'
+            ? 'సరైన KodiMitra బ్యాకప్ ఫైల్ (.json) ఎంచుకోండి.'
+            : 'Invalid KodiMitra backup (.json) file.'
         );
         return;
       }

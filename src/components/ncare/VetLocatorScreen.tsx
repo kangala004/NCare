@@ -874,7 +874,7 @@ export function VetLocatorScreen({
                     className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#FF7A00] bg-[#FFF8EB] px-3 text-xs font-extrabold text-[#C2410C]"
                   >
                     <ExternalLink className="h-4 w-4" />
-                    <span>{te ? 'రూట్ (Directions)' : 'Directions'}</span>
+                    <span>{te ? 'దారి చూపించు' : 'Directions'}</span>
                   </a>
                 )}
               </div>

@@ -35,6 +35,13 @@ import {
   saveUserSubDoc,
   subscribeUserStore,
 } from './utils/userStoreSync';
+import {
+  clearLocalHealthMirror,
+  isVerifiedOrPhoneAuthUser,
+  migrateLocalDataToFirestoreOnce,
+  resetHealthSyncSession,
+  subscribeHealthState,
+} from './utils/healthSync';
 import { DEFAULT_LANGUAGE, t } from './i18n/translations';
 import {
   formatTime12h,
@@ -75,6 +82,7 @@ import { RoosterLogo } from './components/ncare/RoosterLogo';
 import { SettingsScreen } from './components/ncare/SettingsScreen';
 import { SplashLoginScreen } from './components/ncare/SplashLoginScreen';
 import { TeluguVoiceModal } from './components/ncare/TeluguVoiceModal';
+import { UpgradePlanScreen } from './components/ncare/UpgradePlanScreen';
 import { VaccinationScreen } from './components/ncare/VaccinationScreen';
 import { VetLocatorScreen } from './components/ncare/VetLocatorScreen';
 import { WeightTrackingScreen } from './components/ncare/WeightTrackingScreen';
@@ -121,10 +129,7 @@ import { addDaysISO, daysDiffFromToday, getTodayISO } from './utils/storage';
 import type { ParsedVoiceCommand } from './utils/teluguVoiceParser';
 
 function isSignedInFarmer(user: User | null): boolean {
-  if (!user) return false;
-  if (user.emailVerified) return true;
-  if (user.phoneNumber) return true;
-  return Boolean(user.providerData?.some((p) => p.providerId === 'phone'));
+  return isVerifiedOrPhoneAuthUser(user);
 }
 
 export default function App() {
@@ -166,6 +171,51 @@ export default function App() {
   } | null>(null);
   const [remindersLoaded, setRemindersLoaded] = useState(false);
   const autoSavedReminderIdsRef = useRef<Set<string>>(new Set());
+  const migratedUidsRef = useRef<Set<string>>(new Set());
+  const [phReminderAlerts, setPhReminderAlerts] = useState<
+    Array<{ id: string; titleEn: string; titleTe?: string; date: string; diff: number }>
+  >([]);
+
+  const refreshPhReminderAlerts = useCallback(() => {
+    try {
+      const raw = window.localStorage.getItem('svfarms_health_reminders');
+      if (!raw) {
+        setPhReminderAlerts([]);
+        return;
+      }
+      const list = JSON.parse(raw);
+      if (!Array.isArray(list)) {
+        setPhReminderAlerts([]);
+        return;
+      }
+      const due = list
+        .filter((r: { done?: boolean; date?: string }) => {
+          if (!r || r.done || !r.date) return false;
+          return daysDiffFromToday(String(r.date)) <= 0;
+        })
+        .map((r: { id: string; titleEn?: string; titleTe?: string; date: string }) => ({
+          id: String(r.id),
+          titleEn: String(r.titleEn || 'Health Reminder'),
+          titleTe: r.titleTe ? String(r.titleTe) : undefined,
+          date: String(r.date),
+          diff: daysDiffFromToday(String(r.date)),
+        }));
+      setPhReminderAlerts(due);
+    } catch {
+      setPhReminderAlerts([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshPhReminderAlerts();
+    const handler = () => refreshPhReminderAlerts();
+    window.addEventListener('svfarms-reminders-updated', handler);
+    window.addEventListener('storage', handler);
+    return () => {
+      window.removeEventListener('svfarms-reminders-updated', handler);
+      window.removeEventListener('storage', handler);
+    };
+  }, [refreshPhReminderAlerts, screen]);
 
   const [approvedFarms, setApprovedFarms] = useState<OwnerListing[]>(() =>
     getCachedApprovedListings()
@@ -209,10 +259,24 @@ export default function App() {
         setCloudAds([]);
         setRemindersLoaded(false);
         autoSavedReminderIdsRef.current.clear();
+        resetHealthSyncSession();
       }
     });
     return unsubAuth;
   }, []);
+
+  useEffect(() => {
+    const onAuthRequired = () => {
+      setVoiceToast(
+        te
+          ? 'డేటా సేవ్ చేయడానికి Phone OTP తో లాగిన్ చేయండి.'
+          : 'Please login with Phone OTP to save data.'
+      );
+      window.setTimeout(() => setVoiceToast(''), 3200);
+    };
+    window.addEventListener('svfarms-auth-required', onAuthRequired);
+    return () => window.removeEventListener('svfarms-auth-required', onAuthRequired);
+  }, [te]);
 
   // Wait for BOTH 2.5s splash timer AND Firebase Auth ready before routing
   useEffect(() => {
@@ -223,8 +287,30 @@ export default function App() {
 
   // Subscribe to owner-only Firestore collections under users/{uid}/...
   useEffect(() => {
-    if (!cloudUser) return;
+    if (!cloudUser || !isVerifiedOrPhoneAuthUser(cloudUser)) return;
     const uid = cloudUser.uid;
+    let cancelled = false;
+
+    // One-time migration of any existing localStorage data to Firestore on first login
+    if (!migratedUidsRef.current.has(uid)) {
+      migratedUidsRef.current.add(uid);
+      void migrateLocalDataToFirestoreOnce(uid, cloudUser)
+        .then((res) => {
+          if (!cancelled && res.migrated) {
+            setVoiceToast(
+              storeRef.current.settings.language === 'te'
+                ? 'మీ పాత లోకల్ డేటా ఖాతాకు సేవ్ చేయబడింది!'
+                : 'Local farm data migrated to your account!'
+            );
+            window.setTimeout(() => setVoiceToast(''), 3500);
+          }
+        })
+        .catch(() => {
+          migratedUidsRef.current.delete(uid);
+        });
+    }
+
+    const unsubHealth = subscribeHealthState(uid);
     const unsub = subscribeUserStore(uid, {
       onProfile: (data) => {
         if (!data) {
@@ -302,7 +388,11 @@ export default function App() {
       onScans: (scanHistory) => setStore((prev) => ({ ...prev, scanHistory })),
       onConsultations: (consultations) => setStore((prev) => ({ ...prev, consultations })),
     });
-    return unsub;
+    return () => {
+      cancelled = true;
+      unsub();
+      unsubHealth();
+    };
   }, [cloudUser]);
 
   // Automatically save upcoming/due/overdue vaccine reminders to Firestore at 8:00 AM
@@ -426,7 +516,20 @@ export default function App() {
     window.setTimeout(() => setVoiceToast(''), 3000);
   };
 
+  const requireAuthForSave = useCallback((): boolean => {
+    const user = auth.currentUser;
+    if (user && isVerifiedOrPhoneAuthUser(user)) return true;
+    setVoiceToast(
+      te
+        ? 'డేటా సేవ్ చేయడానికి Phone OTP తో లాగిన్ చేయండి.'
+        : 'Please login with Phone OTP to save data.'
+    );
+    window.setTimeout(() => setVoiceToast(''), 3200);
+    return false;
+  }, [te]);
+
   const handleUpdateProfile = (profile: FarmerProfile) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({ ...prev, farmerProfile: profile }));
     if (cloudUser) {
       void saveUserProfile(cloudUser.uid, profile, storeRef.current.settings, {
@@ -440,6 +543,7 @@ export default function App() {
     setShowLogoutConfirm(false);
     setShowAlerts(false);
     setShowVoice(false);
+    clearLocalHealthMirror();
     setStore(createEmptyNCareStore(storeRef.current.settings.language));
     signOut(auth).catch(() => {});
     setAuthStage('login');
@@ -473,6 +577,7 @@ export default function App() {
   };
 
   const handleToggleTask = (task: 'feedDone' | 'waterDone' | 'eggsDone' | 'cleanDone') => {
+    if (!requireAuthForSave()) return;
     const today = getTodayISO();
     const prev = storeRef.current;
     const current =
@@ -486,18 +591,21 @@ export default function App() {
   };
 
   const handleSaveEquipment = (equipmentItems: EquipmentItem[]) => {
+    if (!requireAuthForSave()) return;
     const next = { ...storeRef.current, equipmentItems };
     setStore(next);
     persistAppState(next);
   };
 
   const handleSaveBiosecurity = (biosecurityChecklist: BiosecurityState) => {
+    if (!requireAuthForSave()) return;
     const next = { ...storeRef.current, biosecurityChecklist };
     setStore(next);
     persistAppState(next);
   };
 
   const handleSavePredatorLogs = (predatorLogs: PredatorLossLog[]) => {
+    if (!requireAuthForSave()) return;
     const next = { ...storeRef.current, predatorLogs };
     setStore(next);
     persistAppState(next);
@@ -513,7 +621,10 @@ export default function App() {
       await Promise.allSettled([
         deleteDoc(doc(db, 'users', user.uid, 'private', 'profile')),
         deleteDoc(doc(db, 'users', user.uid, 'state', 'app')),
+        deleteDoc(doc(db, 'users', user.uid, 'state', 'health')),
+        deleteDoc(doc(db, 'users', user.uid, 'state', 'migration')),
       ]);
+      clearLocalHealthMirror();
       await deleteUser(user);
       setStore(createEmptyNCareStore(storeRef.current.settings.language));
       setAuthStage('login');
@@ -537,6 +648,7 @@ export default function App() {
   };
 
   const handleAddBatch = (batch: Batch) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({ ...prev, batches: [batch, ...prev.batches] }));
     if (cloudUser) {
       void saveUserBatch(cloudUser.uid, batch);
@@ -549,6 +661,7 @@ export default function App() {
     reason: string,
     date?: string
   ) => {
+    if (!requireAuthForSave()) return;
     const target = storeRef.current.batches.find((b) => b.id === batchId);
     if (!target) return;
     const safeCount = Math.min(target.aliveCount, Math.max(1, count));
@@ -571,6 +684,7 @@ export default function App() {
   };
 
   const handleDeleteDeathLog = (batchId: string, logId: string) => {
+    if (!requireAuthForSave()) return;
     const target = storeRef.current.batches.find((b) => b.id === batchId);
     if (!target) return;
     const removed = target.deathLogs.find((d) => d.id === logId);
@@ -595,6 +709,7 @@ export default function App() {
     week?: number,
     date?: string
   ) => {
+    if (!requireAuthForSave()) return;
     const target = storeRef.current.batches.find((b) => b.id === batchId);
     if (!target) return;
     const nextWeek =
@@ -625,6 +740,7 @@ export default function App() {
   };
 
   const handleDeleteWeightLog = (batchId: string, logId: string) => {
+    if (!requireAuthForSave()) return;
     const target = storeRef.current.batches.find((b) => b.id === batchId);
     if (!target) return;
     const updatedBatch: Batch = {
@@ -641,6 +757,7 @@ export default function App() {
   };
 
   const handleExecuteVoiceCommand = (cmd: ParsedVoiceCommand) => {
+    if (!requireAuthForSave()) return;
     if (cmd.kind === 'eggs') {
       handleSaveEggs(cmd.date, cmd.count, cmd.eggType);
     } else if (cmd.kind === 'death') {
@@ -662,6 +779,7 @@ export default function App() {
   };
 
   const handleDeleteBatch = (batchId: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       batches: prev.batches.filter((b) => b.id !== batchId),
@@ -673,6 +791,7 @@ export default function App() {
   };
 
   const handleToggleVaccine = (batchId: string, day: number) => {
+    if (!requireAuthForSave()) return;
     const target = storeRef.current.batches.find((b) => b.id === batchId);
     if (!target) return;
     const done = target.completedVaccines.includes(day);
@@ -695,6 +814,7 @@ export default function App() {
   };
 
   const handleMarkVaccineDone = (batchId: string, entry: VaccineLogEntry) => {
+    if (!requireAuthForSave()) return;
     const target = storeRef.current.batches.find((b) => b.id === batchId);
     if (!target) return;
     const cleanEntry: VaccineLogEntry = {
@@ -730,6 +850,7 @@ export default function App() {
   };
 
   const handleAnswerMareksHatchery = (batchId: string, givenAtHatchery: boolean) => {
+    if (!requireAuthForSave()) return;
     const target = storeRef.current.batches.find((b) => b.id === batchId);
     if (!target) return;
     const nextCompleted = givenAtHatchery
@@ -770,6 +891,7 @@ export default function App() {
     batchId: string,
     schedule: VaccineScheduleItem[] | undefined
   ) => {
+    if (!requireAuthForSave()) return;
     const target = storeRef.current.batches.find((b) => b.id === batchId);
     if (!target) return;
     const updatedBatch: Batch = { ...target };
@@ -790,6 +912,7 @@ export default function App() {
   };
 
   const handleSaveVaccineStock = (item: VaccineStockItem) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => {
       const existing = prev.vaccineStock || [];
       const idx = existing.findIndex((s) => s.id === item.id);
@@ -805,6 +928,7 @@ export default function App() {
   };
 
   const handleDeleteVaccineStock = (stockId: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       vaccineStock: (prev.vaccineStock || []).filter((s) => s.id !== stockId),
@@ -815,6 +939,7 @@ export default function App() {
   };
 
   const handleSaveEggBreakdown = (dateISO: string, breakdown: EggBreakdown) => {
+    if (!requireAuthForSave()) return;
     const clean: EggBreakdown = {
       naatu: Math.max(0, Math.round(breakdown.naatu || 0)),
       kadaknath: Math.max(0, Math.round(breakdown.kadaknath || 0)),
@@ -836,6 +961,7 @@ export default function App() {
   };
 
   const handleSaveEggs = (dateISO: string, count: number, eggType?: EggTypeKey) => {
+    if (!requireAuthForSave()) return;
     const prev = storeRef.current;
     const safe = Math.max(0, Math.round(count || 0));
     const existing = prev.eggBreakdowns?.[dateISO] || {
@@ -869,6 +995,7 @@ export default function App() {
   };
 
   const handleAddIncubator = (record: IncubatorRecord) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       incubatorRecords: [record, ...(prev.incubatorRecords || [])],
@@ -879,6 +1006,7 @@ export default function App() {
   };
 
   const handleUpdateIncubatorHatched = (id: string, hatchedCount: number) => {
+    if (!requireAuthForSave()) return;
     const target = (storeRef.current.incubatorRecords || []).find((r) => r.id === id);
     if (!target) return;
     const clamped = Math.min(target.eggsPlaced, Math.max(0, Math.round(hatchedCount)));
@@ -897,6 +1025,7 @@ export default function App() {
   };
 
   const handleDeleteIncubator = (id: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       incubatorRecords: (prev.incubatorRecords || []).filter((r) => r.id !== id),
@@ -907,6 +1036,7 @@ export default function App() {
   };
 
   const handleCreateBatchFromHatch = (rec: IncubatorRecord) => {
+    if (!requireAuthForSave()) return;
     if (rec.hatchedCount <= 0) return;
     if (rec.createdBatchId) {
       setSelectedBatchId(rec.createdBatchId);
@@ -962,6 +1092,7 @@ export default function App() {
   };
 
   const handleSaveEggBooking = (booking: EggBookingRecord) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       eggBookings: [booking, ...(prev.eggBookings || [])].slice(0, 25),
@@ -976,6 +1107,7 @@ export default function App() {
   };
 
   const handleDeleteEggBooking = (id: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       eggBookings: (prev.eggBookings || []).filter((b) => b.id !== id),
@@ -986,6 +1118,7 @@ export default function App() {
   };
 
   const handleChangeBookingWhatsApp = (phone: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({ ...prev, bookingWhatsAppNumber: phone }));
     if (cloudUser) {
       void saveUserProfile(cloudUser.uid, storeRef.current.farmerProfile, storeRef.current.settings, {
@@ -996,6 +1129,7 @@ export default function App() {
   };
 
   const handleTogglePremium = (next: boolean) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({ ...prev, isPremium: next }));
     if (cloudUser) {
       void saveUserProfile(cloudUser.uid, storeRef.current.farmerProfile, storeRef.current.settings, {
@@ -1006,6 +1140,7 @@ export default function App() {
   };
 
   const handleAddShopOrder = (order: ShopOrderRecord) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       shopOrders: [order, ...(prev.shopOrders || [])],
@@ -1016,6 +1151,7 @@ export default function App() {
   };
 
   const handleDeleteShopOrder = (id: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       shopOrders: (prev.shopOrders || []).filter((o) => o.id !== id),
@@ -1026,6 +1162,7 @@ export default function App() {
   };
 
   const handlePlaceFeedOrder = (order: ShopOrderRecord) => {
+    if (!requireAuthForSave()) return;
     handleAddShopOrder(order);
     const expenseEntry: MoneyEntry = {
       id: `money-feed-${Date.now()}`,
@@ -1071,6 +1208,7 @@ export default function App() {
   };
 
   const handleCreateConsultation = (record: ConsultationCase, initialMessage: ConsultationMessage) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       consultations: [record, ...(prev.consultations || [])],
@@ -1084,6 +1222,7 @@ export default function App() {
   };
 
   const handleDeleteConsultation = (id: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       consultations: (prev.consultations || []).filter((c) => c.id !== id),
@@ -1094,6 +1233,7 @@ export default function App() {
   };
 
   const handleSaveMarketAd = (ad: MarketAd) => {
+    if (!requireAuthForSave()) return;
     const isEdit = Boolean(editingAdId);
     const prevCloudMatch = cloudAds.find((a) => a.id === ad.id);
     const canSync = isSignedInFarmer(cloudUser);
@@ -1146,6 +1286,7 @@ export default function App() {
   };
 
   const handleToggleAdSold = (adId: string) => {
+    if (!requireAuthForSave()) return;
     const cloudMatch = cloudAds.find((a) => a.id === adId);
     const localMatch = (store.marketAds || []).find((a) => a.id === adId);
     const target = cloudMatch || localMatch;
@@ -1167,6 +1308,7 @@ export default function App() {
   };
 
   const handleDeleteMarketAd = (adId: string) => {
+    if (!requireAuthForSave()) return;
     const cloudMatch = cloudAds.find((a) => a.id === adId);
 
     setStore((prev) => ({
@@ -1186,6 +1328,7 @@ export default function App() {
   };
 
   const handleAddMoney = (entry: MoneyEntry) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       moneyEntries: [entry, ...prev.moneyEntries],
@@ -1196,6 +1339,7 @@ export default function App() {
   };
 
   const handleDeleteMoney = (id: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       moneyEntries: prev.moneyEntries.filter((e) => e.id !== id),
@@ -1206,6 +1350,7 @@ export default function App() {
   };
 
   const handleAddUdhar = (record: UdharRecord) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       udharRecords: [record, ...(prev.udharRecords || [])],
@@ -1218,6 +1363,7 @@ export default function App() {
   };
 
   const handleCollectUdhar = (id: string, amount: number, addToIncome: boolean) => {
+    if (!requireAuthForSave()) return;
     const today = getTodayISO();
     const target = (storeRef.current.udharRecords || []).find((u) => u.id === id);
     if (!target) return;
@@ -1267,6 +1413,7 @@ export default function App() {
   };
 
   const handleDeleteUdhar = (id: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       udharRecords: (prev.udharRecords || []).filter((u) => u.id !== id),
@@ -1282,6 +1429,7 @@ export default function App() {
     addExpense: boolean,
     note: string
   ) => {
+    if (!requireAuthForSave()) return;
     const today = getTodayISO();
     const safeKg = Math.max(0.5, Number(kg) || 0);
     const prev = storeRef.current;
@@ -1324,6 +1472,7 @@ export default function App() {
   };
 
   const handleUseFeedStock = (kg: number, note: string) => {
+    if (!requireAuthForSave()) return;
     const today = getTodayISO();
     const safeKg = Math.max(0.5, Number(kg) || 0);
     const prev = storeRef.current;
@@ -1351,6 +1500,7 @@ export default function App() {
   };
 
   const handleUpdateFeedStockSettings = (dailyUseKg: number, lowStockAlertDays: number) => {
+    if (!requireAuthForSave()) return;
     const today = getTodayISO();
     const prev = storeRef.current;
     const cur = prev.feedStock;
@@ -1369,6 +1519,7 @@ export default function App() {
   };
 
   const handleToggleSaveAd = (adId: string) => {
+    if (!requireAuthForSave()) return;
     const prev = storeRef.current;
     const prevIds = prev.savedAdIds || [];
     const exists = prevIds.includes(adId);
@@ -1387,6 +1538,7 @@ export default function App() {
   };
 
   const handleReportAd = (adId: string) => {
+    if (!requireAuthForSave()) return;
     const prev = storeRef.current;
     const current = prev.reportedAdIds || [];
     if (!current.includes(adId)) {
@@ -1401,6 +1553,7 @@ export default function App() {
   };
 
   const handleSaveScanToHistory = () => {
+    if (!requireAuthForSave()) return;
     if (!pendingScan) return;
     const record: ScanHistoryRecord = {
       id: `scan-${Date.now()}`,
@@ -1426,6 +1579,7 @@ export default function App() {
   };
 
   const handleUpdateSettings = (settings: NCareSettings) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({ ...prev, settings }));
     if (cloudUser) {
       void saveUserProfile(cloudUser.uid, storeRef.current.farmerProfile, settings, {
@@ -1436,6 +1590,7 @@ export default function App() {
   };
 
   const handleClearAll = () => {
+    if (!requireAuthForSave()) return;
     const empty = createEmptyNCareStore(storeRef.current.settings.language);
     setStore({ ...empty, farmerProfile: storeRef.current.farmerProfile, settings: storeRef.current.settings });
     if (cloudUser) {
@@ -1444,6 +1599,7 @@ export default function App() {
   };
 
   const handleSaveVaccineReminder = (reminder: VaccineReminder) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => {
       const existing = prev.vaccineReminders || [];
       const idx = existing.findIndex((r) => r.id === reminder.id);
@@ -1459,6 +1615,7 @@ export default function App() {
   };
 
   const handleRemoveVaccineReminder = (reminderId: string) => {
+    if (!requireAuthForSave()) return;
     setStore((prev) => ({
       ...prev,
       vaccineReminders: (prev.vaccineReminders || []).filter((r) => r.id !== reminderId),
@@ -1600,6 +1757,19 @@ export default function App() {
       isOverdue: false,
       onClick: () => navigate(h.targetScreen),
     })),
+    ...phReminderAlerts.map((r) => ({
+      id: `phrem-${r.id}`,
+      title: te && r.titleTe ? r.titleTe : r.titleEn,
+      badge:
+        r.diff < 0
+          ? te ? 'ఆలస్యం' : 'Overdue'
+          : te ? 'ఈరోజు' : 'Today',
+      isOverdue: r.diff < 0,
+      onClick: () => {
+        setSelectedHealthModuleId('health-reminders');
+        navigate('poultry-health-module');
+      },
+    })),
   ];
 
   const overdueTotalCount = unifiedAlerts.filter((a) => a.isOverdue).length;
@@ -1633,7 +1803,11 @@ export default function App() {
     screen === 'ad-post' ||
     screen === 'owner-sell' ||
     screen === 'admin-approval';
-  const hasCustomHeader = screen === 'settings' || isMarketFlow || screen === 'community-chat';
+  const hasCustomHeader =
+    screen === 'settings' ||
+    isMarketFlow ||
+    screen === 'community-chat' ||
+    screen === 'upgrade-plan';
   const isMarketActive = isMarketFlow;
   const isMoneyActive = screen === 'money';
   const marketAds = useMemo(() => {
@@ -1744,8 +1918,8 @@ export default function App() {
               <RoosterLogo size={32} />
               <div className="min-w-0">
                 <p className="text-[17px] font-extrabold leading-none tracking-tight">
-                  <span className="text-[#14532D]">SV </span>
-                  <span className="text-[#FF7A00]">Farms</span>
+                  <span className="text-[#0B4D2E]">Kodi</span>
+                  <span className="text-[#F97316]">Mitra</span>
                 </p>
                 <p className="truncate text-[9.5px] font-bold text-[#14532D]">
                   {t(language, 'appSubtitle')}
@@ -1843,6 +2017,23 @@ export default function App() {
         </header>
         )}
 
+        {!farmerSignedIn && (
+          <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl border border-[#F97316]/40 bg-[#FFF7ED] px-3 py-2 text-[11px] font-bold text-[#9A3412]">
+            <span className="min-w-0 leading-snug">
+              {te
+                ? 'డేటా సేవ్ చేయడానికి ఫోన్ OTP తో లాగిన్ చేయండి.'
+                : 'Login with Phone OTP to save your farm data.'}
+            </span>
+            <button
+              type="button"
+              onClick={handleCloudSignIn}
+              className="shrink-0 rounded-lg bg-[#F97316] px-2.5 py-1 text-[10.5px] font-extrabold text-white"
+            >
+              {te ? 'లాగిన్' : 'Login'}
+            </button>
+          </div>
+        )}
+
         {/* Scrollable Screen Body */}
         <main className={hasCustomHeader ? '' : 'px-3.5 pb-24 pt-3'}>
           {!hasCustomHeader && (
@@ -1851,7 +2042,7 @@ export default function App() {
 
               <div className="mb-2 empty:hidden">
                 <PWAInstallButton
-                  installLabel={te ? 'SV Farms ఇన్‌స్టాల్' : 'Install SV Farms'}
+                  installLabel={te ? 'KodiMitra ఇన్‌స్టాల్' : 'Install KodiMitra'}
                   iosTitle={te ? 'ఐఫోన్‌లో ఇన్‌స్టాల్ చేయండి' : 'Install on iPhone'}
                   iosSteps={
                     te
@@ -1953,6 +2144,14 @@ export default function App() {
               onTogglePremium={handleTogglePremium}
               onAddShopOrder={handleAddShopOrder}
               onDeleteShopOrder={handleDeleteShopOrder}
+            />
+          )}
+
+          {screen === 'upgrade-plan' && (
+            <UpgradePlanScreen
+              language={language}
+              farmerProfile={store.farmerProfile}
+              onBack={() => navigate('settings')}
             />
           )}
 
@@ -2282,6 +2481,7 @@ export default function App() {
 
           {screen === 'poultry-health' && (
             <PoultryHealthModulesScreen
+              language={language}
               onBack={() => navigate('home')}
               onSelectModule={(moduleId) => {
                 setSelectedHealthModuleId(moduleId);
@@ -2292,6 +2492,7 @@ export default function App() {
 
           {screen === 'poultry-health-module' && (
             <PoultryHealthModuleDetailScreen
+              language={language}
               moduleId={selectedHealthModuleId}
               onBack={() => navigate('poultry-health')}
               onOpenMortality={() => navigate('mortality')}
@@ -2330,7 +2531,8 @@ export default function App() {
           )}
         </main>
 
-        {/* Unified 5-Tab Bottom Navigation: Home, Batch, AI Doctor (Stethoscope), Market, Money */}
+        {/* Unified 5-Tab Bottom Navigation (hidden on Upgrade Plan screen where Upgrade Now is fixed) */}
+        {screen !== 'upgrade-plan' && (
         <nav
           aria-label="Bottom Navigation"
           className="fixed bottom-0 left-1/2 z-40 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-white pb-safe shadow-[0_-4px_18px_rgba(20,83,45,0.08)] sm:sticky sm:bottom-0 sm:left-0 sm:translate-x-0"
@@ -2437,6 +2639,7 @@ export default function App() {
             </button>
           </div>
         </nav>
+        )}
 
         {/* Voice Entry Modal */}
         {showVoice && (

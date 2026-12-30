@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -21,6 +21,8 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import type { Language } from '../../types';
+import { persistHealthKey } from '../../utils/healthSync';
 
 const SAVED_REMEDIES_KEY = 'sv_farms_saved_home_remedies_v1';
 
@@ -485,22 +487,40 @@ function loadSavedIds(): string[] {
 }
 
 interface HomeRemediesScreenProps {
+  language: Language;
   onBack: () => void;
 }
 
-export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
+export function HomeRemediesScreen({ language, onBack }: HomeRemediesScreenProps) {
+  const te = language === 'te';
   const [searchText, setSearchText] = useState('');
   const [activeCategory, setActiveCategory] = useState<RemedyCategoryKey>('all');
   const [savedIds, setSavedIds] = useState<string[]>(() => loadSavedIds());
   const [selectedRemedy, setSelectedRemedy] = useState<HomeRemedyItem | null>(null);
   const [toast, setToast] = useState('');
 
+  const didMountRef = useRef(false);
+  const skipPersistRef = useRef(false);
+
   useEffect(() => {
-    try {
-      window.localStorage.setItem(SAVED_REMEDIES_KEY, JSON.stringify(savedIds));
-    } catch {
-      // ignore storage issues
+    const onSynced = () => {
+      skipPersistRef.current = true;
+      setSavedIds(loadSavedIds());
+    };
+    window.addEventListener('svfarms-health-synced', onSynced);
+    return () => window.removeEventListener('svfarms-health-synced', onSynced);
+  }, []);
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
     }
+    if (skipPersistRef.current) {
+      skipPersistRef.current = false;
+      return;
+    }
+    persistHealthKey('sv_farms_saved_home_remedies_v1', savedIds);
   }, [savedIds]);
 
   const toggleSave = (id: string) => {
@@ -509,8 +529,8 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
       const next = exists ? prev.filter((item) => item !== id) : [id, ...prev];
       setToast(
         exists
-          ? 'Removed from Saved / సేవ్ నుండి తొలగించబడింది'
-          : 'Remedy Saved / చిట్కా సేవ్ అయింది'
+          ? te ? 'సేవ్ నుండి తొలగించబడింది' : 'Removed from Saved'
+          : te ? 'చిట్కా సేవ్ అయింది' : 'Remedy Saved'
       );
       window.setTimeout(() => setToast(''), 2000);
       return next;
@@ -539,17 +559,29 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
   }, [searchText, activeCategory, savedIds]);
 
   const buildShareUrl = (rem: HomeRemedyItem) => {
-    const lines = [
-      `SV Farms - Home Remedy`,
-      `${rem.titleEn} / ${rem.titleTe}`,
-      `For: ${rem.tagEn} (${rem.tagTe})`,
-      ``,
-      `Ingredients (10 birds):`,
-      ...rem.ingredients.map((i) => `- ${i.itemEn}: ${i.qty10}`),
-      ``,
-      `How to give: ${rem.howToGiveEn} (${rem.daysEn})`,
-      `Caution: ${rem.cautionEn}`,
-    ];
+    const lines = te
+      ? [
+          `KodiMitra - ఇంటి చిట్కా`,
+          `${rem.titleTe}`,
+          `సమస్య: ${rem.tagTe}`,
+          ``,
+          `కావలసినవి (10 కోళ్లకు):`,
+          ...rem.ingredients.map((i) => `- ${i.itemTe}: ${i.qty10}`),
+          ``,
+          `ఎలా ఇవ్వాలి: ${rem.howToGiveTe} (${rem.daysTe})`,
+          `జాగ్రత్త: ${rem.cautionTe}`,
+        ]
+      : [
+          `KodiMitra - Home Remedy`,
+          `${rem.titleEn}`,
+          `For: ${rem.tagEn}`,
+          ``,
+          `Ingredients (10 birds):`,
+          ...rem.ingredients.map((i) => `- ${i.itemEn}: ${i.qty10}`),
+          ``,
+          `How to give: ${rem.howToGiveEn} (${rem.daysEn})`,
+          `Caution: ${rem.cautionEn}`,
+        ];
     return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
   };
 
@@ -563,14 +595,13 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
           className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-[#0B4D2E]/20 bg-white px-3 text-xs font-extrabold text-[#0B4D2E] shadow-xs active:scale-[0.98]"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          <span>Back / వెనుకకు</span>
+          <span>{te ? 'వెనుకకు' : 'Back'}</span>
         </button>
 
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-            Home Remedies
+            {te ? 'ఇంటి చిట్కాలు' : 'Home Remedies'}
           </h1>
-          <p className="truncate text-[12px] font-bold text-[#F97316]">ఇంటి చిట్కాలు</p>
         </div>
       </div>
 
@@ -578,16 +609,11 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
       <section className="rounded-[18px] border border-[#F97316]/35 border-l-[5px] border-l-[#F97316] bg-[#FFF7ED] p-3.5 shadow-xs">
         <div className="flex items-start gap-2.5">
           <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#F97316]" />
-          <div className="space-y-1 text-[11.5px] font-bold leading-snug text-[#9A3412]">
-            <p>
-              Home remedies are for mild problems only. If birds are very sick, not eating, or
-              deaths increase, contact Vet immediately.
-            </p>
-            <p className="text-[11px] text-[#7C2D12]">
-              ఇంటి చిట్కాలు చిన్న సమస్యలకు మాత్రమే. కోళ్లు తినకపోతే, మరణాలు పెరిగితే వెంటనే
-              పశువైద్యుడిని సంప్రదించండి.
-            </p>
-          </div>
+          <p className="text-[11.5px] font-bold leading-snug text-[#9A3412]">
+            {te
+              ? 'ఇంటి చిట్కాలు చిన్న సమస్యలకు మాత్రమే. కోళ్లు తినకపోతే, తీవ్ర అనారోగ్యంతో ఉంటే, లేదా మరణాలు పెరిగితే వెంటనే పశువైద్యుడిని సంప్రదించండి.'
+              : 'Home remedies are for mild problems only. If birds are very sick, not eating, or deaths increase, contact a Vet immediately.'}
+          </p>
         </div>
       </section>
 
@@ -598,14 +624,14 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
           type="text"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
-          placeholder="Search remedy / చిట్కా వెతకండి"
+          placeholder={te ? 'చిట్కా వెతకండి' : 'Search remedy'}
           className="min-h-[46px] w-full rounded-2xl border border-[#0B4D2E]/15 bg-white pl-10 pr-9 text-sm font-bold text-[#0B4D2E] shadow-xs placeholder:font-semibold placeholder:text-[#4B5C50]/65 focus:border-[#F97316] focus:outline-none"
         />
         {searchText && (
           <button
             type="button"
             onClick={() => setSearchText('')}
-            aria-label="Clear search"
+            aria-label={te ? 'శోధన క్లియర్ చేయి' : 'Clear search'}
             className="absolute right-3 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-[#0B4D2E]/10 text-[#0B4D2E]"
           >
             <X className="h-3.5 w-3.5" />
@@ -613,7 +639,7 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
         )}
       </div>
 
-      {/* Filter Chips (Telugu below English) */}
+      {/* Filter Chips */}
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {FILTER_CHIPS.map((chip) => {
           const active = activeCategory === chip.key;
@@ -623,23 +649,16 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
               key={chip.key}
               type="button"
               onClick={() => setActiveCategory(chip.key)}
-              className={`flex shrink-0 flex-col items-center justify-center rounded-2xl border px-3 py-1.5 text-center transition-colors ${
+              className={`flex shrink-0 items-center justify-center rounded-2xl border px-3.5 py-2 text-center transition-colors ${
                 active
                   ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white shadow-xs'
                   : 'border-[#0B4D2E]/15 bg-white text-[#0B4D2E]'
               }`}
             >
-              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold leading-tight">
+              <span className="inline-flex items-center gap-1 text-[11.5px] font-extrabold leading-tight">
                 {isSavedChip && <Heart className="h-3 w-3" fill={active ? '#F97316' : 'none'} />}
-                {chip.en}
+                {te ? chip.te : chip.en}
                 {isSavedChip && savedIds.length > 0 ? ` (${savedIds.length})` : ''}
-              </span>
-              <span
-                className={`mt-0.5 text-[9.5px] font-semibold leading-tight ${
-                  active ? 'text-[#FFFDF0]/90' : 'text-[#4B5C50]'
-                }`}
-              >
-                {chip.te}
               </span>
             </button>
           );
@@ -653,13 +672,13 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
             <Bookmark className="mx-auto h-8 w-8 text-[#0B4D2E]/35" />
             <p className="mt-2 text-sm font-extrabold text-[#0B4D2E]">
               {activeCategory === 'saved'
-                ? 'No saved remedies yet'
-                : 'No matching remedies found'}
+                ? te ? 'ఇంకా ఏ చిట్కాను సేవ్ చేయలేదు' : 'No saved remedies yet'
+                : te ? 'సరైన చిట్కా కనుగొనబడలేదు' : 'No matching remedies found'}
             </p>
             <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
               {activeCategory === 'saved'
-                ? 'ఇంకా ఏ చిట్కాను సేవ్ చేయలేదు. హార్ట్ ఐకాన్ నొక్కి సేవ్ చేయండి.'
-                : 'సరైన చిట్కా కనుగొనబడలేదు. వేరే పేరుతో వెతకండి.'}
+                ? te ? 'హార్ట్ ఐకాన్ నొక్కి సేవ్ చేయండి.' : 'Tap the heart icon to save remedies.'
+                : te ? 'వేరే పేరుతో వెతకండి.' : 'Try searching with a different keyword.'}
             </p>
           </div>
         ) : (
@@ -688,14 +707,11 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[14px] font-extrabold leading-tight text-[#0B4D2E]">
-                      {rem.titleEn}
-                    </p>
-                    <p className="truncate text-[12px] font-bold text-[#F97316]">
-                      {rem.titleTe}
+                      {te ? rem.titleTe : rem.titleEn}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span className="rounded-full bg-[#FFFDF0] px-2 py-0.5 text-[10px] font-bold text-[#0B4D2E] border border-[#0B4D2E]/12">
-                        {rem.tagEn}
+                        {te ? rem.tagTe : rem.tagEn}
                       </span>
                     </div>
                   </div>
@@ -705,7 +721,11 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
                   <button
                     type="button"
                     onClick={() => toggleSave(rem.id)}
-                    aria-label={isSaved ? 'Remove saved remedy' : 'Save remedy'}
+                    aria-label={
+                      isSaved
+                        ? te ? 'సేవ్ నుండి తొలగించు' : 'Remove saved remedy'
+                        : te ? 'చిట్కా సేవ్ చేయి' : 'Save remedy'
+                    }
                     className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
                       isSaved
                         ? 'border-[#F97316] bg-[#FFF7ED] text-[#F97316]'
@@ -720,7 +740,7 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
                     onClick={() => setSelectedRemedy(rem)}
                     className="inline-flex items-center gap-0.5 text-[10.5px] font-extrabold text-[#0B4D2E]"
                   >
-                    <span>View / చూడండి</span>
+                    <span>{te ? 'చూడండి' : 'View'}</span>
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -754,18 +774,15 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-                    {selectedRemedy.titleEn}
+                    {te ? selectedRemedy.titleTe : selectedRemedy.titleEn}
                   </h2>
-                  <p className="text-[14px] font-bold text-[#F97316]">
-                    {selectedRemedy.titleTe}
-                  </p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setSelectedRemedy(null)}
-                aria-label="Close detail"
+                aria-label={te ? 'వివరాలు మూసివేయి' : 'Close detail'}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0B4D2E] shadow-xs"
               >
                 <X className="h-5 w-5" />
@@ -776,41 +793,39 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
               {/* For which problem */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#F97316]">
-                  For Which Problem / ఏ సమస్యకు
+                  {te ? 'ఏ సమస్యకు' : 'For Which Problem'}
                 </p>
                 <p className="mt-1 text-[12.5px] font-bold text-[#0B4D2E]">
-                  {selectedRemedy.tagEn} · {selectedRemedy.tagTe}
+                  {te ? selectedRemedy.tagTe : selectedRemedy.tagEn}
                 </p>
                 <p className="mt-1 text-[11.5px] font-semibold text-[#4B5C50]">
-                  {selectedRemedy.forProblemEn}
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-                  {selectedRemedy.forProblemTe}
+                  {te ? selectedRemedy.forProblemTe : selectedRemedy.forProblemEn}
                 </p>
               </div>
 
               {/* Ingredients - 10 birds vs 100 birds */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="mb-2 text-[12px] font-extrabold text-[#0B4D2E]">
-                  Ingredients / కావలసినవి
+                  {te ? 'కావలసినవి' : 'Ingredients'}
                 </p>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-[11px]">
                     <thead>
                       <tr className="border-b border-[#0B4D2E]/12 text-[#0B4D2E]">
-                        <th className="pb-1.5 pr-2 font-extrabold">Item</th>
-                        <th className="pb-1.5 pr-2 font-extrabold text-[#16A34A]">10 Birds</th>
-                        <th className="pb-1.5 font-extrabold text-[#F97316]">100 Birds</th>
+                        <th className="pb-1.5 pr-2 font-extrabold">{te ? 'పదార్థం' : 'Item'}</th>
+                        <th className="pb-1.5 pr-2 font-extrabold text-[#16A34A]">
+                          {te ? '10 కోళ్లకు' : '10 Birds'}
+                        </th>
+                        <th className="pb-1.5 font-extrabold text-[#F97316]">
+                          {te ? '100 కోళ్లకు' : '100 Birds'}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#0B4D2E]/8">
                       {selectedRemedy.ingredients.map((ing, i) => (
                         <tr key={i}>
                           <td className="py-1.5 pr-2 font-bold text-[#0B4D2E]">
-                            <div>{ing.itemEn}</div>
-                            <div className="text-[10px] font-semibold text-[#4B5C50]">
-                              {ing.itemTe}
-                            </div>
+                            {te ? ing.itemTe : ing.itemEn}
                           </td>
                           <td className="py-1.5 pr-2 font-bold text-[#0B4D2E] whitespace-nowrap">
                             {ing.qty10}
@@ -828,20 +843,15 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
               {/* How to prepare */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="mb-2 text-[12px] font-extrabold text-[#0B4D2E]">
-                  How to Prepare / తయారు చేసే విధానం
+                  {te ? 'తయారు చేసే విధానం' : 'How to Prepare'}
                 </p>
                 <ol className="space-y-1.5 text-[11.5px] font-semibold text-[#0B4D2E]">
-                  {selectedRemedy.prepareEn.map((step, idx) => (
+                  {(te ? selectedRemedy.prepareTe : selectedRemedy.prepareEn).map((step, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0B4D2E] text-[10px] font-extrabold text-white">
                         {idx + 1}
                       </span>
-                      <div>
-                        <p className="font-bold text-[#0B4D2E]">{step}</p>
-                        <p className="text-[10.5px] text-[#4B5C50]">
-                          {selectedRemedy.prepareTe[idx]}
-                        </p>
-                      </div>
+                      <p className="font-bold text-[#0B4D2E]">{step}</p>
                     </li>
                   ))}
                 </ol>
@@ -851,54 +861,46 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <div className="flex items-center gap-1.5 text-[12px] font-extrabold text-[#0B4D2E]">
                   <Clock className="h-4 w-4 text-[#16A34A]" />
-                  <span>How to Give / ఎలా ఇవ్వాలి</span>
+                  <span>{te ? 'ఎలా ఇవ్వాలి' : 'How to Give'}</span>
                 </div>
                 <p className="mt-1 text-[11.5px] font-bold text-[#0B4D2E]">
-                  {selectedRemedy.howToGiveEn}
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-                  {selectedRemedy.howToGiveTe}
+                  {te ? selectedRemedy.howToGiveTe : selectedRemedy.howToGiveEn}
                 </p>
                 <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-[#16A34A]/15 px-2.5 py-1 text-[10.5px] font-extrabold text-[#0B4D2E]">
                   <CheckCircle2 className="h-3.5 w-3.5 text-[#16A34A]" />
-                  <span>
-                    {selectedRemedy.daysEn} · {selectedRemedy.daysTe}
-                  </span>
+                  <span>{te ? selectedRemedy.daysTe : selectedRemedy.daysEn}</span>
                 </p>
               </div>
 
               {/* Dosage: Chick, Hen, Rooster separate */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="mb-2 text-[12px] font-extrabold text-[#0B4D2E]">
-                  Dosage / మోతాదు
+                  {te ? 'మోతాదు' : 'Dosage'}
                 </p>
                 <div className="space-y-1.5 text-[11px]">
                   <div className="rounded-xl bg-[#FFFDF0] px-3 py-2">
-                    <span className="font-extrabold text-[#F97316]">Chick / కోడిపిల్ల: </span>
-                    <span className="font-bold text-[#0B4D2E]">
-                      {selectedRemedy.dosageChickEn}
+                    <span className="font-extrabold text-[#F97316]">
+                      {te ? 'కోడిపిల్ల: ' : 'Chick: '}
                     </span>
-                    <p className="text-[10px] font-semibold text-[#4B5C50]">
-                      {selectedRemedy.dosageChickTe}
-                    </p>
+                    <span className="font-bold text-[#0B4D2E]">
+                      {te ? selectedRemedy.dosageChickTe : selectedRemedy.dosageChickEn}
+                    </span>
                   </div>
                   <div className="rounded-xl bg-[#FFFDF0] px-3 py-2">
-                    <span className="font-extrabold text-[#16A34A]">Hen / కోడిపెట్ట: </span>
-                    <span className="font-bold text-[#0B4D2E]">
-                      {selectedRemedy.dosageHenEn}
+                    <span className="font-extrabold text-[#16A34A]">
+                      {te ? 'కోడిపెట్ట: ' : 'Hen: '}
                     </span>
-                    <p className="text-[10px] font-semibold text-[#4B5C50]">
-                      {selectedRemedy.dosageHenTe}
-                    </p>
+                    <span className="font-bold text-[#0B4D2E]">
+                      {te ? selectedRemedy.dosageHenTe : selectedRemedy.dosageHenEn}
+                    </span>
                   </div>
                   <div className="rounded-xl bg-[#FFFDF0] px-3 py-2">
-                    <span className="font-extrabold text-[#0B4D2E]">Rooster / కోడిపుంజు: </span>
-                    <span className="font-bold text-[#0B4D2E]">
-                      {selectedRemedy.dosageRoosterEn}
+                    <span className="font-extrabold text-[#0B4D2E]">
+                      {te ? 'కోడిపుంజు: ' : 'Rooster: '}
                     </span>
-                    <p className="text-[10px] font-semibold text-[#4B5C50]">
-                      {selectedRemedy.dosageRoosterTe}
-                    </p>
+                    <span className="font-bold text-[#0B4D2E]">
+                      {te ? selectedRemedy.dosageRoosterTe : selectedRemedy.dosageRoosterEn}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -909,13 +911,10 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
                   <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" />
                   <div>
                     <p className="text-[12px] font-extrabold text-[#991B1B]">
-                      Caution / జాగ్రత్త
+                      {te ? 'జాగ్రత్త' : 'Caution'}
                     </p>
                     <p className="mt-0.5 text-[11px] font-bold leading-snug text-[#7F1D1D]">
-                      {selectedRemedy.cautionEn}
-                    </p>
-                    <p className="mt-1 text-[10.5px] font-semibold leading-snug text-[#7F1D1D]">
-                      {selectedRemedy.cautionTe}
+                      {te ? selectedRemedy.cautionTe : selectedRemedy.cautionEn}
                     </p>
                   </div>
                 </div>
@@ -938,8 +937,8 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
                   />
                   <span>
                     {savedIds.includes(selectedRemedy.id)
-                      ? 'Saved / సేవ్ అయింది'
-                      : 'Save Remedy / సేవ్ చేయి'}
+                      ? te ? 'సేవ్ అయింది' : 'Saved'
+                      : te ? 'సేవ్ చేయి' : 'Save Remedy'}
                   </span>
                 </button>
 
@@ -951,7 +950,7 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#16A34A] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
                   >
                     <MessageCircle className="h-4 w-4" />
-                    <span>Share WhatsApp</span>
+                    <span>{te ? 'WhatsApp షేర్' : 'Share WhatsApp'}</span>
                   </a>
 
                   <a
@@ -959,7 +958,7 @@ export function HomeRemediesScreen({ onBack }: HomeRemediesScreenProps) {
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#0B4D2E] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
                   >
                     <PhoneCall className="h-4 w-4" />
-                    <span>Call Vet / కాల్</span>
+                    <span>{te ? 'వెట్‌కి కాల్' : 'Call Vet'}</span>
                   </a>
                 </div>
               </div>

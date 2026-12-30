@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState, type ComponentType } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -16,6 +16,8 @@ import {
   Syringe,
   X,
 } from 'lucide-react';
+import type { Language } from '../../types';
+import { persistHealthKey, removeHealthKey } from '../../utils/healthSync';
 
 const BATCH_STORAGE_KEY = 'sv_farms_ph_batch_v1';
 const VACCINE_RECORDS_KEY = 'sv_farms_ph_vaccinations_v1';
@@ -329,17 +331,19 @@ function syncHealthDashboardAfterVaccine(
       notes: `Batch: ${batchName}`,
       status: 'Recovered',
     };
-    window.localStorage.setItem(HEALTH_DASHBOARD_KEY, JSON.stringify([newEntry, ...safeList]));
+    persistHealthKey('sv_farms_health_dashboard_records_v1', [newEntry, ...safeList]);
   } catch {
     // ignore storage errors
   }
 }
 
 interface VaccinationHealthScreenProps {
+  language: Language;
   onBack: () => void;
 }
 
-export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps) {
+export function VaccinationHealthScreen({ language, onBack }: VaccinationHealthScreenProps) {
+  const te = language === 'te';
   const [savedBatch, setSavedBatch] = useState<SavedBatch | null>(() => loadSavedBatch());
   const [batchName, setBatchName] = useState(() => loadSavedBatch()?.name || '');
   const [hatchDate, setHatchDate] = useState(() => loadSavedBatch()?.hatchDate || '');
@@ -361,6 +365,21 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
   const [doneNotes, setDoneNotes] = useState('');
 
   const [toast, setToast] = useState('');
+  const alertMountRef = useRef(false);
+
+  useEffect(() => {
+    const onSynced = () => {
+      const b = loadSavedBatch();
+      setSavedBatch(b);
+      setBatchName(b?.name || '');
+      setHatchDate(b?.hatchDate || '');
+      setTotalChicks(b?.totalChicks ? String(b.totalChicks) : '');
+      setRecords(loadVaccineRecords());
+      setReminders(loadReminders());
+    };
+    window.addEventListener('svfarms-health-synced', onSynced);
+    return () => window.removeEventListener('svfarms-health-synced', onSynced);
+  }, []);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -421,35 +440,37 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
     return dueOrUpcoming || notDone[0];
   }, [scheduleWithStatus, savedBatch]);
 
-  // Persist next vaccination alert to localStorage whenever state updates
+  // Persist next vaccination alert via healthSync (skip initial mount so logged-out browsing stays clean)
   useEffect(() => {
-    try {
-      if (nextVaccination && nextVaccination.dueDate) {
-        window.localStorage.setItem(
-          HEALTH_ALERTS_KEY,
-          JSON.stringify({
-            updatedAt: new Date().toISOString(),
-            nextVaccineName: nextVaccination.item.nameEn,
-            nextVaccineTe: nextVaccination.item.diseaseTe,
-            dueDate: nextVaccination.dueDate,
-            daysUntilDue: nextVaccination.daysUntilDue,
-            status: nextVaccination.status,
-          })
-        );
-      } else {
-        window.localStorage.removeItem(HEALTH_ALERTS_KEY);
-      }
-    } catch {
-      // ignore storage errors
+    if (!alertMountRef.current) {
+      alertMountRef.current = true;
+      return;
+    }
+    if (nextVaccination && nextVaccination.dueDate) {
+      persistHealthKey('sv_farms_health_alerts_v1', {
+        updatedAt: new Date().toISOString(),
+        nextVaccineName: nextVaccination.item.nameEn,
+        nextVaccineTe: nextVaccination.item.diseaseTe,
+        dueDate: nextVaccination.dueDate,
+        daysUntilDue: nextVaccination.daysUntilDue,
+        status: nextVaccination.status,
+      });
+    } else {
+      removeHealthKey('sv_farms_health_alerts_v1');
     }
   }, [nextVaccination]);
 
   const handleSaveBatch = (e: FormEvent) => {
     e.preventDefault();
-    const cleanName = batchName.trim() || 'My Nattu Kodi Batch';
-    const cleanChicks = Math.max(1, Number(totalChicks) || 1);
+    const cleanName = batchName.trim() || (te ? 'నా నాటుకోడి బ్యాచ్' : 'My Nattu Kodi Batch');
+    const rawChicks = Number(totalChicks);
+    if (!totalChicks.trim() || Number.isNaN(rawChicks) || rawChicks <= 0) {
+      showToast(te ? 'కనీసం 1 కోడిపిల్ల సంఖ్య ఇవ్వండి' : 'Enter at least 1 chick');
+      return;
+    }
+    const cleanChicks = Math.floor(rawChicks);
     if (!hatchDate) {
-      showToast('Please select hatch date / తేదీని ఎంచుకోండి');
+      showToast(te ? 'పొదిగిన తేదీని ఎంచుకోండి' : 'Please select hatch date');
       return;
     }
     const nextBatch: SavedBatch = {
@@ -457,13 +478,9 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
       hatchDate,
       totalChicks: cleanChicks,
     };
+    if (!persistHealthKey('sv_farms_ph_batch_v1', nextBatch)) return;
     setSavedBatch(nextBatch);
-    try {
-      window.localStorage.setItem(BATCH_STORAGE_KEY, JSON.stringify(nextBatch));
-    } catch {
-      // ignore storage errors
-    }
-    showToast('Batch saved! / బ్యాచ్ సేవ్ అయింది!');
+    showToast(te ? 'బ్యాచ్ సేవ్ అయింది!' : 'Batch saved!');
   };
 
   const openMarkDoneModal = (item: VaccineScheduleItem) => {
@@ -484,32 +501,33 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
   const handleSaveDone = (e: FormEvent) => {
     e.preventDefault();
     if (!activeVaccine) return;
+    const rawBirds = Number(doneBirds);
+    if (!doneBirds.trim() || Number.isNaN(rawBirds) || rawBirds <= 0) {
+      showToast(te ? 'కోళ్ల సంఖ్య కనీసం 1 ఇవ్వండి' : 'Enter at least 1 bird');
+      return;
+    }
     const newRecord: VaccineCompletionRecord = {
       scheduleId: activeVaccine.id,
       dateGiven: doneDate || getTodayISO(),
-      birdsCount: Math.max(1, Number(doneBirds) || savedBatch?.totalChicks || 1),
+      birdsCount: Math.floor(rawBirds),
       givenBy,
       notes: doneNotes.trim(),
     };
     const nextRecords = { ...records, [activeVaccine.id]: newRecord };
+    if (!persistHealthKey('sv_farms_ph_vaccinations_v1', nextRecords)) return;
     setRecords(nextRecords);
-    try {
-      window.localStorage.setItem(VACCINE_RECORDS_KEY, JSON.stringify(nextRecords));
-    } catch {
-      // ignore storage errors
-    }
     syncHealthDashboardAfterVaccine(
       activeVaccine,
       newRecord,
       savedBatch?.name || 'My Batch'
     );
     setActiveVaccine(null);
-    showToast('Vaccination saved & updated! / టీకా సేవ్ అయింది!');
+    showToast(te ? 'టీకా సేవ్ అయింది!' : 'Vaccination saved & updated!');
   };
 
   const handleSetReminder = () => {
     if (!nextVaccination || !nextVaccination.dueDate) {
-      showToast('Save a batch first / ముందుగా బ్యాచ్ సేవ్ చేయండి');
+      showToast(te ? 'ముందుగా బ్యాచ్ సేవ్ చేయండి' : 'Save a batch first');
       return;
     }
     const remindDate = addDaysISO(nextVaccination.dueDate, -1);
@@ -518,7 +536,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
         r.scheduleId === nextVaccination.item.id && r.dueDate === nextVaccination.dueDate
     );
     if (exists) {
-      showToast('Reminder already set / రిమైండర్ ఇప్పటికే ఉంది');
+      showToast(te ? 'రిమైండర్ ఇప్పటికే ఉంది' : 'Reminder already set');
       return;
     }
     const newReminder: HealthReminderItem = {
@@ -531,32 +549,72 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
       scheduleId: nextVaccination.item.id,
       createdAt: new Date().toISOString(),
     };
-    const nextList = [newReminder, ...reminders];
-    setReminders(nextList);
+    const newList = [newReminder, ...reminders];
+    if (!persistHealthKey('sv_farms_health_reminders_v1', newList)) return;
+    setReminders(newList);
     try {
-      window.localStorage.setItem(HEALTH_REMINDERS_KEY, JSON.stringify(nextList));
+      // Mirror immediately into shared Health Reminders key so header bell & reminders stay in sync
+      const sharedKey = 'svfarms_health_reminders';
+      const rawShared = window.localStorage.getItem(sharedKey);
+      const sharedList = rawShared ? JSON.parse(rawShared) : [];
+      const safeShared = Array.isArray(sharedList) ? sharedList : [];
+      const ref = `vac:${newReminder.id}`;
+      if (!safeShared.some((item: { sourceRef?: string }) => item?.sourceRef === ref)) {
+        safeShared.unshift({
+          id: `auto-${ref}`,
+          type: 'vaccination',
+          titleEn: newReminder.titleEn,
+          titleTe: newReminder.titleTe,
+          date: newReminder.remindDate,
+          time: '08:00',
+          repeat: 'once',
+          batchName: savedBatch?.name || 'All Birds',
+          notes: `Due date: ${newReminder.dueDate}`,
+          notifyBefore: '1-day',
+          done: false,
+          sourceRef: ref,
+        });
+        persistHealthKey('svfarms_health_reminders', safeShared);
+      }
+      window.dispatchEvent(new Event('svfarms-reminders-updated'));
     } catch {
       // ignore storage errors
     }
     showToast(
-      `Reminder set for ${formatShortDate(remindDate)} / రిమైండర్ సేవ్ అయింది`
+      te
+        ? `${formatShortDate(remindDate)} కోసం రిమైండర్ సేవ్ అయింది`
+        : `Reminder set for ${formatShortDate(remindDate)}`
     );
   };
 
   const buildWhatsAppVetUrl = () => {
-    const lines = [
-      'Namaskaram Doctor, SV Farms Vaccination Help:',
-      savedBatch
-        ? `Batch: ${savedBatch.name} (${savedBatch.totalChicks} birds, Day ${ageInfo?.dayNumber ?? '-'} / Week ${ageInfo?.weekNumber ?? '-'})`
-        : 'Batch: Not saved yet',
-      nextVaccination?.dueDate
-        ? `Next Vaccine: ${nextVaccination.item.nameEn} due on ${formatShortDate(nextVaccination.dueDate)}`
-        : 'Need Nattu Kodi vaccination advice.',
-    ];
+    const lines = te
+      ? [
+          'నమస్కారం డాక్టర్, KodiMitra టీకాల సహాయం:',
+          savedBatch
+            ? `బ్యాచ్: ${savedBatch.name} (${savedBatch.totalChicks} కోళ్లు, ${ageInfo?.dayNumber ?? '-'}వ రోజు / ${ageInfo?.weekNumber ?? '-'}వ వారం)`
+            : 'బ్యాచ్: ఇంకా సేవ్ చేయలేదు',
+          nextVaccination?.dueDate
+            ? `తదుపరి టీకా: ${nextVaccination.item.diseaseTe} (${formatShortDate(nextVaccination.dueDate)})`
+            : 'నాటు కోళ్ల టీకాల సలహా కావాలి.',
+        ]
+      : [
+          'Hello Doctor, KodiMitra Vaccination Help:',
+          savedBatch
+            ? `Batch: ${savedBatch.name} (${savedBatch.totalChicks} birds, Day ${ageInfo?.dayNumber ?? '-'} / Week ${ageInfo?.weekNumber ?? '-'})`
+            : 'Batch: Not saved yet',
+          nextVaccination?.dueDate
+            ? `Next Vaccine: ${nextVaccination.item.nameEn} due on ${formatShortDate(nextVaccination.dueDate)}`
+            : 'Need Nattu Kodi vaccination advice.',
+        ];
     return `https://wa.me/?text=${encodeURIComponent(lines.join('\n'))}`;
   };
 
   const doneCount = Object.keys(records).length;
+  const givenByLabel = (opt: GivenByOption) =>
+    te
+      ? opt === 'Self' ? 'స్వయంగా' : opt === 'Vet' ? 'వెట్' : 'ఆశా'
+      : opt;
 
   return (
     <div className="min-h-[calc(100vh-140px)] space-y-3.5 overflow-x-hidden rounded-[22px] bg-[#FFFDF0] pb-6 pt-1">
@@ -568,14 +626,13 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
           className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-[#0B4D2E]/20 bg-white px-3 text-xs font-extrabold text-[#0B4D2E] shadow-xs active:scale-[0.98]"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          <span>Back / వెనుకకు</span>
+          <span>{te ? 'వెనుకకు' : 'Back'}</span>
         </button>
 
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-            Vaccination
+            {te ? 'టీకాల షెడ్యూల్' : 'Vaccination'}
           </h1>
-          <p className="truncate text-[12px] font-bold text-[#F97316]">టీకాల షెడ్యూల్</p>
         </div>
       </div>
 
@@ -583,14 +640,11 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
       <section className="rounded-[16px] border border-[#F97316]/35 border-l-[5px] border-l-[#F97316] bg-[#FFF7ED] px-3.5 py-2.5 shadow-xs">
         <div className="flex items-start gap-2">
           <Snowflake className="mt-0.5 h-4 w-4 shrink-0 text-[#F97316]" />
-          <div className="text-[11px] leading-snug">
-            <p className="font-extrabold text-[#9A3412]">
-              Keep vaccine at 2–8°C. Do not use expired vaccine.
-            </p>
-            <p className="font-bold text-[#7C2D12]">
-              వ్యాక్సిన్‌ను ఫ్రిజ్‌లో 2–8°C వద్ద ఉంచండి. గడువు ముగిసిన వ్యాక్సిన్ ఇవ్వకండి.
-            </p>
-          </div>
+          <p className="text-[11px] font-extrabold leading-snug text-[#9A3412]">
+            {te
+              ? 'వ్యాక్సిన్‌ను ఫ్రిజ్‌లో 2–8°C వద్ద ఉంచండి. గడువు ముగిసిన వ్యాక్సిన్ ఇవ్వకండి.'
+              : 'Keep vaccine at 2–8°C. Do not use expired vaccine.'}
+          </p>
         </div>
       </section>
 
@@ -599,19 +653,21 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-[15px] font-extrabold text-[#0B4D2E]">
-              My Batch / నా బ్యాచ్
+              {te ? 'నా బ్యాచ్' : 'My Batch'}
             </h2>
             <p className="text-[11px] font-semibold text-[#4B5C50]">
-              Enter hatch date to auto-calculate vaccine schedule
+              {te
+                ? 'టీకాల తేదీలు లెక్కించడానికి పొదిగిన తేదీ ఇవ్వండి'
+                : 'Enter hatch date to auto-calculate vaccine schedule'}
             </p>
           </div>
           {ageInfo && (
             <div className="shrink-0 rounded-xl bg-[#0B4D2E] px-2.5 py-1.5 text-center text-white">
               <p className="text-[11px] font-extrabold leading-none">
-                Day {ageInfo.dayNumber}
+                {te ? `${ageInfo.dayNumber}వ రోజు` : `Day ${ageInfo.dayNumber}`}
               </p>
               <p className="mt-0.5 text-[9.5px] font-bold text-[#FFFDF0]/90">
-                Week {ageInfo.weekNumber}
+                {te ? `${ageInfo.weekNumber}వ వారం` : `Week ${ageInfo.weekNumber}`}
               </p>
             </div>
           )}
@@ -623,14 +679,14 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
               htmlFor="vac-batch-name"
               className="mb-1 block text-[11px] font-extrabold text-[#0B4D2E]"
             >
-              Batch Name / బ్యాచ్ పేరు
+              {te ? 'బ్యాచ్ పేరు' : 'Batch Name'}
             </label>
             <input
               id="vac-batch-name"
               type="text"
               value={batchName}
               onChange={(e) => setBatchName(e.target.value)}
-              placeholder="e.g. Nattu Kodi Batch 1"
+              placeholder={te ? 'ఉదా. నాటుకోడి బ్యాచ్ 1' : 'e.g. Nattu Kodi Batch 1'}
               className="min-h-[42px] w-full rounded-xl border border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 text-sm font-bold text-[#0B4D2E] placeholder:font-medium placeholder:text-[#4B5C50]/60"
             />
           </div>
@@ -641,7 +697,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                 htmlFor="vac-hatch-date"
                 className="mb-1 block text-[11px] font-extrabold text-[#0B4D2E]"
               >
-                Hatch Date / పొదిగిన తేదీ
+                {te ? 'పొదిగిన తేదీ' : 'Hatch Date'}
               </label>
               <input
                 id="vac-hatch-date"
@@ -657,7 +713,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                 htmlFor="vac-total-chicks"
                 className="mb-1 block text-[11px] font-extrabold text-[#0B4D2E]"
               >
-                Total Chicks / మొత్తం పిల్లలు
+                {te ? 'మొత్తం పిల్లలు' : 'Total Chicks'}
               </label>
               <input
                 id="vac-total-chicks"
@@ -665,7 +721,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                 min="1"
                 value={totalChicks}
                 onChange={(e) => setTotalChicks(e.target.value)}
-                placeholder="e.g. 50"
+                placeholder={te ? 'ఉదా. 50' : 'e.g. 50'}
                 className="min-h-[42px] w-full rounded-xl border border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 text-sm font-bold text-[#0B4D2E] placeholder:font-medium placeholder:text-[#4B5C50]/60"
               />
             </div>
@@ -676,7 +732,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
             className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-2xl bg-[#0B4D2E] text-xs font-extrabold text-white shadow-sm active:scale-[0.98]"
           >
             <CheckCircle2 className="h-4 w-4" />
-            <span>Save Batch / బ్యాచ్ సేవ్ చేయి</span>
+            <span>{te ? 'బ్యాచ్ సేవ్ చేయి' : 'Save Batch'}</span>
           </button>
         </form>
 
@@ -686,13 +742,10 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className="text-[10.5px] font-extrabold uppercase tracking-wider text-white/90">
-                  Next Vaccination Due / తదుపరి టీకా
+                  {te ? 'తదుపరి టీకా' : 'Next Vaccination Due'}
                 </p>
                 <p className="mt-0.5 truncate text-[16px] font-extrabold leading-tight">
-                  {nextVaccination.item.nameEn}
-                </p>
-                <p className="text-[11.5px] font-bold text-[#FFFDF0]">
-                  {nextVaccination.item.diseaseTe}
+                  {te ? nextVaccination.item.diseaseTe : nextVaccination.item.nameEn}
                 </p>
               </div>
               <div className="shrink-0 rounded-xl bg-white/20 px-2.5 py-1.5 text-right">
@@ -700,7 +753,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                   {formatShortDate(nextVaccination.dueDate)}
                 </p>
                 <p className="text-[9.5px] font-bold text-white/90">
-                  {nextVaccination.item.ageBadgeEn}
+                  {te ? nextVaccination.item.ageBadgeTe : nextVaccination.item.ageBadgeEn}
                 </p>
               </div>
             </div>
@@ -709,10 +762,14 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
               <Clock className="h-4 w-4 shrink-0 text-[#F97316]" />
               <p className="text-[12px] font-extrabold">
                 {nextVaccination.daysUntilDue !== null && nextVaccination.daysUntilDue > 0
-                  ? `Due in ${nextVaccination.daysUntilDue} days / ${nextVaccination.daysUntilDue} రోజుల్లో టీకా ఉంది`
+                  ? te
+                    ? `${nextVaccination.daysUntilDue} రోజుల్లో టీకా ఉంది`
+                    : `Due in ${nextVaccination.daysUntilDue} days`
                   : nextVaccination.daysUntilDue === 0
-                    ? 'Due Today! / ఈరోజు టీకా ఉంది!'
-                    : `Overdue by ${Math.abs(nextVaccination.daysUntilDue || 0)} days / ${Math.abs(nextVaccination.daysUntilDue || 0)} రోజులు ఆలస్యమైంది`}
+                    ? te ? 'ఈరోజు టీకా ఉంది!' : 'Due Today!'
+                    : te
+                      ? `${Math.abs(nextVaccination.daysUntilDue || 0)} రోజులు ఆలస్యమైంది`
+                      : `Overdue by ${Math.abs(nextVaccination.daysUntilDue || 0)} days`}
               </p>
             </div>
           </div>
@@ -724,14 +781,16 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
         <div className="flex items-center justify-between px-1">
           <div>
             <h2 className="text-[15px] font-extrabold text-[#0B4D2E]">
-              Vaccination Schedule / టీకాల వరుస
+              {te ? 'టీకాల వరుస' : 'Vaccination Schedule'}
             </h2>
             <p className="text-[10.5px] font-semibold text-[#4B5C50]">
-              Nattu Kodi standard schedule · నాటు కోళ్ల షెడ్యూల్
+              {te ? 'నాటు కోళ్ల సాధారణ షెడ్యూల్' : 'Nattu Kodi standard schedule'}
             </p>
           </div>
           <span className="rounded-full bg-[#16A34A]/15 px-2.5 py-1 text-[10.5px] font-extrabold text-[#0B4D2E]">
-            {doneCount}/{VACCINE_SCHEDULE.length} Done
+            {te
+              ? `${doneCount}/${VACCINE_SCHEDULE.length} పూర్తయింది`
+              : `${doneCount}/${VACCINE_SCHEDULE.length} Done`}
           </span>
         </div>
 
@@ -762,23 +821,21 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                     ? 'bg-[#DC2626] text-white'
                     : 'bg-[#E2E8F0] text-[#334155]';
 
-            const statusLabel =
-              status === 'done'
+            const statusText = te
+              ? status === 'done'
+                ? 'పూర్తయింది'
+                : status === 'due'
+                  ? 'ఇవ్వాలి'
+                  : status === 'missed'
+                    ? 'తప్పిపోయింది'
+                    : 'రాబోతోంది'
+              : status === 'done'
                 ? 'Done'
                 : status === 'due'
                   ? 'Due'
                   : status === 'missed'
                     ? 'Missed'
                     : 'Upcoming';
-
-            const statusTe =
-              status === 'done'
-                ? 'పూర్తయింది'
-                : status === 'due'
-                  ? 'ఇవ్వాలి'
-                  : status === 'missed'
-                    ? 'తప్పిపోయింది'
-                    : 'రాబోతోంది';
 
             return (
               <div key={item.id} className="relative">
@@ -800,15 +857,15 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <span className="shrink-0 rounded-xl bg-[#FFFDF0] px-2 py-1 text-[10px] font-extrabold text-[#0B4D2E] border border-[#0B4D2E]/12">
-                        {item.ageBadgeEn}
+                        {te ? item.ageBadgeTe : item.ageBadgeEn}
                       </span>
                       <span
                         className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${badgeClass}`}
                       >
                         {status === 'done' && <CheckCircle2 className="h-3 w-3" />}
-                        {statusLabel} · {statusTe}
+                        {statusText}
                       </span>
                     </div>
 
@@ -818,27 +875,27 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                   </div>
 
                   <p className="mt-2 text-[14.5px] font-extrabold leading-tight text-[#0B4D2E]">
-                    {item.nameEn}
+                    {te ? item.diseaseTe : item.nameEn}
                   </p>
-                  <p className="mt-0.5 text-[11.5px] font-bold text-[#F97316]">
-                    {item.diseaseTe}
-                  </p>
-                  <p className="mt-1 text-[10.5px] font-semibold text-[#4B5C50]">
-                    {item.methodLabelEn} · {item.methodLabelTe}
+                  <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
+                    {te ? item.methodLabelTe : item.methodLabelEn}
                   </p>
 
                   {dueDate && status !== 'done' && (
                     <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold text-[#0B4D2E]">
                       <Calendar className="h-3.5 w-3.5 text-[#F97316]" />
-                      <span>Due: {formatShortDate(dueDate)}</span>
+                      <span>
+                        {te ? 'తేదీ:' : 'Due:'} {formatShortDate(dueDate)}
+                      </span>
                     </p>
                   )}
 
                   {doneRecord && (
                     <div className="mt-2 rounded-xl bg-[#ECFDF3] px-2.5 py-1.5 text-[10.5px] font-bold text-[#0B4D2E]">
                       <p>
-                        Given on {formatShortDate(doneRecord.dateGiven)} ·{' '}
-                        {doneRecord.birdsCount} birds · By: {doneRecord.givenBy}
+                        {te
+                          ? `${formatShortDate(doneRecord.dateGiven)}న వేశారు · ${doneRecord.birdsCount} కోళ్లు · ${givenByLabel(doneRecord.givenBy)}`
+                          : `Given on ${formatShortDate(doneRecord.dateGiven)} · ${doneRecord.birdsCount} birds · By: ${doneRecord.givenBy}`}
                       </p>
                       {doneRecord.notes && (
                         <p className="text-[10px] font-semibold text-[#4B5C50]">
@@ -860,7 +917,9 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       <span>
-                        {status === 'done' ? 'Edit / సవరించు' : 'Done / చేయలేదు'}
+                        {status === 'done'
+                          ? te ? 'సవరించు' : 'Edit'
+                          : te ? 'వేశాను' : 'Done'}
                       </span>
                     </button>
                   </div>
@@ -880,10 +939,12 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
         >
           <div>
             <h2 className="text-[14.5px] font-extrabold text-[#0B4D2E]">
-              How to Give Vaccine / టీకా ఇచ్చే విధానం
+              {te ? 'టీకా ఇచ్చే విధానం' : 'How to Give Vaccine'}
             </h2>
             <p className="text-[11px] font-semibold text-[#4B5C50]">
-              Cold chain, water, eye drop &amp; post-care guide
+              {te
+                ? 'కోల్డ్ చైన్, తాగునీరు, కంటి చుక్కలు & తర్వాత జాగ్రత్తలు'
+                : 'Cold chain, water, eye drop & post-care guide'}
             </p>
           </div>
           {guideOpen ? (
@@ -905,11 +966,10 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                 </span>
                 <div className="text-[11.5px] leading-snug">
                   <p className="font-extrabold text-[#0B4D2E]">
-                    {step.titleEn} · <span className="text-[#F97316]">{step.titleTe}</span>
+                    {te ? step.titleTe : step.titleEn}
                   </p>
-                  <p className="mt-1 font-semibold text-[#0B4D2E]">{step.bodyEn}</p>
-                  <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-                    {step.bodyTe}
+                  <p className="mt-1 font-semibold text-[#4B5C50]">
+                    {te ? step.bodyTe : step.bodyEn}
                   </p>
                 </div>
               </div>
@@ -926,13 +986,14 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
           className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-4 text-xs font-extrabold text-white shadow-sm active:scale-[0.98]"
         >
           <BellPlus className="h-4.5 w-4.5" />
-          <span>Set Reminder / రిమైండర్ పెట్టు</span>
+          <span>{te ? 'రిమైండర్ పెట్టు' : 'Set Reminder'}</span>
         </button>
 
         {reminders.length > 0 && (
           <div className="rounded-xl bg-[#FFFDF0] px-3 py-2 text-[11px] font-bold text-[#0B4D2E] border border-[#0B4D2E]/10">
-            Saved Reminders / సేవ్ చేసిన రిమైండర్లు: {reminders.length} (Latest:{' '}
-            {formatShortDate(reminders[0].remindDate)})
+            {te
+              ? `సేవ్ చేసిన రిమైండర్లు: ${reminders.length} (చివరిది: ${formatShortDate(reminders[0].remindDate)})`
+              : `Saved Reminders: ${reminders.length} (Latest: ${formatShortDate(reminders[0].remindDate)})`}
           </div>
         )}
 
@@ -942,7 +1003,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
             className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#0B4D2E] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
           >
             <PhoneCall className="h-4 w-4" />
-            <span>Call Vet / కాల్</span>
+            <span>{te ? 'వెట్‌కి కాల్' : 'Call Vet'}</span>
           </a>
 
           <a
@@ -952,7 +1013,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
             className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#16A34A] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
           >
             <MessageCircle className="h-4 w-4" />
-            <span>WhatsApp Vet</span>
+            <span>{te ? 'WhatsApp వెట్' : 'WhatsApp Vet'}</span>
           </a>
         </div>
       </section>
@@ -970,16 +1031,16 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h2 className="text-[18px] font-extrabold text-[#0B4D2E]">
-                  {activeVaccine.nameEn}
+                  {te ? activeVaccine.diseaseTe : activeVaccine.nameEn}
                 </h2>
                 <p className="text-[12px] font-bold text-[#F97316]">
-                  {activeVaccine.diseaseTe} · {activeVaccine.ageBadgeEn}
+                  {te ? activeVaccine.ageBadgeTe : activeVaccine.ageBadgeEn}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setActiveVaccine(null)}
-                aria-label="Close"
+                aria-label={te ? 'మూసివేయి' : 'Close'}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#FFFDF0] text-[#0B4D2E]"
               >
                 <X className="h-5 w-5" />
@@ -992,7 +1053,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                   htmlFor="vac-done-date"
                   className="mb-1 block text-xs font-extrabold text-[#0B4D2E]"
                 >
-                  Date Given / టీకా ఇచ్చిన తేదీ
+                  {te ? 'టీకా ఇచ్చిన తేదీ' : 'Date Given'}
                 </label>
                 <input
                   id="vac-done-date"
@@ -1009,7 +1070,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                   htmlFor="vac-done-birds"
                   className="mb-1 block text-xs font-extrabold text-[#0B4D2E]"
                 >
-                  Number of Birds / కోళ్ల సంఖ్య
+                  {te ? 'కోళ్ల సంఖ్య' : 'Number of Birds'}
                 </label>
                 <input
                   id="vac-done-birds"
@@ -1017,7 +1078,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                   min="1"
                   value={doneBirds}
                   onChange={(e) => setDoneBirds(e.target.value)}
-                  placeholder="e.g. 50"
+                  placeholder={te ? 'ఉదా. 50' : 'e.g. 50'}
                   required
                   className="min-h-[44px] w-full rounded-xl border-2 border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 text-sm font-bold text-[#0B4D2E]"
                 />
@@ -1025,32 +1086,23 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
 
               <div>
                 <p className="mb-1.5 text-xs font-extrabold text-[#0B4D2E]">
-                  Who Gave / ఎవరు వేశారు
+                  {te ? 'ఎవరు వేశారు' : 'Who Gave'}
                 </p>
                 <div className="grid grid-cols-3 gap-2">
                   {(['Self', 'Vet', 'ASHA'] as GivenByOption[]).map((opt) => {
                     const selected = givenBy === opt;
-                    const labelTe =
-                      opt === 'Self' ? 'స్వయంగా' : opt === 'Vet' ? 'వెట్' : 'ఆశా';
                     return (
                       <button
                         key={opt}
                         type="button"
                         onClick={() => setGivenBy(opt)}
-                        className={`rounded-xl border py-2 text-center text-xs font-extrabold transition-colors ${
+                        className={`rounded-xl border py-2.5 text-center text-xs font-extrabold transition-colors ${
                           selected
                             ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white'
                             : 'border-[#0B4D2E]/20 bg-[#FFFDF0] text-[#0B4D2E]'
                         }`}
                       >
-                        <div>{opt}</div>
-                        <div
-                          className={`text-[9.5px] font-semibold ${
-                            selected ? 'text-[#FFFDF0]/90' : 'text-[#4B5C50]'
-                          }`}
-                        >
-                          {labelTe}
-                        </div>
+                        {givenByLabel(opt)}
                       </button>
                     );
                   })}
@@ -1062,21 +1114,23 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                   htmlFor="vac-done-notes"
                   className="mb-1 block text-xs font-extrabold text-[#0B4D2E]"
                 >
-                  Notes / గమనికలు
+                  {te ? 'గమనికలు' : 'Notes'}
                 </label>
                 <textarea
                   id="vac-done-notes"
                   rows={2}
                   value={doneNotes}
                   onChange={(e) => setDoneNotes(e.target.value)}
-                  placeholder="Batch no., reaction notes / బ్యాచ్ నెం., గమనికలు"
+                  placeholder={te ? 'బ్యాచ్ నెం., గమనికలు' : 'Batch no., reaction notes'}
                   className="w-full rounded-xl border-2 border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 py-2 text-sm font-semibold text-[#0B4D2E]"
                 />
               </div>
 
               <div className="rounded-xl bg-[#FFF7ED] px-3 py-2 text-[10.5px] font-bold text-[#9A3412]">
                 <AlertTriangle className="mr-1 inline h-3.5 w-3.5 text-[#F97316]" />
-                Saving marks this vaccine Done and logs it in Health Dashboard history.
+                {te
+                  ? 'సేవ్ చేస్తే ఈ టీకా పూర్తయినట్లుగా ఆరోగ్య వివరాల చరిత్రలో నమోదవుతుంది.'
+                  : 'Saving marks this vaccine Done and logs it in Health Dashboard history.'}
               </div>
 
               <button
@@ -1084,7 +1138,7 @@ export function VaccinationHealthScreen({ onBack }: VaccinationHealthScreenProps
                 className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-sm font-extrabold text-white shadow-md active:scale-[0.98]"
               >
                 <CheckCircle2 className="h-5 w-5" />
-                <span>Save / సేవ్ చేయి</span>
+                <span>{te ? 'సేవ్ చేయి' : 'Save'}</span>
               </button>
             </form>
           </div>

@@ -393,23 +393,23 @@ export function buildWeatherWhatsAppText(weather: LiveWeatherData, te: boolean):
 
   if (te) {
     return (
-      `🐔 *SV Farms - నాటుకోడి వాతావరణ హెచ్చరిక*\n` +
+      `🐔 *KodiMitra - నాటుకోడి వాతావరణ హెచ్చరిక*\n` +
       `📍 ప్రాంతం: ${weather.locationTe}\n` +
       `${cond.emoji} ఉష్ణోగ్రత: ${weather.tempC}°C (${cond.labelTe})\n` +
       `💧 తేమ: ${weather.humidity}% | 🌧️ వర్షం అవకాశం: ${weather.rainProbToday}%\n\n` +
       `⚠️ *${advice.titleTe}*\n` +
       `${tips}\n\n` +
-      `_SV Farms · నాటుకోడి కేర్_`
+      `_KodiMitra · నాటుకోడి కేర్_`
     );
   }
 
   return (
-    `🐔 *SV Farms - Nattu Kodi Weather Alert*\n` +
+    `🐔 *KodiMitra - Nattu Kodi Weather Alert*\n` +
     `📍 Location: ${weather.locationEn}\n` +
     `${cond.emoji} Temp: ${weather.tempC}°C (${cond.labelEn})\n` +
     `💧 Humidity: ${weather.humidity}% | 🌧️ Rain chance: ${weather.rainProbToday}%\n\n` +
     `⚠️ *${advice.titleEn}*\n` +
     `${tips}\n\n` +
-    `_SV Farms · Nattu Kodi Care_`
+    `_KodiMitra · Nattu Kodi Care_`
   );
 }

@@ -186,35 +186,43 @@ export function OwnerSellScreen({
     const cleanWhatsapp = (sameAsMobile ? cleanMobile : form.whatsapp.replace(/\D/g, '').slice(-10));
 
     if (form.ownerName.trim().length < 2) {
-      setError('Owner Name నమోదు చేయండి / Enter Owner Name.');
+      setError(te ? 'ఓనర్ పేరు నమోదు చేయండి.' : 'Enter Owner Name.');
       return;
     }
     if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
-      setError('సరైన 10 అంకెల Mobile Number నమోదు చేయండి.');
+      setError(
+        te ? 'సరైన 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి.' : 'Enter a valid 10-digit Mobile Number.'
+      );
       return;
     }
     if (!/^[6-9]\d{9}$/.test(cleanWhatsapp)) {
-      setError('సరైన 10 అంకెల WhatsApp Number నమోదు చేయండి.');
+      setError(
+        te ? 'సరైన 10 అంకెల WhatsApp నంబర్ నమోదు చేయండి.' : 'Enter a valid 10-digit WhatsApp Number.'
+      );
       return;
     }
     if (form.farmName.trim().length < 2) {
-      setError('Farm Name నమోదు చేయండి / Enter Farm Name.');
+      setError(te ? 'ఫామ్ పేరు నమోదు చేయండి.' : 'Enter Farm Name.');
       return;
     }
     if (form.village.trim().length < 2 || form.district.trim().length < 2) {
-      setError('Village & District నమోదు చేయండి / Enter Village and District.');
+      setError(te ? 'గ్రామం & జిల్లా నమోదు చేయండి.' : 'Enter Village and District.');
       return;
     }
     if (form.photos.length < 1) {
-      setError('కనీసం 1 ఫామ్ ఫోటో అప్‌లోడ్ చేయండి / Upload at least 1 farm photo.');
+      setError(te ? 'కనీసం 1 ఫామ్ ఫోటో అప్‌లోడ్ చేయండి.' : 'Upload at least 1 farm photo.');
       return;
     }
     if (form.liveChickenPricePerKg <= 0 && form.eggPricePerPiece <= 0 && form.eggPricePerDozen <= 0) {
-      setError('Live Chicken లేదా Egg price నమోదు చేయండి.');
+      setError(
+        te ? 'కోడి లేదా గుడ్డు ధర నమోదు చేయండి.' : 'Enter Live Chicken or Egg price.'
+      );
       return;
     }
     if (form.totalBirds < 1) {
-      setError('Total Birds Available కనీసం 1 ఉండాలి.');
+      setError(
+        te ? 'అందుబాటులో ఉన్న కోళ్ల సంఖ్య కనీసం 1 ఉండాలి.' : 'Total Birds Available must be at least 1.'
+      );
       return;
     }
 
@@ -242,8 +250,12 @@ export function OwnerSellScreen({
         if (res.listing.status === 'pending') {
           setNotice(
             res.movedToPending
-              ? 'మీరు Mobile / Location / Photo మార్చినందున లిస్టింగ్ మళ్లీ PENDING కి వెళ్లింది. Admin ఆమోదించిన తర్వాత buyers కి కనిపిస్తుంది.'
-              : 'Meeru listing submit chesaru. Admin approve chesina tarvata buyers ki kanipisthundi. 24 hours lo approve chestham.'
+              ? te
+                ? 'మీరు మొబైల్ / లొకేషన్ / ఫోటో మార్చినందున లిస్టింగ్ మళ్లీ పెండింగ్‌కి వెళ్లింది. అడ్మిన్ ఆమోదించిన తర్వాత కొనుగోలుదారులకు కనిపిస్తుంది.'
+                : 'Because you changed Mobile, Location, or Photo, your listing is back to PENDING. It will appear to buyers after admin approval.'
+              : te
+                ? 'మీరు లిస్టింగ్ సమర్పించారు. అడ్మిన్ ఆమోదించిన తర్వాత కొనుగోలుదారులకు కనిపిస్తుంది (24 గంటల్లో).'
+                : 'Your listing has been submitted. It will appear to buyers after admin approval (within 24 hours).'
           );
         } else {
           setNotice(
@@ -256,7 +268,9 @@ export function OwnerSellScreen({
         const created = await submitOwnerListing(payload);
         setMyListings((prev) => [created, ...prev]);
         setNotice(
-          'Meeru listing submit chesaru. Admin approve chesina tarvata buyers ki kanipisthundi. 24 hours lo approve chestham.'
+          te
+            ? 'మీరు లిస్టింగ్ సమర్పించారు. అడ్మిన్ ఆమోదించిన తర్వాత కొనుగోలుదారులకు కనిపిస్తుంది (24 గంటల్లో).'
+            : 'Your listing has been submitted. It will appear to buyers after admin approval (within 24 hours).'
         );
       }
 
@@ -265,7 +279,13 @@ export function OwnerSellScreen({
       setMode('list');
       onListingChanged();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Submit failed. Please try again.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : te
+            ? 'సబ్మిట్ కాలేదు. మళ్లీ ప్రయత్నించండి.'
+            : 'Submit failed. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -280,17 +300,17 @@ export function OwnerSellScreen({
             <button
               type="button"
               onClick={onBack}
-              aria-label="Back"
+              aria-label={te ? 'వెనుకకు' : 'Back'}
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#14532D]/20 bg-white text-[#14532D] shadow-xs"
             >
               <ArrowLeft className="h-5 w-5" />
             </button>
             <div className="min-w-0">
               <h1 className="truncate text-[17px] font-extrabold leading-tight text-[#14532D]">
-                Sell / నేను అమ్ముతాను
+                {te ? 'నేను అమ్ముతాను' : 'Sell'}
               </h1>
               <p className="truncate text-[10.5px] font-semibold text-[#16A34A]">
-                SV Farms — Owner Farm Listing Approval
+                {te ? 'KodiMitra — ఓనర్ ఫామ్ లిస్టింగ్' : 'KodiMitra — Owner Farm Listing Approval'}
               </p>
             </div>
           </div>
@@ -317,7 +337,7 @@ export function OwnerSellScreen({
                 mode === 'list' ? 'bg-[#14532D] text-[#FFFDF0]' : 'text-[#14532D]'
               }`}
             >
-              నా లిస్టింగ్‌లు ({myListings.length})
+              {te ? `నా లిస్టింగ్‌లు (${myListings.length})` : `My Listings (${myListings.length})`}
             </button>
             <button
               type="button"
@@ -328,7 +348,7 @@ export function OwnerSellScreen({
                   : 'text-[#14532D]'
               }`}
             >
-              + కొత్త లిస్టింగ్ / Sell
+              {te ? '+ కొత్త లిస్టింగ్' : '+ New Listing'}
             </button>
           </div>
         )}
@@ -389,12 +409,20 @@ export function OwnerSellScreen({
                       )}
                       <span>
                         {item.blocked
-                          ? 'HIDDEN BY ADMIN / దాచబడింది'
+                          ? te
+                            ? 'అడ్మిన్ ద్వారా దాచబడింది'
+                            : 'HIDDEN BY ADMIN'
                           : isApproved
-                            ? 'APPROVED / ఆమోదించబడింది'
+                            ? te
+                              ? 'ఆమోదించబడింది'
+                              : 'APPROVED'
                             : isRejected
-                              ? 'REJECTED / తిరస్కరించబడింది'
-                              : 'PENDING / వేచి ఉంది'}
+                              ? te
+                                ? 'తిరస్కరించబడింది'
+                                : 'REJECTED'
+                              : te
+                                ? 'ఆమోదం పెండింగ్'
+                                : 'PENDING'}
                       </span>
                     </span>
                     <span className="text-[10.5px] font-bold">
@@ -406,10 +434,9 @@ export function OwnerSellScreen({
                   <div className="p-3.5 space-y-3">
                     {isPending && (
                       <div className="rounded-xl border border-[#F97316]/35 bg-[#F97316]/10 p-3 text-[12px] font-bold leading-relaxed text-[#14532D]">
-                        Meeru listing submit chesaru. Admin approve chesina tarvata buyers ki kanipisthundi. 24 hours lo approve chestham.
-                        <p className="mt-1 text-[11px] font-semibold text-[#14532D]/80">
-                          మీరు లిస్టింగ్ సమర్పించారు. అడ్మిన్ ఆమోదించిన తర్వాత కొనుగోలుదారులకు కనిపిస్తుంది.
-                        </p>
+                        {te
+                          ? 'మీరు లిస్టింగ్ సమర్పించారు. అడ్మిన్ ఆమోదించిన తర్వాత కొనుగోలుదారులకు కనిపిస్తుంది (24 గంటల్లో).'
+                          : 'Your listing has been submitted. It will be visible to buyers after admin approval (within 24 hours).'}
                       </div>
                     )}
 
@@ -418,13 +445,15 @@ export function OwnerSellScreen({
                         <p className="flex items-start gap-1.5">
                           <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
                           <span>
-                            Congratulations! Mee listing approve ayindi. Ippudu buyers meeku call cheyavachu.
+                            {te
+                              ? 'అభినందనలు! మీ లిస్టింగ్ ఆమోదించబడింది. ఇప్పుడు కొనుగోలుదారులు మీకు కాల్ చేయవచ్చు.'
+                              : 'Congratulations! Your listing is approved. Buyers can now call you directly.'}
                           </span>
                         </p>
                         <div className="mt-2.5 grid grid-cols-2 gap-2 rounded-lg bg-[#FFFDF0] p-2.5 text-[11px]">
                           <div>
                             <p className="font-semibold text-[#14532D]/70">
-                              Trial Start / ప్రారంభం
+                              {te ? 'ట్రయల్ ప్రారంభం' : 'Trial Start'}
                             </p>
                             <p className="font-extrabold text-[#14532D]">
                               {formatDateOnly(item.trialStartDate, te)}
@@ -432,7 +461,7 @@ export function OwnerSellScreen({
                           </div>
                           <div>
                             <p className="font-semibold text-[#14532D]/70">
-                              Trial Expiry / గడువు
+                              {te ? 'ట్రయల్ గడువు' : 'Trial Expiry'}
                             </p>
                             <p className="font-extrabold text-[#F97316]">
                               {formatDateOnly(item.trialExpiryDate, te)}
@@ -441,13 +470,15 @@ export function OwnerSellScreen({
                         </div>
                         {item.planType === 'paid' ? (
                           <p className="mt-1.5 text-[11px] font-extrabold text-[#16A34A]">
-                            ✓ Paid Owner Plan Active / పెయిడ్ ప్లాన్ యాక్టివ్
+                            {te ? '✓ పెయిడ్ ఓనర్ ప్లాన్ యాక్టివ్' : '✓ Paid Owner Plan Active'}
                           </p>
                         ) : daysLeft !== null ? (
                           <p className="mt-1.5 flex items-center gap-1 text-[11px] font-bold text-[#14532D]">
                             <CalendarClock className="h-3.5 w-3.5 text-[#16A34A]" />
                             <span>
-                              FREE 3 Months Trial · {daysLeft} {te ? 'రోజులు మిగిలి ఉన్నాయి' : 'days left'}
+                              {te
+                                ? `ఉచిత 3 నెలల ట్రయల్ · ${daysLeft} రోజులు మిగిలి ఉన్నాయి`
+                                : `FREE 3 Months Trial · ${daysLeft} days left`}
                             </span>
                           </p>
                         ) : null}
@@ -456,13 +487,19 @@ export function OwnerSellScreen({
 
                     {item.blocked && (
                       <div className="rounded-xl border border-[#14532D]/30 bg-[#FFFDF0] p-3 text-[12px] font-bold text-[#14532D]">
-                        ఈ లిస్టింగ్ ప్రస్తుతం అడ్మిన్ ద్వారా దాచబడింది (Hidden/Blocked). Buy Near Me లో కనిపించడం లేదు.
+                        {te
+                          ? 'ఈ లిస్టింగ్ ప్రస్తుతం అడ్మిన్ ద్వారా దాచబడింది. కొనుగోలుదారులకు కనిపించడం లేదు.'
+                          : 'This listing is currently hidden by admin and not visible in Buy Near Me.'}
                       </div>
                     )}
 
                     {isRejected && (
                       <div className="rounded-xl border border-[#B91C1C]/30 bg-[#FEE2E2]/45 p-3 text-[12px] font-bold text-[#7F1D1D]">
-                        <p>కారణం / Reason: {item.rejectReason || 'Details need correction'}</p>
+                        <p>
+                          {te ? 'కారణం' : 'Reason'}:{' '}
+                          {item.rejectReason ||
+                            (te ? 'వివరాలు సరిచేయాలి' : 'Details need correction')}
+                        </p>
                         {item.rejectNote && (
                           <p className="mt-1 text-[11.5px] font-semibold">{item.rejectNote}</p>
                         )}
@@ -493,12 +530,16 @@ export function OwnerSellScreen({
                           </span>
                         </p>
                         <p className="text-[11.5px] font-extrabold text-[#F97316] tabular-nums">
-                          కోడి ₹{item.liveChickenPricePerKg}/kg · గుడ్డు ₹{item.eggPricePerPiece}
-                          {item.eggPricePerDozen > 0 ? ` (₹${item.eggPricePerDozen}/dz)` : ''}
+                          {te
+                            ? `కోడి ₹${item.liveChickenPricePerKg}/కిలో · గుడ్డు ₹${item.eggPricePerPiece}${item.eggPricePerDozen > 0 ? ` (₹${item.eggPricePerDozen}/డజను)` : ''}`
+                            : `Chicken ₹${item.liveChickenPricePerKg}/kg · Egg ₹${item.eggPricePerPiece}${item.eggPricePerDozen > 0 ? ` (₹${item.eggPricePerDozen}/dz)` : ''}`}
                         </p>
                         <p className="text-[10.5px] font-semibold text-[#14532D]/70">
-                          {item.totalBirds} Birds · {AVAILABLE_TIME_LABELS[item.availableTime].te} /{' '}
-                          {AVAILABLE_TIME_LABELS[item.availableTime].en} · Submitted{' '}
+                          {item.totalBirds} {te ? 'కోళ్లు' : 'Birds'} ·{' '}
+                          {te
+                            ? AVAILABLE_TIME_LABELS[item.availableTime].te
+                            : AVAILABLE_TIME_LABELS[item.availableTime].en}{' '}
+                          · {te ? 'సమర్పించింది' : 'Submitted'}{' '}
                           {formatDateTimeLabel(item.submittedAt, te)}
                         </p>
                       </div>
@@ -513,7 +554,7 @@ export function OwnerSellScreen({
                           className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#F97316] text-[12.5px] font-extrabold text-[#FFFDF0] shadow-xs"
                         >
                           <RefreshCw className="h-4 w-4" />
-                          <span>Malli Submit Cheyandi / Resubmit</span>
+                          <span>{te ? 'మళ్లీ సమర్పించండి' : 'Resubmit Listing'}</span>
                         </button>
                       ) : (
                         <button
@@ -522,14 +563,16 @@ export function OwnerSellScreen({
                           className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#14532D]/25 bg-[#FFFDF0] text-[12.5px] font-extrabold text-[#14532D]"
                         >
                           <Pencil className="h-4 w-4" />
-                          <span>{te ? 'వివరాలు మార్చండి / Edit' : 'Edit Listing / మార్చండి'}</span>
+                          <span>{te ? 'వివరాలు మార్చండి' : 'Edit Listing'}</span>
                         </button>
                       )}
                     </div>
 
                     {isApproved && (
                       <p className="text-[10.5px] font-semibold text-[#14532D]/70">
-                        * Price, Quantity, Available Time మార్చితే వెంటనే అప్‌డేట్ అవుతుంది. Mobile, Location లేదా Photo మార్చితే మళ్లీ Admin ఆమోదానికి (PENDING) వెళుతుంది.
+                        {te
+                          ? '* ధర, సంఖ్య, సమయం మార్చితే వెంటనే అప్‌డేట్ అవుతుంది. మొబైల్, లొకేషన్ లేదా ఫోటో మార్చితే మళ్లీ అడ్మిన్ ఆమోదానికి వెళ్తుంది.'
+                          : '* Price, quantity, and time update instantly. Changing mobile, location, or photo moves the listing back to admin approval.'}
                       </p>
                     )}
                   </div>
@@ -542,26 +585,28 @@ export function OwnerSellScreen({
           <form onSubmit={handleSubmit} className="space-y-3.5">
             {editingListing && editingListing.status === 'approved' && (
               <div className="rounded-2xl border border-[#F97316]/40 bg-[#F97316]/10 p-3 text-[11.5px] font-bold text-[#14532D]">
-                Price / Quantity / Available Time మార్చితే direct గా update అవుతుంది. Mobile Number, Location, లేదా Photo మార్చితే మళ్లీ PENDING కి వెళుతుంది.
+                {te
+                  ? 'ధర / సంఖ్య / సమయం మార్చితే నేరుగా అప్‌డేట్ అవుతుంది. మొబైల్ నంబర్, లొకేషన్ లేదా ఫోటో మార్చితే మళ్లీ పెండింగ్‌కి వెళ్తుంది.'
+                  : 'Price, quantity, and available time update immediately. Changing mobile number, location, or photo sends the listing back to pending approval.'}
               </div>
             )}
 
             {/* Owner Details Card */}
             <div className="space-y-3 rounded-2xl border border-[#14532D]/15 bg-white p-3.5 shadow-xs">
               <h2 className="text-[13.5px] font-extrabold text-[#14532D]">
-                1. Owner & Farm Details / ఓనర్ & ఫామ్ వివరాలు
+                {te ? '1. ఓనర్ & ఫామ్ వివరాలు' : '1. Owner & Farm Details'}
               </h2>
 
               <label className="block space-y-1">
                 <span className="text-[11.5px] font-bold text-[#14532D]">
-                  Owner Name / ఓనర్ పేరు *
+                  {te ? 'ఓనర్ పేరు *' : 'Owner Name *'}
                 </span>
                 <input
                   type="text"
                   required
                   value={form.ownerName}
                   onChange={(e) => setForm((p) => ({ ...p, ownerName: e.target.value }))}
-                  placeholder="ఉదా: రమేష్ గారు"
+                  placeholder={te ? 'ఉదా: రమేష్ గారు' : 'e.g. Ramesh'}
                   className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-[#FFFDF0] px-3 text-[13.5px] font-semibold text-[#14532D]"
                 />
               </label>
@@ -569,7 +614,7 @@ export function OwnerSellScreen({
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    Mobile Number / మొబైల్ *
+                    {te ? 'మొబైల్ నంబర్ *' : 'Mobile Number *'}
                   </span>
                   <input
                     type="tel"
@@ -592,7 +637,7 @@ export function OwnerSellScreen({
 
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    WhatsApp / వాట్సాప్ *
+                    {te ? 'వాట్సాప్ నంబర్ *' : 'WhatsApp Number *'}
                   </span>
                   <input
                     type="tel"
@@ -626,19 +671,21 @@ export function OwnerSellScreen({
                   }}
                   className="h-4 w-4 accent-[#16A34A]"
                 />
-                <span>WhatsApp number same as Mobile / మొబైల్ నంబరే వాట్సాప్</span>
+                <span>
+                  {te ? 'మొబైల్ నంబరే వాట్సాప్ నంబర్' : 'WhatsApp number same as Mobile'}
+                </span>
               </label>
 
               <label className="block space-y-1">
                 <span className="text-[11.5px] font-bold text-[#14532D]">
-                  Farm Name / ఫామ్ పేరు *
+                  {te ? 'ఫామ్ పేరు *' : 'Farm Name *'}
                 </span>
                 <input
                   type="text"
                   required
                   value={form.farmName}
                   onChange={(e) => setForm((p) => ({ ...p, farmName: e.target.value }))}
-                  placeholder="ఉదా: శ్రీ వెంకటేశ్వర నాటుకోడి ఫామ్"
+                  placeholder={te ? 'ఉదా: శ్రీ వెంకటేశ్వర నాటుకోడి ఫామ్' : 'e.g. Sri Venkateswara Farm'}
                   className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-[#FFFDF0] px-3 text-[13.5px] font-semibold text-[#14532D]"
                 />
               </label>
@@ -646,27 +693,27 @@ export function OwnerSellScreen({
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    Village / ఊరు *
+                    {te ? 'గ్రామం *' : 'Village *'}
                   </span>
                   <input
                     type="text"
                     required
                     value={form.village}
                     onChange={(e) => setForm((p) => ({ ...p, village: e.target.value }))}
-                    placeholder="ఉదా: పాల్వంచ"
+                    placeholder={te ? 'ఉదా: పాల్వంచ' : 'e.g. Palwancha'}
                     className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-[#FFFDF0] px-3 text-[13.5px] font-semibold text-[#14532D]"
                   />
                 </label>
 
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    Town / పట్టణం
+                    {te ? 'పట్టణం' : 'Town'}
                   </span>
                   <input
                     type="text"
                     value={form.town}
                     onChange={(e) => setForm((p) => ({ ...p, town: e.target.value }))}
-                    placeholder="ఉదా: కొత్తగూడెం"
+                    placeholder={te ? 'ఉదా: కొత్తగూడెం' : 'e.g. Kothagudem'}
                     className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-[#FFFDF0] px-3 text-[13.5px] font-semibold text-[#14532D]"
                   />
                 </label>
@@ -674,14 +721,14 @@ export function OwnerSellScreen({
 
               <label className="block space-y-1">
                 <span className="text-[11.5px] font-bold text-[#14532D]">
-                  District / జిల్లా *
+                  {te ? 'జిల్లా *' : 'District *'}
                 </span>
                 <input
                   type="text"
                   required
                   value={form.district}
                   onChange={(e) => setForm((p) => ({ ...p, district: e.target.value }))}
-                  placeholder="ఉదా: భద్రాద్రి కొత్తగూడెం"
+                  placeholder={te ? 'ఉదా: భద్రాద్రి కొత్తగూడెం' : 'e.g. Bhadradri Kothagudem'}
                   className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-[#FFFDF0] px-3 text-[13.5px] font-semibold text-[#14532D]"
                 />
               </label>
@@ -690,7 +737,7 @@ export function OwnerSellScreen({
             {/* Location Pin Picker */}
             <div className="space-y-2 rounded-2xl border border-[#14532D]/15 bg-white p-3.5 shadow-xs">
               <h2 className="text-[13.5px] font-extrabold text-[#14532D]">
-                2. Location Pin / ఫామ్ లొకేషన్ పిన్ *
+                {te ? '2. ఫామ్ లొకేషన్ పిన్ *' : '2. Location Pin *'}
               </h2>
               <LocationPinPicker
                 value={form.locationPin}
@@ -703,7 +750,7 @@ export function OwnerSellScreen({
             <div className="space-y-2.5 rounded-2xl border border-[#14532D]/15 bg-white p-3.5 shadow-xs">
               <div className="flex items-center justify-between">
                 <h2 className="text-[13.5px] font-extrabold text-[#14532D]">
-                  3. Farm Photos / ఫామ్ ఫోటోలు (1–5) *
+                  {te ? '3. ఫామ్ ఫోటోలు (1–5) *' : '3. Farm Photos (1–5) *'}
                 </h2>
                 <span className="text-[11px] font-extrabold text-[#16A34A]">
                   {form.photos.length}/5
@@ -718,13 +765,13 @@ export function OwnerSellScreen({
                   >
                     <img
                       src={photo}
-                      alt={`Farm photo ${idx + 1}`}
+                      alt={te ? `ఫామ్ ఫోటో ${idx + 1}` : `Farm photo ${idx + 1}`}
                       className="h-full w-full object-cover"
                     />
                     <button
                       type="button"
                       onClick={() => handleRemovePhoto(idx)}
-                      aria-label="Remove photo"
+                      aria-label={te ? 'ఫోటో తొలగించు' : 'Remove photo'}
                       className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-[#14532D]/85 text-[#FFFDF0]"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -736,7 +783,9 @@ export function OwnerSellScreen({
                   <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-[#16A34A]/50 bg-[#16A34A]/5 p-2 text-center text-[#14532D]">
                     <Camera className="h-5 w-5 text-[#16A34A]" />
                     <span className="text-[10px] font-extrabold">
-                      {uploadingPhoto ? 'Uploading...' : '+ ఫోటో / Photo'}
+                      {uploadingPhoto
+                        ? te ? 'అప్‌లోడ్ అవుతోంది...' : 'Uploading...'
+                        : te ? '+ ఫోటో' : '+ Photo'}
                     </span>
                     <input
                       type="file"
@@ -754,7 +803,9 @@ export function OwnerSellScreen({
               </div>
               {form.photos.length === 0 && (
                 <p className="text-[11px] font-semibold text-[#F97316]">
-                  * కనీసం 1 స్పష్టమైన నాటుకోడి ఫామ్ ఫోటో అప్‌లోడ్ చేయండి.
+                  {te
+                    ? '* కనీసం 1 స్పష్టమైన నాటుకోడి ఫామ్ ఫోటో అప్‌లోడ్ చేయండి.'
+                    : '* Upload at least 1 clear farm photo.'}
                 </p>
               )}
             </div>
@@ -762,13 +813,13 @@ export function OwnerSellScreen({
             {/* Pricing, Chicks, Quantity & Time */}
             <div className="space-y-3 rounded-2xl border border-[#14532D]/15 bg-white p-3.5 shadow-xs">
               <h2 className="text-[13.5px] font-extrabold text-[#14532D]">
-                4. Rates & Stock / ధరలు & లభ్యత
+                {te ? '4. ధరలు & లభ్యత' : '4. Rates & Stock'}
               </h2>
 
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    Live Chicken ₹/kg *
+                    {te ? 'జీవ కోడి ₹/కిలో *' : 'Live Chicken ₹/kg *'}
                   </span>
                   <input
                     type="number"
@@ -787,7 +838,7 @@ export function OwnerSellScreen({
 
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    Total Birds / మొత్తం కోళ్లు *
+                    {te ? 'మొత్తం కోళ్లు *' : 'Total Birds *'}
                   </span>
                   <input
                     type="number"
@@ -808,7 +859,7 @@ export function OwnerSellScreen({
               <div className="grid grid-cols-2 gap-2.5">
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    Egg Price ₹/piece
+                    {te ? 'గుడ్డు ధర ₹/ఒకటి' : 'Egg Price ₹/piece'}
                   </span>
                   <input
                     type="number"
@@ -827,7 +878,7 @@ export function OwnerSellScreen({
 
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    Egg Price ₹/dozen
+                    {te ? 'గుడ్డు ధర ₹/డజను' : 'Egg Price ₹/dozen'}
                   </span>
                   <input
                     type="number"
@@ -849,7 +900,7 @@ export function OwnerSellScreen({
               <div className="space-y-2 rounded-xl border border-[#14532D]/15 bg-[#FFFDF0] p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[12px] font-extrabold text-[#14532D]">
-                    Chicks Available? / పిల్లలు ఉన్నాయా?
+                    {te ? 'కోడిపిల్లలు ఉన్నాయా?' : 'Chicks Available?'}
                   </span>
                   <div className="flex gap-1.5">
                     <button
@@ -861,7 +912,7 @@ export function OwnerSellScreen({
                           : 'border border-[#14532D]/20 bg-white text-[#14532D]'
                       }`}
                     >
-                      Yes / అవును
+                      {te ? 'అవును' : 'Yes'}
                     </button>
                     <button
                       type="button"
@@ -872,7 +923,7 @@ export function OwnerSellScreen({
                           : 'border border-[#14532D]/20 bg-white text-[#14532D]'
                       }`}
                     >
-                      No / లేవు
+                      {te ? 'లేవు' : 'No'}
                     </button>
                   </div>
                 </div>
@@ -880,7 +931,7 @@ export function OwnerSellScreen({
                 {form.chicksAvailable && (
                   <label className="block space-y-1">
                     <span className="text-[11px] font-bold text-[#14532D]">
-                      Chick Price (₹ per chick) / కోడిపిల్ల ధర
+                      {te ? 'కోడిపిల్ల ధర (₹ ఒక్కో పిల్లకు)' : 'Chick Price (₹ per chick)'}
                     </span>
                     <input
                       type="number"
@@ -902,7 +953,7 @@ export function OwnerSellScreen({
               {/* Available Time */}
               <div className="space-y-1.5">
                 <span className="block text-[11.5px] font-bold text-[#14532D]">
-                  Available Time / అందుబాటులో ఉండే సమయం *
+                  {te ? 'అందుబాటులో ఉండే సమయం *' : 'Available Time *'}
                 </span>
                 <div className="grid grid-cols-3 gap-2">
                   {(['morning', 'evening', 'full-day'] as OwnerAvailableTime[]).map((slot) => {
@@ -919,10 +970,7 @@ export function OwnerSellScreen({
                         }`}
                       >
                         <span className="block text-[11.5px] font-extrabold">
-                          {AVAILABLE_TIME_LABELS[slot].en}
-                        </span>
-                        <span className="block text-[10px] font-semibold opacity-90">
-                          {AVAILABLE_TIME_LABELS[slot].te}
+                          {te ? AVAILABLE_TIME_LABELS[slot].te : AVAILABLE_TIME_LABELS[slot].en}
                         </span>
                       </button>
                     );
@@ -944,7 +992,7 @@ export function OwnerSellScreen({
                   className="min-h-[50px] shrink-0 rounded-2xl border border-[#14532D]/25 bg-white px-4 text-[13px] font-extrabold text-[#14532D]"
                 >
                   <Trash2 className="sr-only" />
-                  Cancel
+                  {te ? 'రద్దు' : 'Cancel'}
                 </button>
               )}
               <button
@@ -953,10 +1001,10 @@ export function OwnerSellScreen({
                 className="flex min-h-[52px] flex-1 items-center justify-center rounded-2xl bg-[#F97316] px-4 text-[13.5px] font-extrabold text-[#FFFDF0] shadow-[0_6px_18px_rgba(249,115,22,0.35)] disabled:opacity-60"
               >
                 {submitting
-                  ? 'పంపుతున్నాము... / Submitting...'
+                  ? te ? 'పంపుతున్నాము...' : 'Submitting...'
                   : isResubmit
-                    ? 'Malli Submit Cheyandi / Resubmit'
-                    : 'Submit for Approval / ఆమోదం కోసం పంపండి'}
+                    ? te ? 'మళ్లీ సమర్పించండి' : 'Resubmit'
+                    : te ? 'ఆమోదం కోసం పంపండి' : 'Submit for Approval'}
               </button>
             </div>
           </form>

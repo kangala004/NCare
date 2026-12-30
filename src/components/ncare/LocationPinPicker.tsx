@@ -82,7 +82,7 @@ export function LocationPinPicker({
             <span>
               {gpsLoading
                 ? te ? 'లొకేషన్ వెతుకుతోంది...' : 'Finding...'
-                : te ? 'నా లొకేషన్ / My Location' : 'My Location / నా లొకేషన్'}
+                : te ? 'నా లొకేషన్' : 'My Location'}
             </span>
           </button>
 
@@ -160,7 +160,7 @@ export function LocationPinPicker({
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[12px] font-extrabold text-[#14532D]">
               <MapPin className="h-4 w-4 text-[#F97316]" />
-              {te ? 'లొకేషన్ పిన్ / Location Pin' : 'Location Pin / లొకేషన్ పిన్'}
+              {te ? 'లొకేషన్ పిన్' : 'Location Pin'}
             </span>
             <a
               href={directionsUrl}

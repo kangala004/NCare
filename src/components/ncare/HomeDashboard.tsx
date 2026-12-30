@@ -777,7 +777,7 @@ export function HomeDashboard({
       </button>
 
       {/* Poultry Health & Veterinary Care Banner Card */}
-      <PoultryHealthBanner onOpen={() => onNavigate('poultry-health')} />
+      <PoultryHealthBanner language={language} onOpen={() => onNavigate('poultry-health')} />
 
       {/* Monthly Profit Strip */}
       <button

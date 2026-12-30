@@ -106,10 +106,10 @@ export function FeedStockTrackerPanel({
   );
 
   const waOrderText = te
-    ? `🌾 *SV Farms దాణా ఆర్డర్*\n` +
+    ? `🌾 *KodiMitra దాణా ఆర్డర్*\n` +
       `ప్రస్తుతం మిగిలిన దాణా: ${summary.currentKg.toFixed(1)} kg (~${summary.daysLeft} రోజులు)\n` +
       `దయచేసి 50 kg నాటుకోడి దాణా బస్తా(లు) పంపగలరా? ధర & డెలివరీ సమయం చెప్పండి.`
-    : `🌾 *SV Farms Feed Restock Request*\n` +
+    : `🌾 *KodiMitra Feed Restock Request*\n` +
       `Current feed stock: ${summary.currentKg.toFixed(1)} kg (~${summary.daysLeft} days left)\n` +
       `Please confirm availability and price for 50 kg Nattu Kodi feed bag(s).`;
 
@@ -130,7 +130,7 @@ export function FeedStockTrackerPanel({
         <div className="flex items-start justify-between gap-2.5">
           <div>
             <p className="text-[11px] font-bold text-[#4B5C50]">
-              {te ? 'మిగిలిన దాణా స్టాక్ (Feed Left)' : 'Remaining Feed Stock'}
+              {te ? 'మిగిలిన దాణా స్టాక్' : 'Remaining Feed Stock'}
             </p>
             <div className="mt-1 flex items-baseline gap-1.5">
               <span
@@ -321,7 +321,7 @@ export function FeedStockTrackerPanel({
               className="h-3.5 w-3.5 accent-[#14532D]"
             />
             <span>
-              {te ? 'ఖర్చు (Expense) లెక్కలో కూడా జమ చేయి' : 'Also add to Money Expense'}
+              {te ? 'ఖర్చు లెక్కలో కూడా జమ చేయి' : 'Also add to Money Expense'}
             </span>
           </label>
 

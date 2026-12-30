@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -24,6 +24,8 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import type { Language } from '../../types';
+import { persistHealthKey } from '../../utils/healthSync';
 
 const SAVED_DISEASES_KEY = 'sv_farms_saved_diseases_v1';
 
@@ -500,7 +502,7 @@ const DISEASES: DiseaseItem[] = [
   },
   {
     id: 'worms',
-    nameEn: 'Worms / పురుగులు',
+    nameEn: 'Worms',
     nameTe: 'నులిపురుగులు / బద్దెపురుగులు',
     category: 'parasite',
     categoryLabelEn: 'Parasite',
@@ -550,7 +552,7 @@ const DISEASES: DiseaseItem[] = [
   },
   {
     id: 'lice-mites',
-    nameEn: 'Lice & Mites / పేలు',
+    nameEn: 'Lice & Mites',
     nameTe: 'పేలు & చిమట',
     category: 'parasite',
     categoryLabelEn: 'Parasite',
@@ -761,6 +763,7 @@ function loadSavedIds(): string[] {
 }
 
 interface DiseaseGuideScreenProps {
+  language: Language;
   onBack: () => void;
   onOpenMedicineGuide?: () => void;
   onOpenHomeRemedies?: () => void;
@@ -769,12 +772,14 @@ interface DiseaseGuideScreenProps {
 }
 
 export function DiseaseGuideScreen({
+  language,
   onBack,
   onOpenMedicineGuide,
   onOpenHomeRemedies,
   onOpenVaccination,
   onOpenScanner,
 }: DiseaseGuideScreenProps) {
+  const te = language === 'te';
   const [selectedSymptoms, setSelectedSymptoms] = useState<SymptomId[]>([]);
   const [checkerRan, setCheckerRan] = useState(false);
 
@@ -784,12 +789,28 @@ export function DiseaseGuideScreen({
   const [selectedDisease, setSelectedDisease] = useState<DiseaseItem | null>(null);
   const [toast, setToast] = useState('');
 
+  const didMountRef = useRef(false);
+  const skipPersistRef = useRef(false);
+
   useEffect(() => {
-    try {
-      window.localStorage.setItem(SAVED_DISEASES_KEY, JSON.stringify(savedIds));
-    } catch {
-      // ignore storage errors
+    const onSynced = () => {
+      skipPersistRef.current = true;
+      setSavedIds(loadSavedIds());
+    };
+    window.addEventListener('svfarms-health-synced', onSynced);
+    return () => window.removeEventListener('svfarms-health-synced', onSynced);
+  }, []);
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
     }
+    if (skipPersistRef.current) {
+      skipPersistRef.current = false;
+      return;
+    }
+    persistHealthKey('sv_farms_saved_diseases_v1', savedIds);
   }, [savedIds]);
 
   const showToast = (msg: string) => {
@@ -810,8 +831,12 @@ export function DiseaseGuideScreen({
       const next = exists ? prev.filter((item) => item !== id) : [id, ...prev];
       showToast(
         exists
-          ? 'Removed from Saved / సేవ్ నుండి తొలగించబడింది'
-          : 'Disease Saved / వ్యాధి సేవ్ అయింది'
+          ? te
+            ? 'సేవ్ నుండి తొలగించబడింది'
+            : 'Removed from Saved'
+          : te
+            ? 'వ్యాధి సేవ్ అయింది'
+            : 'Disease Saved'
       );
       return next;
     });
@@ -833,7 +858,7 @@ export function DiseaseGuideScreen({
 
   const handleRunChecker = () => {
     if (selectedSymptoms.length === 0) {
-      showToast('Select at least 1 symptom / కనీసం 1 లక్షణం ఎంచుకోండి');
+      showToast(te ? 'కనీసం 1 లక్షణం ఎంచుకోండి' : 'Select at least 1 symptom');
       return;
     }
     setCheckerRan(true);
@@ -844,7 +869,7 @@ export function DiseaseGuideScreen({
       onOpenScanner();
       return;
     }
-    showToast('Open Scanner tab below / కింద Scanner ట్యాబ్ తెరవండి');
+    showToast(te ? 'కింద AI డాక్టర్ ట్యాబ్ తెరవండి' : 'Open AI Doctor tab below');
   };
 
   const filteredDiseases = useMemo(() => {
@@ -880,14 +905,19 @@ export function DiseaseGuideScreen({
     return 'bg-[#16A34A] text-white';
   };
 
-  const getDangerTe = (danger: DangerLevel) => {
-    if (danger === 'High') return 'అధికం';
-    if (danger === 'Medium') return 'మధ్యస్థం';
-    return 'తక్కువ';
+  const getDangerLabel = (danger: DangerLevel) => {
+    if (te) {
+      if (danger === 'High') return 'అధికం';
+      if (danger === 'Medium') return 'మధ్యస్థం';
+      return 'తక్కువ';
+    }
+    return danger;
   };
 
   const buildWhatsAppVetUrl = (d: DiseaseItem) => {
-    const text = `Namaskaram Doctor, SV Farms Disease Help:\nPossible issue: ${d.nameEn} (${d.nameTe})\nDanger: ${d.danger}\nMain symptoms: ${d.mainSymptomEn}`;
+    const text = te
+      ? `నమస్కారం డాక్టర్, KodiMitra వ్యాధి సహాయం:\nఅనుమానిత వ్యాధి: ${d.nameTe}\nప్రమాదం: ${getDangerLabel(d.danger)}\nముఖ్య లక్షణాలు: ${d.mainSymptomTe}`
+      : `Namaskaram Doctor, KodiMitra Disease Help:\nPossible issue: ${d.nameEn}\nDanger: ${d.danger}\nMain symptoms: ${d.mainSymptomEn}`;
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
   };
 
@@ -901,28 +931,22 @@ export function DiseaseGuideScreen({
           className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-[#0B4D2E]/20 bg-white px-3 text-xs font-extrabold text-[#0B4D2E] shadow-xs active:scale-[0.98]"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          <span>Back / వెనుకకు</span>
+          <span>{te ? 'వెనుకకు' : 'Back'}</span>
         </button>
 
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-            Disease Guide
+            {te ? 'వ్యాధుల గుర్తింపు' : 'Disease Guide'}
           </h1>
-          <p className="truncate text-[12px] font-bold text-[#F97316]">వ్యాధుల గుర్తింపు</p>
         </div>
       </div>
 
       {/* Section 1: Symptom Checker Card */}
       <section className="rounded-[20px] border border-[#F97316]/30 bg-white p-4 shadow-[0_4px_14px_rgba(249,115,22,0.08)]">
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <h2 className="text-[15px] font-extrabold text-[#0B4D2E]">
-              What symptom you see?
-            </h2>
-            <p className="text-[12px] font-bold text-[#F97316]">
-              ఏ లక్షణం కనిపిస్తోంది?
-            </p>
-          </div>
+          <h2 className="text-[15px] font-extrabold text-[#0B4D2E]">
+            {te ? 'ఏ లక్షణం కనిపిస్తోంది?' : 'What symptom do you see?'}
+          </h2>
           {selectedSymptoms.length > 0 && (
             <button
               type="button"
@@ -932,7 +956,7 @@ export function DiseaseGuideScreen({
               }}
               className="rounded-xl bg-[#FFFDF0] px-2.5 py-1 text-[10.5px] font-extrabold text-[#0B4D2E] border border-[#0B4D2E]/15"
             >
-              Clear
+              {te ? 'క్లియర్' : 'Clear'}
             </button>
           )}
         </div>
@@ -945,21 +969,14 @@ export function DiseaseGuideScreen({
                 key={sym.id}
                 type="button"
                 onClick={() => toggleSymptom(sym.id)}
-                className={`rounded-xl border px-2.5 py-1.5 text-left transition-colors ${
+                className={`rounded-xl border px-3 py-2 text-center transition-colors ${
                   active
                     ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white'
                     : 'border-[#0B4D2E]/15 bg-[#FFFDF0] text-[#0B4D2E]'
                 }`}
               >
-                <span className="block text-[10.5px] font-extrabold leading-tight">
-                  {sym.en}
-                </span>
-                <span
-                  className={`block text-[9.5px] font-semibold leading-tight ${
-                    active ? 'text-[#FFFDF0]/85' : 'text-[#4B5C50]'
-                  }`}
-                >
-                  {sym.te}
+                <span className="text-[11px] font-extrabold leading-tight">
+                  {te ? sym.te : sym.en}
                 </span>
               </button>
             );
@@ -972,7 +989,7 @@ export function DiseaseGuideScreen({
           className="mt-3 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-xs font-extrabold text-white shadow-sm active:scale-[0.98]"
         >
           <Activity className="h-4 w-4" />
-          <span>Check Disease / వ్యాధి చెక్ చేయి</span>
+          <span>{te ? 'వ్యాధి చెక్ చేయి' : 'Check Disease'}</span>
         </button>
 
         {/* Ranked Symptom Checker Results */}
@@ -980,12 +997,16 @@ export function DiseaseGuideScreen({
           <div className="mt-3 space-y-2 border-t border-[#0B4D2E]/10 pt-3">
             <div className="rounded-xl bg-[#FFF7ED] px-3 py-2 text-[10.5px] font-bold text-[#9A3412] border border-[#F97316]/30">
               <AlertTriangle className="mr-1 inline h-3.5 w-3.5 text-[#F97316]" />
-              Guidance only — confirm with Vet / ఇది సూచన మాత్రమే, వెట్‌తో నిర్ధారించుకోండి.
+              {te
+                ? 'ఇది సూచన మాత్రమే — పశువైద్యుడితో నిర్ధారించుకోండి.'
+                : 'Guidance only — confirm with a Vet.'}
             </div>
 
             {checkerResults.length === 0 ? (
               <p className="text-center text-xs font-bold text-[#4B5C50]">
-                No close match found. Contact Vet / 1962.
+                {te
+                  ? 'దగ్గరి మ్యాచ్ దొరకలేదు. వెట్ లేదా 1962 ను సంప్రదించండి.'
+                  : 'No close match found. Contact a Vet or 1962.'}
               </p>
             ) : (
               checkerResults.slice(0, 5).map(({ disease, matched, pct }) => (
@@ -997,10 +1018,12 @@ export function DiseaseGuideScreen({
                 >
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-extrabold text-[#0B4D2E]">
-                      {disease.nameEn}
+                      {te ? disease.nameTe : disease.nameEn}
                     </p>
                     <p className="truncate text-[10.5px] font-bold text-[#F97316]">
-                      {disease.nameTe} · {matched}/{selectedSymptoms.length} symptoms
+                      {te
+                        ? `${matched}/${selectedSymptoms.length} లక్షణాలు సరిపోలాయి`
+                        : `${matched}/${selectedSymptoms.length} symptoms matched`}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -1024,14 +1047,14 @@ export function DiseaseGuideScreen({
             type="text"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
-            placeholder="Search disease / వ్యాధి వెతకండి"
+            placeholder={te ? 'వ్యాధి వెతకండి' : 'Search disease'}
             className="min-h-[46px] w-full rounded-2xl border border-[#0B4D2E]/15 bg-white pl-10 pr-9 text-sm font-bold text-[#0B4D2E] shadow-xs placeholder:font-semibold placeholder:text-[#4B5C50]/65 focus:border-[#F97316] focus:outline-none"
           />
           {searchText && (
             <button
               type="button"
               onClick={() => setSearchText('')}
-              aria-label="Clear search"
+              aria-label={te ? 'శోధన క్లియర్ చేయండి' : 'Clear search'}
               className="absolute right-3 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-[#0B4D2E]/10 text-[#0B4D2E]"
             >
               <X className="h-3.5 w-3.5" />
@@ -1048,7 +1071,7 @@ export function DiseaseGuideScreen({
                 key={chip.key}
                 type="button"
                 onClick={() => setActiveFilter(chip.key)}
-                className={`flex shrink-0 flex-col items-center justify-center rounded-2xl border px-3 py-1.5 text-center transition-colors ${
+                className={`shrink-0 rounded-2xl border px-3.5 py-2 text-center transition-colors ${
                   active
                     ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white shadow-xs'
                     : 'border-[#0B4D2E]/15 bg-white text-[#0B4D2E]'
@@ -1058,15 +1081,8 @@ export function DiseaseGuideScreen({
                   {isSavedChip && (
                     <Bookmark className="h-3 w-3" fill={active ? '#F97316' : 'none'} />
                   )}
-                  {chip.en}
+                  {te ? chip.te : chip.en}
                   {isSavedChip && savedIds.length > 0 ? ` (${savedIds.length})` : ''}
-                </span>
-                <span
-                  className={`mt-0.5 text-[9.5px] font-semibold leading-tight ${
-                    active ? 'text-[#FFFDF0]/90' : 'text-[#4B5C50]'
-                  }`}
-                >
-                  {chip.te}
                 </span>
               </button>
             );
@@ -1081,13 +1097,21 @@ export function DiseaseGuideScreen({
             <Bookmark className="mx-auto h-8 w-8 text-[#0B4D2E]/35" />
             <p className="mt-2 text-sm font-extrabold text-[#0B4D2E]">
               {activeFilter === 'saved'
-                ? 'No saved diseases yet'
-                : 'No matching diseases found'}
+                ? te
+                  ? 'ఇంకా ఏ వ్యాధిని సేవ్ చేయలేదు'
+                  : 'No saved diseases yet'
+                : te
+                  ? 'సరైన వ్యాధి కనుగొనబడలేదు'
+                  : 'No matching diseases found'}
             </p>
             <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
               {activeFilter === 'saved'
-                ? 'ఇంకా ఏ వ్యాధిని సేవ్ చేయలేదు. బుక్‌మార్క్ నొక్కి సేవ్ చేయండి.'
-                : 'సరైన వ్యాధి కనుగొనబడలేదు. వేరే పేరు లేదా లక్షణంతో వెతకండి.'}
+                ? te
+                  ? 'బుక్‌మార్క్ నొక్కి సేవ్ చేయండి.'
+                  : 'Tap the bookmark icon to save diseases.'
+                : te
+                  ? 'వేరే పేరు లేదా లక్షణంతో వెతకండి.'
+                  : 'Try another disease name or symptom.'}
             </p>
           </div>
         ) : (
@@ -1123,20 +1147,17 @@ export function DiseaseGuideScreen({
                           d.danger
                         )}`}
                       >
-                        {d.danger} / {getDangerTe(d.danger)}
+                        {getDangerLabel(d.danger)}
                       </span>
                       <span className="rounded-full bg-[#FFFDF0] px-2 py-0.5 text-[9.5px] font-bold text-[#0B4D2E] border border-[#0B4D2E]/12">
-                        {d.categoryLabelEn}
+                        {te ? d.categoryLabelTe : d.categoryLabelEn}
                       </span>
                     </div>
                     <p className="mt-1 truncate text-[14px] font-extrabold leading-tight text-[#0B4D2E]">
-                      {d.nameEn}
-                    </p>
-                    <p className="truncate text-[11.5px] font-bold text-[#F97316]">
-                      {d.nameTe}
+                      {te ? d.nameTe : d.nameEn}
                     </p>
                     <p className="mt-0.5 truncate text-[10.5px] font-semibold text-[#4B5C50]">
-                      {d.mainSymptomEn}
+                      {te ? d.mainSymptomTe : d.mainSymptomEn}
                     </p>
                   </div>
                 </button>
@@ -1145,7 +1166,15 @@ export function DiseaseGuideScreen({
                   <button
                     type="button"
                     onClick={() => toggleSave(d.id)}
-                    aria-label={isSaved ? 'Remove saved disease' : 'Save disease'}
+                    aria-label={
+                      isSaved
+                        ? te
+                          ? 'సేవ్ నుండి తీసివేయండి'
+                          : 'Remove saved disease'
+                        : te
+                          ? 'వ్యాధి సేవ్ చేయండి'
+                          : 'Save disease'
+                    }
                     className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
                       isSaved
                         ? 'border-[#F97316] bg-[#FFF7ED] text-[#F97316]'
@@ -1181,23 +1210,22 @@ export function DiseaseGuideScreen({
                       selectedDisease.danger
                     )}`}
                   >
-                    {selectedDisease.danger} Danger / {getDangerTe(selectedDisease.danger)}
+                    {te
+                      ? `${getDangerLabel(selectedDisease.danger)} ప్రమాదం`
+                      : `${selectedDisease.danger} Danger`}
                   </span>
                   <span className="rounded-full bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#0B4D2E] border border-[#0B4D2E]/15">
-                    {selectedDisease.categoryLabelEn} / {selectedDisease.categoryLabelTe}
+                    {te ? selectedDisease.categoryLabelTe : selectedDisease.categoryLabelEn}
                   </span>
                 </div>
                 <h2 className="mt-1.5 text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-                  {selectedDisease.nameEn}
+                  {te ? selectedDisease.nameTe : selectedDisease.nameEn}
                 </h2>
-                <p className="text-[13.5px] font-bold text-[#F97316]">
-                  {selectedDisease.nameTe}
-                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setSelectedDisease(null)}
-                aria-label="Close detail"
+                aria-label={te ? 'మూసివేయి' : 'Close detail'}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0B4D2E] shadow-xs"
               >
                 <X className="h-5 w-5" />
@@ -1208,33 +1236,23 @@ export function DiseaseGuideScreen({
               {/* Cause */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#F97316]">
-                  Cause / కారణం
+                  {te ? 'కారణం' : 'Cause'}
                 </p>
                 <p className="mt-1 text-[11.5px] font-bold text-[#0B4D2E]">
-                  {selectedDisease.causeEn}
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-                  {selectedDisease.causeTe}
+                  {te ? selectedDisease.causeTe : selectedDisease.causeEn}
                 </p>
               </div>
 
               {/* Symptoms */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="mb-1.5 text-[12px] font-extrabold text-[#0B4D2E]">
-                  Symptoms / లక్షణాలు
+                  {te ? 'లక్షణాలు' : 'Symptoms'}
                 </p>
                 <ul className="space-y-1.5 text-[11.5px]">
-                  {selectedDisease.symptomsEn.map((s, idx) => (
+                  {(te ? selectedDisease.symptomsTe : selectedDisease.symptomsEn).map((s, idx) => (
                     <li key={idx} className="flex items-start gap-2">
                       <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#F97316]" />
-                      <div>
-                        <p className="font-bold text-[#0B4D2E]">{s}</p>
-                        {selectedDisease.symptomsTe[idx] && (
-                          <p className="text-[10.5px] font-semibold text-[#4B5C50]">
-                            {selectedDisease.symptomsTe[idx]}
-                          </p>
-                        )}
-                      </div>
+                      <p className="font-bold text-[#0B4D2E]">{s}</p>
                     </li>
                   ))}
                 </ul>
@@ -1244,24 +1262,18 @@ export function DiseaseGuideScreen({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                   <p className="text-[11px] font-extrabold text-[#0B4D2E]">
-                    Which Age Birds / ఏ వయసు కోళ్లకు
+                    {te ? 'ఏ వయసు కోళ్లకు' : 'Which Age Birds'}
                   </p>
                   <p className="mt-1 text-[11px] font-bold text-[#0B4D2E]">
-                    {selectedDisease.ageGroupEn}
-                  </p>
-                  <p className="text-[10.5px] font-semibold text-[#4B5C50]">
-                    {selectedDisease.ageGroupTe}
+                    {te ? selectedDisease.ageGroupTe : selectedDisease.ageGroupEn}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                   <p className="text-[11px] font-extrabold text-[#0B4D2E]">
-                    Spread How / ఎలా వ్యాపిస్తుంది
+                    {te ? 'ఎలా వ్యాపిస్తుంది' : 'How It Spreads'}
                   </p>
                   <p className="mt-1 text-[11px] font-bold text-[#0B4D2E]">
-                    {selectedDisease.spreadEn}
-                  </p>
-                  <p className="text-[10.5px] font-semibold text-[#4B5C50]">
-                    {selectedDisease.spreadTe}
+                    {te ? selectedDisease.spreadTe : selectedDisease.spreadEn}
                   </p>
                 </div>
               </div>
@@ -1269,35 +1281,29 @@ export function DiseaseGuideScreen({
               {/* First Action */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="mb-2 text-[12px] font-extrabold text-[#0B4D2E]">
-                  First Action / వెంటనే ఏం చేయాలి
+                  {te ? 'వెంటనే ఏం చేయాలి' : 'First Action'}
                 </p>
                 <ol className="space-y-1.5 text-[11.5px]">
-                  {selectedDisease.firstActionEn.map((step, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0B4D2E] text-[10px] font-extrabold text-white">
-                        {idx + 1}
-                      </span>
-                      <div>
+                  {(te ? selectedDisease.firstActionTe : selectedDisease.firstActionEn).map(
+                    (step, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0B4D2E] text-[10px] font-extrabold text-white">
+                          {idx + 1}
+                        </span>
                         <p className="font-bold text-[#0B4D2E]">{step}</p>
-                        <p className="text-[10.5px] font-semibold text-[#4B5C50]">
-                          {selectedDisease.firstActionTe[idx]}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    )
+                  )}
                 </ol>
               </div>
 
               {/* Treatment Guidance + Links */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="text-[12px] font-extrabold text-[#0B4D2E]">
-                  Treatment Guidance / చికిత్స సమాచారం
+                  {te ? 'చికిత్స సమాచారం' : 'Treatment Guidance'}
                 </p>
                 <p className="mt-1 text-[11.5px] font-semibold text-[#0B4D2E]">
-                  {selectedDisease.treatmentEn}
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-                  {selectedDisease.treatmentTe}
+                  {te ? selectedDisease.treatmentTe : selectedDisease.treatmentEn}
                 </p>
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   <button
@@ -1305,24 +1311,30 @@ export function DiseaseGuideScreen({
                     onClick={() => {
                       setSelectedDisease(null);
                       if (onOpenMedicineGuide) onOpenMedicineGuide();
-                      else showToast('Open Medicine Guide module');
+                      else
+                        showToast(
+                          te ? 'మందుల సమాచారం తెరవండి' : 'Open Medicine Guide module'
+                        );
                     }}
                     className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#0B4D2E]/20 bg-[#FFFDF0] px-2 text-[10.5px] font-extrabold text-[#0B4D2E]"
                   >
                     <Pill className="h-3.5 w-3.5 text-[#F97316]" />
-                    <span>Medicine Guide</span>
+                    <span>{te ? 'మందుల సమాచారం' : 'Medicine Guide'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setSelectedDisease(null);
                       if (onOpenHomeRemedies) onOpenHomeRemedies();
-                      else showToast('Open Home Remedies module');
+                      else
+                        showToast(
+                          te ? 'ఇంటి చిట్కాలు తెరవండి' : 'Open Home Remedies module'
+                        );
                     }}
                     className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#16A34A]/30 bg-[#ECFDF3] px-2 text-[10.5px] font-extrabold text-[#0B4D2E]"
                   >
                     <Leaf className="h-3.5 w-3.5 text-[#16A34A]" />
-                    <span>Home Remedies</span>
+                    <span>{te ? 'ఇంటి చిట్కాలు' : 'Home Remedies'}</span>
                   </button>
                 </div>
               </div>
@@ -1331,28 +1343,32 @@ export function DiseaseGuideScreen({
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <div className="flex items-center gap-1.5 text-[12px] font-extrabold text-[#0B4D2E]">
                   <CheckCircle2 className="h-4 w-4 text-[#16A34A]" />
-                  <span>Prevention / నివారణ</span>
+                  <span>{te ? 'నివారణ' : 'Prevention'}</span>
                 </div>
                 <p className="mt-1 text-[11.5px] font-semibold text-[#0B4D2E]">
-                  {selectedDisease.preventionEn}
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-                  {selectedDisease.preventionTe}
+                  {te ? selectedDisease.preventionTe : selectedDisease.preventionEn}
                 </p>
                 <button
                   type="button"
                   onClick={() => {
                     setSelectedDisease(null);
                     if (onOpenVaccination) onOpenVaccination();
-                    else showToast('Open Vaccination module');
+                    else
+                      showToast(
+                        te ? 'టీకాల షెడ్యూల్ తెరవండి' : 'Open Vaccination module'
+                      );
                   }}
                   className="mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#0B4D2E]/10 px-3 text-[11px] font-extrabold text-[#0B4D2E]"
                 >
                   <Syringe className="h-3.5 w-3.5 text-[#0B4D2E]" />
                   <span>
                     {selectedDisease.hasVaccine
-                      ? 'View Vaccination Schedule / టీకాల షెడ్యూల్'
-                      : 'Check Vaccination Schedule / టీకాలు చూడండి'}
+                      ? te
+                        ? 'టీకాల షెడ్యూల్ చూడండి'
+                        : 'View Vaccination Schedule'
+                      : te
+                        ? 'టీకాలు చెక్ చేయండి'
+                        : 'Check Vaccination Schedule'}
                   </span>
                 </button>
               </div>
@@ -1363,13 +1379,12 @@ export function DiseaseGuideScreen({
                   <HeartPulse className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" />
                   <div>
                     <p className="text-[12px] font-extrabold text-[#991B1B]">
-                      When to Call Vet Urgently / వెంటనే Vet కి ఎప్పుడు కాల్ చేయాలి
+                      {te
+                        ? 'వెంటనే వెట్‌కు ఎప్పుడు కాల్ చేయాలి'
+                        : 'When to Call Vet Urgently'}
                     </p>
                     <p className="mt-0.5 text-[11px] font-bold leading-snug text-[#7F1D1D]">
-                      {selectedDisease.urgentVetEn}
-                    </p>
-                    <p className="mt-0.5 text-[10.5px] font-semibold leading-snug text-[#7F1D1D]">
-                      {selectedDisease.urgentVetTe}
+                      {te ? selectedDisease.urgentVetTe : selectedDisease.urgentVetEn}
                     </p>
                   </div>
                 </div>
@@ -1383,7 +1398,9 @@ export function DiseaseGuideScreen({
                   className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-xs font-extrabold text-white shadow-sm active:scale-[0.98]"
                 >
                   <Camera className="h-4 w-4" />
-                  <span>AI Scanner tho Photo Check</span>
+                  <span>
+                    {te ? 'AI స్కానర్‌తో ఫోటో తనిఖీ' : 'Check Photo with AI Scanner'}
+                  </span>
                 </button>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1392,7 +1409,7 @@ export function DiseaseGuideScreen({
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#0B4D2E] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
                   >
                     <PhoneCall className="h-4 w-4" />
-                    <span>Call Vet / కాల్</span>
+                    <span>{te ? 'వెట్‌కు కాల్' : 'Call Vet'}</span>
                   </a>
                   <a
                     href={buildWhatsAppVetUrl(selectedDisease)}
@@ -1401,7 +1418,7 @@ export function DiseaseGuideScreen({
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#16A34A] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
                   >
                     <MessageCircle className="h-4 w-4" />
-                    <span>WhatsApp Vet</span>
+                    <span>{te ? 'వాట్సాప్ వెట్' : 'WhatsApp Vet'}</span>
                   </a>
                 </div>
 
@@ -1420,8 +1437,12 @@ export function DiseaseGuideScreen({
                   />
                   <span>
                     {savedIds.includes(selectedDisease.id)
-                      ? 'Saved / సేవ్ అయింది'
-                      : 'Save Disease / సేవ్ చేయి'}
+                      ? te
+                        ? 'సేవ్ అయింది'
+                        : 'Saved'
+                      : te
+                        ? 'వ్యాధి సేవ్ చేయి'
+                        : 'Save Disease'}
                   </span>
                 </button>
               </div>

@@ -293,7 +293,7 @@ export function SplashLoginScreen({
 
     return (
       <div
-        aria-label="SV Farms — Nattu Kodi Care / నాటుకోడి కేర్"
+        aria-label={language === 'te' ? 'KodiMitra — నాటుకోడి కేర్' : 'KodiMitra — Nattu Kodi Care'}
         className="fixed inset-0 z-50 flex h-[100dvh] w-[100vw] flex-col justify-between overflow-hidden bg-[#FFFDF0] select-none"
         style={{
           paddingTop: 'env(safe-area-inset-top, 0px)',
@@ -429,21 +429,21 @@ export function SplashLoginScreen({
               <circle cx="109" cy="181" r="2.2" fill="#16A34A" />
             </svg>
 
-            {/* Inner circular emblem holding the real colorful Nattu Kodi rooster */}
-            <div className="relative z-10 flex h-[68%] w-[68%] items-center justify-center overflow-hidden rounded-full border-2 border-[#14532D]/15 bg-gradient-to-b from-[#F97316]/20 via-[#FFFDF0] to-[#16A34A]/10 shadow-[0_6px_18px_rgba(20,83,45,0.14)]">
+            {/* Inner circular emblem holding the real colorful KodiMitra rooster logo */}
+            <div className="relative z-10 flex h-[68%] w-[68%] items-center justify-center overflow-hidden rounded-full border-2 border-[#0B4D2E]/15 bg-white p-1.5 shadow-[0_6px_18px_rgba(20,83,45,0.14)]">
               <img
                 src={ASSETS.logoEmblem}
-                alt="SV Farms Nattu Kodi Rooster Emblem"
-                className="h-[92%] w-[92%] object-contain drop-shadow-[0_2px_6px_rgba(20,83,45,0.18)]"
+                alt="KodiMitra Nattu Kodi Rooster Logo"
+                className="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(20,83,45,0.18)]"
               />
             </div>
           </div>
 
-          {/* 3. App Name: "SV" dark green bold + leaf on V + "Farms" orange script */}
-          <h1 className="mt-[clamp(6px,1.4dvh,14px)] flex items-baseline justify-center gap-1.5 leading-none tracking-tight">
-            <span className="font-sv-serif relative inline-block text-[clamp(38px,6.8dvh,54px)] font-extrabold text-[#14532D]">
-              SV
-              {/* Small green leaf perched on letter V */}
+          {/* 3. App Name: "Kodi" dark green #0B4D2E + "Mitra" bright orange #F97316 */}
+          <h1 className="mt-[clamp(6px,1.4dvh,14px)] flex items-baseline justify-center leading-none tracking-tight">
+            <span className="font-sv-serif relative inline-block text-[clamp(36px,6.4dvh,50px)] font-extrabold text-[#0B4D2E]">
+              Kodi
+              {/* Small green leaf accent */}
               <svg
                 aria-hidden="true"
                 viewBox="0 0 28 22"
@@ -462,8 +462,8 @@ export function SplashLoginScreen({
                 />
               </svg>
             </span>
-            <span className="font-sv-script text-[clamp(42px,7.2dvh,58px)] font-bold text-[#F97316]">
-              Farms
+            <span className="font-sv-script text-[clamp(40px,6.8dvh,54px)] font-bold text-[#F97316]">
+              Mitra
             </span>
           </h1>
 
@@ -731,8 +731,8 @@ export function SplashLoginScreen({
           <RoosterLogo size={36} />
           <div>
             <p className="text-[18px] font-extrabold leading-none">
-              <span className="text-[#14532D]">SV </span>
-              <span className="text-[#FF7A00]">Farms</span>
+              <span className="text-[#0B4D2E]">Kodi</span>
+              <span className="text-[#F97316]">Mitra</span>
             </p>
             <p className="text-[10px] font-bold text-[#14532D]">
               {t(language, 'appSubtitle')}
@@ -749,17 +749,17 @@ export function SplashLoginScreen({
         </button>
       </div>
 
-      {/* Main Login Card with SV Farms Branding */}
+      {/* Main Login Card with KodiMitra Branding */}
       <div className="my-4 space-y-3.5">
         <div className="flex flex-col items-center text-center">
           <img
             src={ASSETS.logoEmblem}
-            alt="SV Farms"
+            alt="KodiMitra"
             className="h-24 w-24 object-contain drop-shadow-[0_6px_14px_rgba(20,83,45,0.12)]"
           />
           <p className="mt-1.5 text-[28px] font-extrabold leading-none tracking-tight">
-            <span className="text-[#14532D]">SV </span>
-            <span className="text-[#FF7A00]">Farms</span>
+            <span className="text-[#0B4D2E]">Kodi</span>
+            <span className="text-[#F97316]">Mitra</span>
           </p>
           <p className="mt-1 text-[11.5px] font-bold text-[#14532D]">
             {t(language, 'appSubtitle')}

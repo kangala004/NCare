@@ -21,3 +21,17 @@
 10. Immutable field tamper on update (changing `authorId`, `roomId`, or `createdAt`) → DENIED
 11. Cross-user delete (User B deleting User A's message) → DENIED
 12. Poisoned document ID (`../../bad` or >128 chars) → DENIED
+
+## 3. Private Farmer Data & Migration (`users/{uid}/...`)
+- All personal farm data (batches, eggs, mortality, vaccinations, incubator, expenses/moneyEntries, dues/udharRecords, scans/scanHistory, tasks/dailyTasks, health module state) lives strictly under `/users/{uid}/...`.
+- `isOwner(uid)` requires `isVerifiedOrPhoneUser() && isValidId(uid) && request.auth.uid == uid` so only Phone OTP (or verified email) Firebase Auth sessions can read or write private farm data.
+- `/users/{uid}/state/health` enforces strict `hasOnly()` allowlist, bounded array sizes, valid map types, and `updatedAt == request.time`.
+- `/users/{uid}/state/migration` is a create-only sentinel document (`allow update: if false`) with `migratedAt == request.time`, `version is number`, `migratedCount is number`, and bounded `migratedKeys` list so first-login migration runs once per user.
+- Adversarial checks:
+  - Cross-user read/write to `/users/{otherUid}/state/health` or `/users/{otherUid}/batches/...` → DENIED
+  - Unauthenticated or unverified write to `/users/{uid}/...` → DENIED
+  - Shadow/ghost fields on `/users/{uid}/state/health` or `/users/{uid}/state/migration` → DENIED
+  - Oversized arrays (> 300 records) in `/users/{uid}/state/health` → DENIED
+  - Forged `migratedAt` / `updatedAt` timestamps (not `request.time`) → DENIED
+  - Overwriting `/users/{uid}/state/migration` after creation → DENIED
+

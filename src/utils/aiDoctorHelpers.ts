@@ -128,7 +128,7 @@ export function buildDoctorShareWhatsAppUrl(params: {
           : te ? 'కోడి స్కాన్' : 'Chicken Scan';
 
   const lines: string[] = [
-    `🩺 *SV Farms — AI Doctor Report*`,
+    `🩺 *KodiMitra — AI Doctor Report*`,
     `• ${te ? 'రకం' : 'Type'}: ${typeLabel}`,
     `• ${te ? 'తేదీ' : 'Date'}: ${params.date}`,
   ];

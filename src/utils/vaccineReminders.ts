@@ -57,22 +57,29 @@ export function downloadVaccineCalendarAlarm(params: {
   vaccineNameEn: string;
   dueDate: string;
   remindTime: string;
+  te?: boolean;
 }): void {
+  const te = params.te ?? true;
   const dtStart = toIcsLocalDateTime(params.dueDate, params.remindTime);
   const dtEnd = addMinutesLocal(params.dueDate, params.remindTime, 30);
   const nowStamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   const uid = `svfarms-vax-${params.vaccineDay}-${params.dueDate}-${Date.now()}@svfarms.app`;
+  const vaccineName = te ? params.vaccineNameTe : params.vaccineNameEn;
   const summary = escapeIcsText(
-    `SV Farms టీకా: ${params.vaccineNameTe} (${params.vaccineNameEn}) - ${params.batchName}`
+    te
+      ? `KodiMitra టీకా: ${vaccineName} - ${params.batchName}`
+      : `KodiMitra Vaccine: ${vaccineName} - ${params.batchName}`
   );
   const description = escapeIcsText(
-    `SV Farms - Nattu Kodi Care Vaccine Reminder\nBatch: ${params.batchName}\nDay: ${params.vaccineDay}\nVaccine: ${params.vaccineNameTe} (${params.vaccineNameEn})\nDue Date: ${params.dueDate} at ${formatTime12h(params.remindTime)}`
+    te
+      ? `KodiMitra - నాటుకోడి కేర్ టీకా రిమైండర్\nబ్యాచ్: ${params.batchName}\nరోజు: ${params.vaccineDay}\nటీకా: ${vaccineName}\nతేదీ: ${params.dueDate} (${formatTime12h(params.remindTime)})`
+      : `KodiMitra - Nattu Kodi Care Vaccine Reminder\nBatch: ${params.batchName}\nDay: ${params.vaccineDay}\nVaccine: ${vaccineName}\nDue Date: ${params.dueDate} at ${formatTime12h(params.remindTime)}`
   );
 
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//SV Farms//Nattu Kodi Care//TE',
+    'PRODID:-//KodiMitra//Nattu Kodi Care//TE',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
@@ -100,7 +107,7 @@ export function downloadVaccineCalendarAlarm(params: {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `sv-farms-vaccine-day${params.vaccineDay}-${params.dueDate}.ics`;
+  a.download = `kodimitra-vaccine-day${params.vaccineDay}-${params.dueDate}.ics`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -115,16 +122,27 @@ export function buildVaccineWhatsAppReminderUrl(params: {
   dueDate: string;
   remindTime: string;
   phone?: string;
+  te?: boolean;
 }): string {
+  const te = params.te ?? true;
   const digits = (params.phone || '').replace(/\D/g, '').slice(-10);
-  const text = [
-    '🐓 *SV Farms — టీకా రిమైండర్ / Vaccine Reminder*',
-    `• Batch: ${params.batchName}`,
-    `• Day ${params.vaccineDay}: ${params.vaccineNameTe} (${params.vaccineNameEn})`,
-    `• తేదీ / Date: ${params.dueDate}`,
-    `• సమయం / Time: ${formatTime12h(params.remindTime)}`,
-    'సమయానికి టీకా వేసి ఆరోగ్యకరమైన కోళ్లను పెంచండి.',
-  ].join('\n');
+  const text = te
+    ? [
+        '🐓 *KodiMitra — టీకా రిమైండర్*',
+        `• బ్యాచ్: ${params.batchName}`,
+        `• రోజు ${params.vaccineDay}: ${params.vaccineNameTe}`,
+        `• తేదీ: ${params.dueDate}`,
+        `• సమయం: ${formatTime12h(params.remindTime)}`,
+        'సమయానికి టీకా వేసి ఆరోగ్యకరమైన కోళ్లను పెంచండి.',
+      ].join('\n')
+    : [
+        '🐓 *KodiMitra — Vaccine Reminder*',
+        `• Batch: ${params.batchName}`,
+        `• Day ${params.vaccineDay}: ${params.vaccineNameEn}`,
+        `• Date: ${params.dueDate}`,
+        `• Time: ${formatTime12h(params.remindTime)}`,
+        'Vaccinate on time to keep your flock healthy.',
+      ].join('\n');
 
   if (/^[6-9]\d{9}$/.test(digits)) {
     return `https://wa.me/91${digits}?text=${encodeURIComponent(text)}`;
@@ -201,8 +219,8 @@ export function notifyDueSavedRemindersOnceToday(
                 ? 'ఆలస్యం'
                 : 'Overdue';
         const title = te
-          ? `SV Farms: ${activeDue.length} టీకా రిమైండర్`
-          : `SV Farms: ${activeDue.length} Vaccine Reminder(s)`;
+          ? `KodiMitra: ${activeDue.length} టీకా రిమైండర్`
+          : `KodiMitra: ${activeDue.length} Vaccine Reminder(s)`;
         const body = `${first.batchName} · ${te ? first.vaccineNameTe : first.vaccineNameEn} (${timingLabel})`;
         new Notification(title, { body, icon: '/pwa-192x192.png' });
       } catch {

@@ -19,6 +19,7 @@ import {
 import { ApprovedFarmsBuyNearMe } from './ApprovedFarmsBuyNearMe';
 import { BuyRequestsPanel } from './BuyRequestsPanel';
 import { MarketAdsMap } from './MarketAdsMap';
+import { RoosterLogo } from './RoosterLogo';
 import {
   buildTelUrl,
   buildWhatsAppUrl,
@@ -475,14 +476,15 @@ export function MarketScreen({
             </div>
           </div>
 
-          {/* Right side: SV Farms logo badge */}
+          {/* Right side: KodiMitra logo badge */}
           <div className="flex shrink-0 items-center gap-1.5 rounded-xl border border-[#EAE0C8] bg-white px-2 py-1 shadow-xs">
-            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#14532D] text-[10px] font-extrabold text-white ring-2 ring-[#FF7A00]/60">
-              SV
-            </span>
+            <RoosterLogo size={28} />
             <div className="leading-none">
-              <p className="text-[11px] font-extrabold text-[#14532D]">SV Farms</p>
-              <p className="text-[8.5px] font-bold text-[#FF7A00]">{t(language, 'appSubtitle')}</p>
+              <p className="text-[11px] font-extrabold">
+                <span className="text-[#0B4D2E]">Kodi</span>
+                <span className="text-[#F97316]">Mitra</span>
+              </p>
+              <p className="text-[8.5px] font-bold text-[#F97316]">{t(language, 'appSubtitle')}</p>
             </div>
           </div>
         </div>
@@ -834,7 +836,7 @@ export function MarketScreen({
             {/* 23 Pandem Kodi Types Dropdown Filter */}
             <div>
               <p className="mb-1.5 text-[11px] font-extrabold text-[#14532D]">
-                🐓 {te ? 'పందెం కోడి రకం (23 Pandem Types)' : 'Pandem Kodi Breed Filter'}
+                🐓 {te ? 'పందెం కోడి రకం (23 రకాలు)' : 'Pandem Kodi Breed Filter'}
               </p>
               <select
                 value={selectedPandemType}
@@ -843,11 +845,11 @@ export function MarketScreen({
                 className="min-h-[40px] w-full rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-[12.5px] font-bold text-[#14532D]"
               >
                 <option value="all">
-                  {te ? 'అన్ని రకాలు (All Types)' : 'All Pandem Types'}
+                  {te ? 'అన్ని రకాలు' : 'All Pandem Types'}
                 </option>
                 {PANDEM_TYPE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
-                    {opt.te} · {opt.en}
+                    {te ? opt.te : opt.en}
                   </option>
                 ))}
               </select>

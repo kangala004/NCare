@@ -1,4 +1,4 @@
-import { FormEvent, useEffect, useMemo, useState } from 'react';
+import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -14,6 +14,8 @@ import {
   Syringe,
   X,
 } from 'lucide-react';
+import type { Language } from '../../types';
+import { persistHealthKey } from '../../utils/healthSync';
 
 const HEALTH_DASHBOARD_STORAGE_KEY = 'sv_farms_health_dashboard_records_v1';
 
@@ -31,10 +33,10 @@ interface HealthDashboardRecord {
   status: RecordStatus;
 }
 
-const BIRD_TYPE_OPTIONS: Array<{ value: BirdTypeKey; label: string }> = [
-  { value: 'Hen', label: 'Hen / కోడిపెట్ట' },
-  { value: 'Rooster', label: 'Rooster / కోడిపుంజు' },
-  { value: 'Chick', label: 'Chick / కోడిపిల్ల' },
+const BIRD_TYPE_OPTIONS: Array<{ value: BirdTypeKey; en: string; te: string }> = [
+  { value: 'Hen', en: 'Hen', te: 'కోడిపెట్ట' },
+  { value: 'Rooster', en: 'Rooster', te: 'కోడిపుంజు' },
+  { value: 'Chick', en: 'Chick', te: 'కోడిపిల్ల' },
 ];
 
 const SYMPTOM_OPTIONS: Array<{ value: string; te: string }> = [
@@ -47,6 +49,36 @@ const SYMPTOM_OPTIONS: Array<{ value: string; te: string }> = [
   { value: 'Limping', te: 'కాలు నొప్పి' },
   { value: 'Fever / Warm Body', te: 'జ్వరం' },
 ];
+
+const MEDICINE_TEXT_MAP: Record<string, string> = {
+  'ORS & Electrolyte Water': 'ORS & ఎలక్ట్రోలైట్ నీరు',
+  'Warm Brooding & Vet Tonic': 'వెచ్చని బ్రూడింగ్ & వెట్ టానిక్',
+  'Eye Wash & Isolation': 'కంటి శుభ్రత & వేరుచేయడం',
+  'Probiotic Water (3 days)': 'ప్రోబయోటిక్ నీరు (3 రోజులు)',
+  'Glucose Water & B-Complex': 'గ్లూకోజ్ నీరు & B-కాంప్లెక్స్',
+  'Rest & Calcium Supplement': 'విశ్రాంతి & కాల్షియం సప్లిమెంట్',
+  'Observation & Vet Advice': 'పర్యవేక్షణ & వెట్ సలహా',
+};
+
+const AGE_TEXT_MAP: Record<string, string> = {
+  '7 months': '7 నెలలు',
+  '4 weeks': '4 వారాలు',
+  '10 months': '10 నెలలు',
+  '6 months': '6 నెలలు',
+  '5 weeks': '5 వారాలు',
+  '8 months': '8 నెలలు',
+  'Not specified': 'పేర్కొనలేదు',
+};
+
+const DAY_LABEL_MAP: Record<string, string> = {
+  Mon: 'సోమ',
+  Tue: 'మంగళ',
+  Wed: 'బుధ',
+  Thu: 'గురు',
+  Fri: 'శుక్ర',
+  Sat: 'శని',
+  Sun: 'ఆది',
+};
 
 const BASE_TOTAL_BIRDS = 120;
 const BASE_DEATHS_THIS_WEEK = 3;
@@ -118,16 +150,36 @@ const LAST_7_DAYS_BASE: Array<{ day: string; healthy: number; sick: number; deat
   { day: 'Sun', healthy: 112, sick: 5, deaths: 0 },
 ];
 
-function getBirdTypeLabel(type: BirdTypeKey): string {
+function getBirdTypeLabel(type: BirdTypeKey, te: boolean): string {
   const found = BIRD_TYPE_OPTIONS.find((b) => b.value === type);
-  return found ? found.label : type;
+  return found ? (te ? found.te : found.en) : type;
 }
 
-function formatDisplayDate(iso: string): string {
+function getLocalizedProblem(problem: string, te: boolean): string {
+  if (problem.includes(' / ')) {
+    const parts = problem.split(' / ');
+    return te ? parts[1] || parts[0] : parts[0];
+  }
+  const match = SYMPTOM_OPTIONS.find((s) => s.value === problem || s.te === problem);
+  if (match) return te ? match.te : match.value;
+  return problem;
+}
+
+function getLocalizedMedicine(medicine: string, te: boolean): string {
+  if (te && MEDICINE_TEXT_MAP[medicine]) return MEDICINE_TEXT_MAP[medicine];
+  return medicine;
+}
+
+function getLocalizedAge(age: string, te: boolean): string {
+  if (te && AGE_TEXT_MAP[age]) return AGE_TEXT_MAP[age];
+  return age;
+}
+
+function formatDisplayDate(iso: string, te: boolean): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const d = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
+  return d.toLocaleDateString(te ? 'te-IN' : 'en-GB', { day: '2-digit', month: 'short' });
 }
 
 function getTodayDateISO(): string {
@@ -153,16 +205,19 @@ function loadSavedRecords(): HealthDashboardRecord[] {
 }
 
 interface HealthDashboardScreenProps {
+  language: Language;
   onBack: () => void;
   onAddDeathRecord?: () => void;
   onVaccinationDone?: () => void;
 }
 
 export function HealthDashboardScreen({
+  language,
   onBack,
   onAddDeathRecord,
   onVaccinationDone,
 }: HealthDashboardScreenProps) {
+  const te = language === 'te';
   const [records, setRecords] = useState<HealthDashboardRecord[]>(() => loadSavedRecords());
   const [showAddModal, setShowAddModal] = useState(false);
 
@@ -173,12 +228,28 @@ export function HealthDashboardScreen({
   const [notes, setNotes] = useState('');
   const [toast, setToast] = useState('');
 
+  const didMountRef = useRef(false);
+  const skipPersistRef = useRef(false);
+
   useEffect(() => {
-    try {
-      window.localStorage.setItem(HEALTH_DASHBOARD_STORAGE_KEY, JSON.stringify(records));
-    } catch {
-      // ignore storage quota issues
+    const onSynced = () => {
+      skipPersistRef.current = true;
+      setRecords(loadSavedRecords());
+    };
+    window.addEventListener('svfarms-health-synced', onSynced);
+    return () => window.removeEventListener('svfarms-health-synced', onSynced);
+  }, []);
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
     }
+    if (skipPersistRef.current) {
+      skipPersistRef.current = false;
+      return;
+    }
+    persistHealthKey('sv_farms_health_dashboard_records_v1', records);
   }, [records]);
 
   // Dynamic counts driven by localStorage records (starts at 120 / 112 / 5 / 3)
@@ -221,7 +292,7 @@ export function HealthDashboardScreen({
     setSymptom(SYMPTOM_OPTIONS[0].value);
     setNotes('');
     setShowAddModal(false);
-    setToast('Saved! Sick bird added / సేవ్ అయింది!');
+    setToast(te ? 'సేవ్ అయింది! అనారోగ్య కోడి చేర్చబడింది.' : 'Saved! Sick bird added.');
     window.setTimeout(() => setToast(''), 2800);
   };
 
@@ -235,16 +306,13 @@ export function HealthDashboardScreen({
           className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-[#0B4D2E]/20 bg-white px-3 text-xs font-extrabold text-[#0B4D2E] shadow-xs active:scale-[0.98]"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          <span>Back / వెనుకకు</span>
+          <span>{te ? 'వెనుకకు' : 'Back'}</span>
         </button>
 
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-            Health Dashboard
+            {te ? 'ఆరోగ్య వివరాలు' : 'Health Dashboard'}
           </h1>
-          <p className="truncate text-[12px] font-bold text-[#F97316]">
-            ఆరోగ్య వివరాలు
-          </p>
         </div>
       </div>
 
@@ -258,16 +326,18 @@ export function HealthDashboardScreen({
 
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-bold uppercase tracking-wider text-[#0B4D2E]/65">
-              Farm Health Score / ఫారమ్ ఆరోగ్య స్కోరు
+              {te ? 'ఫారమ్ ఆరోగ్య స్కోరు' : 'Farm Health Score'}
             </p>
             <div className="mt-1 flex items-center gap-1.5">
               <ShieldCheck className="h-5 w-5 shrink-0 text-[#16A34A]" />
               <p className="text-[20px] font-extrabold leading-tight text-[#0B4D2E]">
-                Good / బాగుంది
+                {te ? 'బాగుంది' : 'Good'}
               </p>
             </div>
             <p className="mt-1 text-[11px] font-semibold leading-snug text-[#4B5C50]">
-              Based on vaccination, mortality, feed and symptoms
+              {te
+                ? 'టీకాలు, మరణాలు, మేత మరియు లక్షణాల ఆధారంగా'
+                : 'Based on vaccination, mortality, feed and symptoms'}
             </p>
           </div>
         </div>
@@ -276,7 +346,7 @@ export function HealthDashboardScreen({
       {/* 2. Today Summary - 2x2 Grid Cards */}
       <section className="space-y-2">
         <h2 className="px-1 text-[14px] font-extrabold text-[#0B4D2E]">
-          Today Summary / నేటి వివరాలు
+          {te ? 'నేటి వివరాలు' : 'Today Summary'}
         </h2>
         <div className="grid grid-cols-2 gap-2.5">
           <div className="rounded-[18px] border border-[#0B4D2E]/10 bg-white p-3.5 shadow-[0_3px_10px_rgba(11,77,46,0.06)]">
@@ -286,8 +356,9 @@ export function HealthDashboardScreen({
             <p className="mt-2 text-[26px] font-extrabold leading-none text-[#0B4D2E] tabular-nums">
               {totalBirds}
             </p>
-            <p className="mt-1 text-[12px] font-bold text-[#0B4D2E]">Total Birds</p>
-            <p className="text-[10.5px] font-semibold text-[#4B5C50]">మొత్తం కోళ్లు</p>
+            <p className="mt-1 text-[12px] font-bold text-[#0B4D2E]">
+              {te ? 'మొత్తం కోళ్లు' : 'Total Birds'}
+            </p>
           </div>
 
           <div className="rounded-[18px] border border-[#16A34A]/20 bg-white p-3.5 shadow-[0_3px_10px_rgba(11,77,46,0.06)]">
@@ -297,8 +368,9 @@ export function HealthDashboardScreen({
             <p className="mt-2 text-[26px] font-extrabold leading-none text-[#16A34A] tabular-nums">
               {healthyCount}
             </p>
-            <p className="mt-1 text-[12px] font-bold text-[#0B4D2E]">Healthy</p>
-            <p className="text-[10.5px] font-semibold text-[#4B5C50]">ఆరోగ్యంగా</p>
+            <p className="mt-1 text-[12px] font-bold text-[#0B4D2E]">
+              {te ? 'ఆరోగ్యంగా' : 'Healthy'}
+            </p>
           </div>
 
           <div className="rounded-[18px] border border-[#F97316]/30 bg-white p-3.5 shadow-[0_3px_10px_rgba(11,77,46,0.06)]">
@@ -308,8 +380,9 @@ export function HealthDashboardScreen({
             <p className="mt-2 text-[26px] font-extrabold leading-none text-[#F97316] tabular-nums">
               {sickCount}
             </p>
-            <p className="mt-1 text-[12px] font-bold text-[#0B4D2E]">Sick</p>
-            <p className="text-[10.5px] font-semibold text-[#4B5C50]">అనారోగ్యం</p>
+            <p className="mt-1 text-[12px] font-bold text-[#0B4D2E]">
+              {te ? 'అనారోగ్యం' : 'Sick'}
+            </p>
           </div>
 
           <div className="rounded-[18px] border border-[#DC2626]/20 bg-white p-3.5 shadow-[0_3px_10px_rgba(11,77,46,0.06)]">
@@ -319,8 +392,9 @@ export function HealthDashboardScreen({
             <p className="mt-2 text-[26px] font-extrabold leading-none text-[#DC2626] tabular-nums">
               {deathsThisWeek}
             </p>
-            <p className="mt-1 text-[12px] font-bold text-[#0B4D2E]">Deaths This Week</p>
-            <p className="text-[10.5px] font-semibold text-[#4B5C50]">ఈ వారం మరణాలు</p>
+            <p className="mt-1 text-[12px] font-bold text-[#0B4D2E]">
+              {te ? 'ఈ వారం మరణాలు' : 'Deaths This Week'}
+            </p>
           </div>
         </div>
       </section>
@@ -330,23 +404,25 @@ export function HealthDashboardScreen({
         <div className="flex items-center gap-2">
           <BellRing className="h-5 w-5 shrink-0 text-[#F97316]" />
           <h2 className="text-[14.5px] font-extrabold text-[#0B4D2E]">
-            Alerts / హెచ్చరికలు
+            {te ? 'హెచ్చరికలు' : 'Alerts'}
           </h2>
         </div>
         <ul className="mt-2.5 space-y-2 text-[12px] font-bold text-[#0B4D2E]">
           <li className="flex items-start gap-2 rounded-xl bg-[#FFFDF0] px-3 py-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F97316]" />
-            <span>Vaccination due tomorrow / రేపు టీకా ఉంది</span>
+            <span>{te ? 'రేపు టీకా ఉంది' : 'Vaccination due tomorrow'}</span>
           </li>
           <li className="flex items-start gap-2 rounded-xl bg-[#FFFDF0] px-3 py-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F97316]" />
             <span>
-              {sickCount} birds showing dullness / {sickCount} కోళ్లు నీరసంగా ఉన్నాయి
+              {te
+                ? `${sickCount} కోళ్లు నీరసంగా ఉన్నాయి`
+                : `${sickCount} birds showing dullness`}
             </span>
           </li>
           <li className="flex items-start gap-2 rounded-xl bg-[#FFFDF0] px-3 py-2">
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#F97316]" />
-            <span>Clean water tank today / ఈరోజు నీటి ట్యాంక్ శుభ్రం చేయండి</span>
+            <span>{te ? 'ఈరోజు నీటి ట్యాంక్ శుభ్రం చేయండి' : 'Clean water tank today'}</span>
           </li>
         </ul>
       </section>
@@ -354,7 +430,7 @@ export function HealthDashboardScreen({
       {/* 4. Quick Actions - 4 Buttons */}
       <section className="rounded-[20px] border border-[#0B4D2E]/10 bg-white p-4 shadow-[0_3px_12px_rgba(11,77,46,0.06)]">
         <h2 className="mb-3 text-[14.5px] font-extrabold text-[#0B4D2E]">
-          Quick Actions / త్వరిత చర్యలు
+          {te ? 'త్వరిత చర్యలు' : 'Quick Actions'}
         </h2>
         <div className="grid grid-cols-2 gap-2.5">
           <button
@@ -364,10 +440,7 @@ export function HealthDashboardScreen({
           >
             <Plus className="h-4.5 w-4.5" strokeWidth={2.8} />
             <span className="text-[11.5px] font-extrabold leading-tight">
-              Add Sick Bird
-            </span>
-            <span className="text-[9.5px] font-semibold leading-tight text-white/90">
-              అనారోగ్య కోడి చేర్చు
+              {te ? 'అనారోగ్య కోడి చేర్చు' : 'Add Sick Bird'}
             </span>
           </button>
 
@@ -378,10 +451,7 @@ export function HealthDashboardScreen({
           >
             <Skull className="h-4.5 w-4.5 text-[#DC2626]" />
             <span className="text-[11.5px] font-extrabold leading-tight">
-              Add Death Record
-            </span>
-            <span className="text-[9.5px] font-semibold leading-tight text-[#4B5C50]">
-              మరణం నమోదు
+              {te ? 'మరణం నమోదు' : 'Add Death Record'}
             </span>
           </button>
 
@@ -392,10 +462,7 @@ export function HealthDashboardScreen({
           >
             <Syringe className="h-4.5 w-4.5 text-[#16A34A]" />
             <span className="text-[11.5px] font-extrabold leading-tight">
-              Vaccination Done
-            </span>
-            <span className="text-[9.5px] font-semibold leading-tight text-[#4B5C50]">
-              టీకా వేశాను
+              {te ? 'టీకా వేశాను' : 'Vaccination Done'}
             </span>
           </button>
 
@@ -405,10 +472,7 @@ export function HealthDashboardScreen({
           >
             <PhoneCall className="h-4.5 w-4.5" />
             <span className="text-[11.5px] font-extrabold leading-tight">
-              Call Vet
-            </span>
-            <span className="text-[9.5px] font-semibold leading-tight text-white/85">
-              పశువైద్యుడికి కాల్
+              {te ? 'పశువైద్యుడికి కాల్' : 'Call Vet'}
             </span>
           </a>
         </div>
@@ -418,20 +482,20 @@ export function HealthDashboardScreen({
       <section className="rounded-[20px] border border-[#0B4D2E]/10 bg-white p-4 shadow-[0_3px_12px_rgba(11,77,46,0.06)]">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-[14.5px] font-extrabold text-[#0B4D2E]">
-            Last 7 Days / గత 7 రోజులు
+            {te ? 'గత 7 రోజులు' : 'Last 7 Days'}
           </h2>
           <div className="flex flex-wrap items-center gap-2 text-[9.5px] font-bold text-[#0B4D2E]">
             <span className="inline-flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-xs bg-[#0B4D2E]" />
-              Healthy
+              {te ? 'ఆరోగ్యం' : 'Healthy'}
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-xs bg-[#F97316]" />
-              Sick
+              {te ? 'అనారోగ్యం' : 'Sick'}
             </span>
             <span className="inline-flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-xs bg-[#DC2626]" />
-              Deaths
+              {te ? 'మరణాలు' : 'Deaths'}
             </span>
           </div>
         </div>
@@ -446,22 +510,24 @@ export function HealthDashboardScreen({
               <div key={item.day} className="flex flex-col items-center">
                 <div className="flex h-[96px] items-end gap-[2px]">
                   <div
-                    title={`Healthy: ${item.healthy}`}
+                    title={`${te ? 'ఆరోగ్యం' : 'Healthy'}: ${item.healthy}`}
                     className="w-[7px] rounded-t-sm bg-[#0B4D2E] transition-all"
                     style={{ height: `${healthyH}px` }}
                   />
                   <div
-                    title={`Sick: ${item.sick}`}
+                    title={`${te ? 'అనారోగ్యం' : 'Sick'}: ${item.sick}`}
                     className="w-[7px] rounded-t-sm bg-[#F97316] transition-all"
                     style={{ height: `${sickH}px` }}
                   />
                   <div
-                    title={`Deaths: ${item.deaths}`}
+                    title={`${te ? 'మరణాలు' : 'Deaths'}: ${item.deaths}`}
                     className="w-[7px] rounded-t-sm bg-[#DC2626] transition-all"
                     style={{ height: `${deathH}px` }}
                   />
                 </div>
-                <span className="mt-1.5 text-[10px] font-bold text-[#0B4D2E]">{item.day}</span>
+                <span className="mt-1.5 text-[10px] font-bold text-[#0B4D2E]">
+                  {te ? DAY_LABEL_MAP[item.day] || item.day : item.day}
+                </span>
                 <span className="text-[8.5px] font-semibold text-[#4B5C50] tabular-nums">
                   {item.sick}/{item.deaths}
                 </span>
@@ -470,7 +536,9 @@ export function HealthDashboardScreen({
           })}
         </div>
         <p className="mt-1.5 text-center text-[10px] font-semibold text-[#4B5C50]">
-          ఆరోగ్యం (Green) · అనారోగ్యం (Orange) · మరణాలు (Red)
+          {te
+            ? 'ఆరోగ్యం (ఆకుపచ్చ) · అనారోగ్యం (నారింజ) · మరణాలు (ఎరుపు)'
+            : 'Healthy (Green) · Sick (Orange) · Deaths (Red)'}
         </p>
       </section>
 
@@ -480,7 +548,7 @@ export function HealthDashboardScreen({
           <div className="flex items-center gap-2">
             <ClipboardList className="h-5 w-5 text-[#0B4D2E]" />
             <h2 className="text-[14.5px] font-extrabold text-[#0B4D2E]">
-              Recent Health Records / ఇటీవలి ఆరోగ్య రికార్డులు
+              {te ? 'ఇటీవలి ఆరోగ్య రికార్డులు' : 'Recent Health Records'}
             </h2>
           </div>
           <span className="rounded-full bg-[#0B4D2E]/10 px-2 py-0.5 text-[10.5px] font-extrabold text-[#0B4D2E] tabular-nums">
@@ -499,11 +567,11 @@ export function HealthDashboardScreen({
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="text-[10.5px] font-bold text-[#4B5C50]">
-                      {formatDisplayDate(rec.date)} · {getBirdTypeLabel(rec.birdType)}
-                      {rec.age ? ` (${rec.age})` : ''}
+                      {formatDisplayDate(rec.date, te)} · {getBirdTypeLabel(rec.birdType, te)}
+                      {rec.age ? ` (${getLocalizedAge(rec.age, te)})` : ''}
                     </p>
                     <p className="mt-0.5 text-[13px] font-extrabold text-[#0B4D2E]">
-                      {rec.problem}
+                      {getLocalizedProblem(rec.problem, te)}
                     </p>
                   </div>
                   <span
@@ -511,15 +579,14 @@ export function HealthDashboardScreen({
                       recovered ? 'bg-[#16A34A]' : 'bg-[#F97316]'
                     }`}
                   >
-                    {recovered ? 'Recovered' : 'Under Treatment'}
+                    {recovered
+                      ? te ? 'కోలుకుంది' : 'Recovered'
+                      : te ? 'చికిత్సలో ఉంది' : 'Under Treatment'}
                   </span>
                 </div>
                 <p className="mt-1.5 text-[11px] font-semibold text-[#4B5C50]">
-                  <span className="font-bold text-[#0B4D2E]">Medicine / మందు:</span>{' '}
-                  {rec.medicine}
-                </p>
-                <p className="mt-0.5 text-[10px] font-bold text-[#0B4D2E]/70">
-                  {recovered ? 'కోలుకుంది' : 'చికిత్సలో ఉంది'}
+                  <span className="font-bold text-[#0B4D2E]">{te ? 'మందు:' : 'Medicine:'}</span>{' '}
+                  {getLocalizedMedicine(rec.medicine, te)}
                 </p>
               </div>
             );
@@ -540,16 +607,13 @@ export function HealthDashboardScreen({
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-[18px] font-extrabold text-[#0B4D2E]">
-                  Add Sick Bird
+                  {te ? 'అనారోగ్య కోడి చేర్చు' : 'Add Sick Bird'}
                 </h2>
-                <p className="text-[12px] font-bold text-[#F97316]">
-                  అనారోగ్య కోడి చేర్చు
-                </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAddModal(false)}
-                aria-label="Close"
+                aria-label={te ? 'మూసివేయి' : 'Close'}
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FFFDF0] text-[#0B4D2E]"
               >
                 <X className="h-5 w-5" />
@@ -562,7 +626,7 @@ export function HealthDashboardScreen({
                   htmlFor="hd-bird-type"
                   className="mb-1 block text-xs font-extrabold text-[#0B4D2E]"
                 >
-                  Bird Type / కోడి రకం
+                  {te ? 'కోడి రకం' : 'Bird Type'}
                 </label>
                 <select
                   id="hd-bird-type"
@@ -572,7 +636,7 @@ export function HealthDashboardScreen({
                 >
                   {BIRD_TYPE_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {te ? opt.te : opt.en}
                     </option>
                   ))}
                 </select>
@@ -583,14 +647,14 @@ export function HealthDashboardScreen({
                   htmlFor="hd-bird-age"
                   className="mb-1 block text-xs font-extrabold text-[#0B4D2E]"
                 >
-                  Age / వయస్సు
+                  {te ? 'వయస్సు' : 'Age'}
                 </label>
                 <input
                   id="hd-bird-age"
                   type="text"
                   value={age}
                   onChange={(e) => setAge(e.target.value)}
-                  placeholder="e.g. 6 months / 6 నెలలు"
+                  placeholder={te ? 'ఉదా. 6 నెలలు' : 'e.g. 6 months'}
                   className="min-h-[46px] w-full rounded-xl border-2 border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 text-sm font-bold text-[#0B4D2E] placeholder:font-medium placeholder:text-[#4B5C50]/60"
                 />
               </div>
@@ -600,7 +664,7 @@ export function HealthDashboardScreen({
                   htmlFor="hd-symptoms"
                   className="mb-1 block text-xs font-extrabold text-[#0B4D2E]"
                 >
-                  Symptoms / లక్షణాలు
+                  {te ? 'లక్షణాలు' : 'Symptoms'}
                 </label>
                 <select
                   id="hd-symptoms"
@@ -610,7 +674,7 @@ export function HealthDashboardScreen({
                 >
                   {SYMPTOM_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
-                      {opt.value} / {opt.te}
+                      {te ? opt.te : opt.value}
                     </option>
                   ))}
                 </select>
@@ -621,14 +685,14 @@ export function HealthDashboardScreen({
                   htmlFor="hd-notes"
                   className="mb-1 block text-xs font-extrabold text-[#0B4D2E]"
                 >
-                  Notes / గమనికలు
+                  {te ? 'గమనికలు' : 'Notes'}
                 </label>
                 <textarea
                   id="hd-notes"
                   rows={3}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Medicine given or observations / ఇచ్చిన మందు లేదా గమనికలు"
+                  placeholder={te ? 'ఇచ్చిన మందు లేదా గమనికలు' : 'Medicine given or observations'}
                   className="w-full rounded-xl border-2 border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 py-2.5 text-sm font-semibold text-[#0B4D2E] placeholder:font-medium placeholder:text-[#4B5C50]/60"
                 />
               </div>
@@ -638,7 +702,7 @@ export function HealthDashboardScreen({
                 className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-sm font-extrabold text-white shadow-md active:scale-[0.98]"
               >
                 <CheckCircle2 className="h-5 w-5" />
-                <span>Save / సేవ్ చేయండి</span>
+                <span>{te ? 'సేవ్ చేయండి' : 'Save'}</span>
               </button>
             </form>
           </div>

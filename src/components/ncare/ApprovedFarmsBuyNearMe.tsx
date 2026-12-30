@@ -57,7 +57,7 @@ export function ApprovedFarmsBuyNearMe({
       <div className="space-y-2.5">
         {visible.map((farm) => {
           const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${farm.locationPin.lat},${farm.locationPin.lng}`;
-          const waMsg = `నమస్కారం ${farm.ownerName}, SV Farms యాప్‌లో మీ ${farm.farmName} (${farm.village}) లిస్టింగ్ చూశాను. నాటుకోళ్లు కావాలి.`;
+          const waMsg = `నమస్కారం ${farm.ownerName}, KodiMitra యాప్‌లో మీ ${farm.farmName} (${farm.village}) లిస్టింగ్ చూశాను. నాటుకోళ్లు కావాలి.`;
           return (
             <article
               key={farm.id}

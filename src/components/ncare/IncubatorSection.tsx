@@ -219,13 +219,17 @@ export function IncubatorSection({
           <div className="space-y-2 border-t border-[#FDE68A] px-3 py-2.5">
             <div className="grid grid-cols-2 gap-1.5 text-center text-[10px]">
               <div className="rounded-lg border border-[#FDE68A] bg-white px-2 py-1.5">
-                <p className="font-extrabold text-[#CA8A04]">Day 7 & Day 14</p>
+                <p className="font-extrabold text-[#CA8A04]">
+                  {te ? '7వ & 14వ రోజు' : 'Day 7 & Day 14'}
+                </p>
                 <p className="font-semibold text-[#4B5C50]">
-                  {te ? 'టార్చ్ చెక్ (Candling)' : 'Candling check'}
+                  {te ? 'టార్చ్ పరీక్ష' : 'Candling check'}
                 </p>
               </div>
               <div className="rounded-lg border border-[#FDBA74] bg-white px-2 py-1.5">
-                <p className="font-extrabold text-[#EA580C]">Day 18</p>
+                <p className="font-extrabold text-[#EA580C]">
+                  {te ? '18వ రోజు' : 'Day 18'}
+                </p>
                 <p className="font-semibold text-[#4B5C50]">
                   {te ? 'లాక్‌డౌన్ · తేమ 65–70%' : 'Lockdown · 65–70%'}
                 </p>
@@ -395,14 +399,14 @@ export function IncubatorSection({
             const hatchDateLabel = formatResultDate(hatchDate);
 
             const waText = te
-              ? `🐣 *SV Farms ఇంక్యుబేటర్ అలర్ట్*\n` +
+              ? `🐣 *KodiMitra ఇంక్యుబేటర్ అలర్ట్*\n` +
                 `• రకం: ${meta.te}\n` +
                 `• పెట్టిన గుడ్లు: ${rec.eggsPlaced}\n` +
                 `• దశ: ${stage.badgeTe}\n` +
                 `• టార్చ్ చెక్: Day 7 (${formatDayMonthText(stage.candlingDate)}), Day 14 (${formatDayMonthText(stage.candlingDate14)})\n` +
                 `• లాక్‌డౌన్ (Day 18): ${formatDayMonthText(stage.lockdownDate)} — తేమ 65–70%\n` +
                 `• హ్యాచింగ్ (Day 21): ${hatchDateLabel}`
-              : `🐣 *SV Farms Incubator Alert*\n` +
+              : `🐣 *KodiMitra Incubator Alert*\n` +
                 `• Type: ${meta.en}\n` +
                 `• Eggs Placed: ${rec.eggsPlaced}\n` +
                 `• Stage: ${stage.badgeEn}\n` +

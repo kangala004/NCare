@@ -146,28 +146,44 @@ export function EggsWhatsAppBooking({
   const cleanSellerPhone = cleanIndianPhone(sellerPhoneInput);
 
   const bookingMessage = useMemo(() => {
-    const header = '🐔 *SV Farms నాటుకోడి బుకింగ్ ఆర్డర్*';
+    const header = te
+      ? '🐔 *KodiMitra నాటుకోడి బుకింగ్ ఆర్డర్*'
+      : '🐔 *KodiMitra Country Chicken Booking Order*';
     const itemLines =
       selectedLines.length > 0
         ? selectedLines
             .map(
               (l) =>
-                `• ${l.emoji} ${l.te} (${l.en}): ${l.qty} × ₹${l.rate} = ₹${l.subtotal.toLocaleString('en-IN')}`
+                `• ${l.emoji} ${te ? l.te : l.en}: ${l.qty} × ₹${l.rate} = ₹${l.subtotal.toLocaleString('en-IN')}`
             )
             .join('\n')
-        : '• (ఏవీ ఎంచుకోలేదు)';
-    const details = [
-      `👤 పేరు: ${customerName.trim() || 'కస్టమర్'}`,
-      customerPhone.trim() ? `📞 మొబైల్: +91 ${cleanIndianPhone(customerPhone)}` : '',
-      village.trim() ? `📍 గ్రామం: ${village.trim()}` : '',
-      deliveryDate ? `📅 డెలివరీ తేదీ: ${deliveryDate}` : '',
-      note.trim() ? `📝 గమనిక: ${note.trim()}` : '',
-    ]
-      .filter(Boolean)
-      .join('\n');
+        : te
+        ? '• (ఏవీ ఎంచుకోలేదు)'
+        : '• (No items selected)';
+    const details = te
+      ? [
+          `👤 పేరు: ${customerName.trim() || 'కస్టమర్'}`,
+          customerPhone.trim() ? `📞 మొబైల్: +91 ${cleanIndianPhone(customerPhone)}` : '',
+          village.trim() ? `📍 గ్రామం: ${village.trim()}` : '',
+          deliveryDate ? `📅 డెలివరీ తేదీ: ${deliveryDate}` : '',
+          note.trim() ? `📝 గమనిక: ${note.trim()}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : [
+          `👤 Name: ${customerName.trim() || 'Customer'}`,
+          customerPhone.trim() ? `📞 Mobile: +91 ${cleanIndianPhone(customerPhone)}` : '',
+          village.trim() ? `📍 Village: ${village.trim()}` : '',
+          deliveryDate ? `📅 Delivery Date: ${deliveryDate}` : '',
+          note.trim() ? `📝 Note: ${note.trim()}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
 
-    return `${header}\n\n${itemLines}\n\n💰 *మొత్తం అంచనా: ₹${totalAmount.toLocaleString('en-IN')}*\n\n${details}\n\nదయచేసి నిర్ధారించండి (Please confirm availability).`;
-  }, [selectedLines, customerName, customerPhone, village, deliveryDate, note, totalAmount]);
+    return te
+      ? `${header}\n\n${itemLines}\n\n💰 *మొత్తం అంచనా: ₹${totalAmount.toLocaleString('en-IN')}*\n\n${details}\n\nదయచేసి లభ్యతను నిర్ధారించండి.`
+      : `${header}\n\n${itemLines}\n\n💰 *Estimated Total: ₹${totalAmount.toLocaleString('en-IN')}*\n\n${details}\n\nPlease confirm availability.`;
+  }, [selectedLines, customerName, customerPhone, village, deliveryDate, note, totalAmount, te]);
 
   const whatsappUrl =
     cleanSellerPhone.length === 10
@@ -244,7 +260,7 @@ export function EggsWhatsAppBooking({
     const lines = BOOKING_ITEMS.filter((item) => (bk.items[item.key] || 0) > 0)
       .map((item) => `• ${item.emoji} ${item.te}: ${bk.items[item.key]}`)
       .join('\n');
-    const txt = `🐔 *SV Farms బుకింగ్ రీ-కన్ఫర్మ్*\n${lines}\n💰 మొత్తం: ₹${bk.totalAmount.toLocaleString('en-IN')}\n👤 పేరు: ${bk.customerName}${bk.village ? `\n📍 గ్రామం: ${bk.village}` : ''}\n📅 తేదీ: ${bk.deliveryDate}`;
+    const txt = `🐔 *KodiMitra బుకింగ్ రీ-కన్ఫర్మ్*\n${lines}\n💰 మొత్తం: ₹${bk.totalAmount.toLocaleString('en-IN')}\n👤 పేరు: ${bk.customerName}${bk.village ? `\n📍 గ్రామం: ${bk.village}` : ''}\n📅 తేదీ: ${bk.deliveryDate}`;
     return `https://wa.me/91${cleanIndianPhone(bk.whatsappNumber)}?text=${encodeURIComponent(txt)}`;
   };
 
@@ -393,7 +409,7 @@ export function EggsWhatsAppBooking({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label className="mb-1 block text-[11px] font-extrabold text-[#14532D]">
-              {te ? 'మీ పేరు / Name' : 'Your Name'}
+              {te ? 'మీ పేరు' : 'Your Name'}
             </label>
             <input
               type="text"
@@ -405,7 +421,7 @@ export function EggsWhatsAppBooking({
           </div>
           <div>
             <label className="mb-1 block text-[11px] font-extrabold text-[#14532D]">
-              {te ? 'మొబైల్ / Phone' : 'Mobile'}
+              {te ? 'మొబైల్' : 'Mobile'}
             </label>
             <input
               type="tel"
@@ -422,7 +438,7 @@ export function EggsWhatsAppBooking({
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label className="mb-1 block text-[11px] font-extrabold text-[#14532D]">
-              {te ? 'గ్రామం / Village' : 'Village / Town'}
+              {te ? 'గ్రామం / పట్టణం' : 'Village / Town'}
             </label>
             <input
               type="text"
@@ -435,7 +451,7 @@ export function EggsWhatsAppBooking({
           <div>
             <label className="mb-1 flex items-center gap-1 text-[11px] font-extrabold text-[#14532D]">
               <Calendar className="h-3 w-3 text-[#FF7A00]" />
-              <span>{te ? 'తేదీ / Date' : 'Delivery Date'}</span>
+              <span>{te ? 'తేదీ' : 'Delivery Date'}</span>
             </label>
             <input
               type="date"
@@ -449,7 +465,7 @@ export function EggsWhatsAppBooking({
 
         <div>
           <label className="mb-1 block text-[11px] font-extrabold text-[#14532D]">
-            {te ? 'గమనిక (ఐచ్ఛికం) / Note' : 'Note (Optional)'}
+            {te ? 'గమనిక (ఐచ్ఛికం)' : 'Note (Optional)'}
           </label>
           <input
             type="text"

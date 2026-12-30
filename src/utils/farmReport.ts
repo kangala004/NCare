@@ -76,7 +76,7 @@ export function buildWhatsAppFarmReport(
 
   if (te) {
     return [
-      `🐓 *SV Farms ఫామ్ రిపోర్ట్*`,
+      `🐓 *KodiMitra ఫామ్ రిపోర్ట్*`,
       `📅 తేదీ: ${s.today} (${s.monthPrefix})`,
       `👤 రైతు: ${farmer}`,
       ``,
@@ -92,18 +92,18 @@ export function buildWhatsAppFarmReport(
       `• ఖర్చు: ₹${s.monthExpense.toLocaleString('en-IN')}`,
       `• ${s.monthProfit >= 0 ? 'లాభం' : 'నష్టం'}: ₹${Math.abs(s.monthProfit).toLocaleString('en-IN')}`,
       ...(s.pendingUdhar > 0
-        ? [`• రావలసిన బాకీ (Udhar): ₹${s.pendingUdhar.toLocaleString('en-IN')}`]
+        ? [`• రావలసిన బాకీ: ₹${s.pendingUdhar.toLocaleString('en-IN')}`]
         : []),
       ...(store.feedStock
         ? [`• దాణా స్టాక్: ${store.feedStock.currentKg.toFixed(1)} kg (~${Math.floor(store.feedStock.currentKg / Math.max(0.5, store.feedStock.dailyUseKg))} రోజులు)`]
         : []),
       ``,
-      `SV Farms — Nattu Kodi Care / నాటుకోడి కేర్`,
+      `KodiMitra — నాటుకోడి కేర్`,
     ].join('\n');
   }
 
   return [
-    `🐓 *SV Farms Monthly Report*`,
+    `🐓 *KodiMitra Monthly Report*`,
     `📅 Date: ${s.today} (${s.monthPrefix})`,
     `👤 Farmer: ${farmer}`,
     ``,
@@ -125,7 +125,7 @@ export function buildWhatsAppFarmReport(
       ? [`• Feed Stock Left: ${store.feedStock.currentKg.toFixed(1)} kg (~${Math.floor(store.feedStock.currentKg / Math.max(0.5, store.feedStock.dailyUseKg))} days)`]
       : []),
     ``,
-    `SV Farms — Nattu Kodi Care / నాటుకోడి కేర్`,
+    `KodiMitra — Nattu Kodi Care`,
   ].join('\n');
 }
 
@@ -133,7 +133,7 @@ export function exportFarmExcelCsv(store: NCareStore) {
   const s = computeFarmSummary(store);
   const lines: string[] = [];
 
-  lines.push(['SV Farms - Nattu Kodi Care Report', s.today].map(csvCell).join(','));
+  lines.push(['KodiMitra - Nattu Kodi Care Report', s.today].map(csvCell).join(','));
   lines.push('');
 
   // Section 1: Summary
@@ -217,7 +217,7 @@ export function exportFarmExcelCsv(store: NCareStore) {
 
   // Add UTF-8 BOM so Excel renders Telugu text cleanly
   triggerDownload(
-    `sv-farms-report-${s.today}.csv`,
+    `kodimitra-report-${s.today}.csv`,
     `\uFEFF${lines.join('\n')}`,
     'text/csv;charset=utf-8;'
   );
@@ -226,13 +226,13 @@ export function exportFarmExcelCsv(store: NCareStore) {
 export function downloadFarmJsonBackup(store: NCareStore) {
   const today = getTodayISO();
   const payload = {
-    app: 'SV Farms - Nattu Kodi Care',
+    app: 'KodiMitra - Nattu Kodi Care',
     version: 1,
     exportedAt: new Date().toISOString(),
     data: store,
   };
   triggerDownload(
-    `sv-farms-backup-${today}.json`,
+    `kodimitra-backup-${today}.json`,
     JSON.stringify(payload, null, 2),
     'application/json;charset=utf-8;'
   );

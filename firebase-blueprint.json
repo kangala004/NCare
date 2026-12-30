@@ -353,6 +353,43 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["updatedAt"]
+    },
+    "UserHealthState": {
+      "title": "UserHealthState",
+      "description": "Owner-only Poultry Health & Veterinary Care records (dashboard, saved guides, batch, vaccinations, reminders, alerts, dosage calculations, treatment records, vet bookings, vet registration, safety checklist) stored under users/{uid}/state/health.",
+      "type": "object",
+      "properties": {
+        "healthDashboardRecords": { "type": "array" },
+        "savedRemedyIds": { "type": "array" },
+        "savedMedicineIds": { "type": "array" },
+        "savedDiseaseIds": { "type": "array" },
+        "phBatch": { "type": "object" },
+        "phVaccinations": { "type": "array" },
+        "healthRemindersLegacy": { "type": "array" },
+        "healthReminders": { "type": "array" },
+        "healthRemindersSeeded": { "type": "boolean" },
+        "healthAlerts": { "type": "object" },
+        "dosageCalculations": { "type": "array" },
+        "treatmentRecordsLegacy": { "type": "array" },
+        "treatmentRecords": { "type": "array" },
+        "vetBookings": { "type": "array" },
+        "vetRegistration": { "type": "object" },
+        "safetyChecklist": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["updatedAt"]
+    },
+    "UserMigrationSentinel": {
+      "title": "UserMigrationSentinel",
+      "description": "Create-only sentinel recording that first-login localStorage-to-Firestore migration has completed for this user.",
+      "type": "object",
+      "properties": {
+        "version": { "type": "number" },
+        "migratedCount": { "type": "number" },
+        "migratedKeys": { "type": "array" },
+        "migratedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["version", "migratedCount", "migratedKeys", "migratedAt"]
     }
   },
   "firestore": {
@@ -363,6 +400,14 @@
     "/users/{uid}/state/app": {
       "schema": { "$ref": "#/entities/UserAppState" },
       "description": "Owner-only daily tasks, egg totals, feed stock, and ad bookmarks."
+    },
+    "/users/{uid}/state/health": {
+      "schema": { "$ref": "#/entities/UserHealthState" },
+      "description": "Owner-only Poultry Health module records synced across devices and cached offline."
+    },
+    "/users/{uid}/state/migration": {
+      "schema": { "$ref": "#/entities/UserMigrationSentinel" },
+      "description": "Owner-only create-once sentinel confirming first-login migration from localStorage completed."
     },
     "/users/{uid}/batches/{batchId}": {
       "description": "Owner-only native chicken batch records with mortality, weight, and vaccine logs."

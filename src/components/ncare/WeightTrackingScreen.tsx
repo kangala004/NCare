@@ -205,7 +205,7 @@ export function WeightTrackingScreen({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `sv-farms-weight-${activeBatch.id}-${getTodayISO()}.csv`;
+    a.download = `kodimitra-weight-${activeBatch.id}-${getTodayISO()}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -327,7 +327,7 @@ export function WeightTrackingScreen({
         <div className="ncare-card flex flex-col items-center px-2 py-3 text-center">
           <span className="text-xl leading-none" aria-hidden="true">🎯</span>
           <p className="mt-1.5 text-[10.5px] font-bold text-[#C2410C]">
-            {te ? 'లక్ష్యం (Target)' : 'vs Target'}
+            {te ? 'లక్ష్యం' : 'vs Target'}
           </p>
           <p
             className={`mt-0.5 text-[20px] font-extrabold leading-none tabular-nums ${

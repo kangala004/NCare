@@ -4,6 +4,7 @@ import {
   Bell,
   Check,
   ChevronRight,
+  Crown,
   FileSpreadsheet,
   Globe,
   Headphones,
@@ -27,6 +28,7 @@ import {
   LiveMarketSheet,
   type LiveMarketSnapshot,
 } from './LiveMarketSheet';
+import { getLocalPlanSnapshot } from './UpgradePlanScreen';
 
 interface SettingsScreenProps {
   store: NCareStore;
@@ -374,9 +376,88 @@ export function SettingsScreen({
           </div>
         </section>
 
-        {/* 4. SETTINGS LIST (White background, exactly 5 rows) */}
+        {/* Plan Expired Banner (click opens Upgrade Plan) */}
+        {(() => {
+          const planSnap = getLocalPlanSnapshot();
+          if (!planSnap.expired) return null;
+          return (
+            <button
+              type="button"
+              onClick={() => onNavigate('upgrade-plan')}
+              className="mt-2 flex w-full items-center justify-between gap-2.5 bg-[#FEF2F2] px-4 py-3 text-left border-y border-[#FECACA] active:bg-[#FEE2E2]"
+            >
+              <div className="flex min-w-0 items-center gap-2.5">
+                <AlertTriangle className="h-5 w-5 shrink-0 text-[#DC2626]" strokeWidth={2.2} />
+                <div className="min-w-0">
+                  <p className="truncate text-[13.5px] font-extrabold text-[#991B1B]">
+                    {te ? 'మీ ప్లాన్ గడువు ముగిసింది' : 'Your Plan Has Expired'}
+                  </p>
+                  <p className="truncate text-[11px] font-semibold text-[#B91C1C]">
+                    {te ? 'అప్‌గ్రేడ్ చేయడానికి ఇక్కడ క్లిక్ చేయండి' : 'Tap here to upgrade now'}
+                  </p>
+                </div>
+              </div>
+              <span className="shrink-0 rounded-lg bg-[#F97316] px-2.5 py-1 text-[11px] font-extrabold text-white">
+                {te ? 'అప్‌గ్రేడ్' : 'Upgrade'}
+              </span>
+            </button>
+          );
+        })()}
+
+        {/* 4. SETTINGS LIST (White background, My Plan + existing rows) */}
         <section className="mt-2 bg-white px-4 py-1 shadow-[0_2px_10px_rgba(20,83,45,0.04)]">
           <div className="divide-y divide-[#EFECE4]">
+            {/* My Plan Card Row (opens Upgrade Plan screen) */}
+            {(() => {
+              const planSnap = getLocalPlanSnapshot();
+              const planTitle = planSnap.expired
+                ? te
+                  ? 'గడువు ముగిసింది'
+                  : 'Expired'
+                : planSnap.planKey === 'yearly'
+                  ? te
+                    ? 'వార్షిక'
+                    : 'Yearly'
+                  : planSnap.planKey === 'monthly'
+                    ? te
+                      ? 'నెలవారీ'
+                      : 'Monthly'
+                    : te
+                      ? 'ఉచిత ట్రయల్'
+                      : 'Free Trial';
+              return (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('upgrade-plan')}
+                  className="flex min-h-[54px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+                >
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FFEDD5] text-[#F97316]">
+                      <Crown className="h-4.5 w-4.5" strokeWidth={2.2} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[15px] font-bold text-[#0B4D2E]">
+                        {te ? 'నా ప్లాన్' : 'My Plan'}
+                      </p>
+                      <p className="truncate text-[11px] font-semibold text-[#4B5C50]">
+                        {planSnap.expired
+                          ? te
+                            ? 'ప్లాన్ గడువు ముగిసింది • అప్‌గ్రేడ్ చేయండి'
+                            : 'Expired • Tap to upgrade'
+                          : te
+                            ? `${planTitle} • ${planSnap.daysLeft} రోజులు మిగిలి ఉన్నాయి`
+                            : `${planTitle} • ${planSnap.daysLeft} days left`}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="flex shrink-0 items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#15803D]">
+                    {te ? 'అప్‌గ్రేడ్' : 'Upgrade'}
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+              );
+            })()}
+
             {/* Row 0: My Profile (phone number shown ONLY here) */}
             <button
               type="button"
@@ -743,7 +824,7 @@ export function SettingsScreen({
                         className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] text-xs font-extrabold text-[#DC2626]"
                       >
                         <Trash2 className="h-4 w-4" />
-                        <span>{te ? 'ఖాతా తొలగించండి (Delete Account)' : 'Delete Account Permanently'}</span>
+                        <span>{te ? 'ఖాతా తొలగించండి' : 'Delete Account Permanently'}</span>
                       </button>
                     ) : (
                       <button
@@ -816,7 +897,9 @@ export function SettingsScreen({
                   <ChevronRight className="h-4 w-4" />
                 </button>
                 <p className="rounded-2xl bg-white p-3.5 text-xs font-semibold text-[#4B5C50]">
-                  ఇది సూచన మాత్రమే. ఖచ్చితమైన చికిత్స కోసం స్థానిక వెటర్నరీ డాక్టర్‌ను సంప్రదించండి.
+                  {te
+                    ? 'ఇది సూచన మాత్రమే. ఖచ్చితమైన చికిత్స కోసం స్థానిక వెటర్నరీ డాక్టర్‌ను సంప్రదించండి.'
+                    : 'For guidance only. Consult a local veterinarian for exact treatment.'}
                 </p>
               </div>
             )}
@@ -825,14 +908,16 @@ export function SettingsScreen({
               <div className="space-y-3 rounded-2xl bg-white p-4 text-center text-sm text-[#374151]">
                 <img
                   src={ASSETS.logoEmblem}
-                  alt="SV Farms - Nattu Kodi Care / నాటుకోడి కేర్"
+                  alt={te ? 'KodiMitra - నాటుకోడి కేర్' : 'KodiMitra - Nattu Kodi Care'}
                   className="mx-auto h-24 w-24 object-contain"
                 />
                 <p className="text-lg font-extrabold leading-tight">
-                  <span className="text-[#14532D]">SV </span>
-                  <span className="text-[#FF7A00]">Farms</span>
+                  <span className="text-[#0B4D2E]">Kodi</span>
+                  <span className="text-[#F97316]">Mitra</span>
                 </p>
-                <p className="text-xs font-bold text-[#14532D]">Nattu Kodi Care / నాటుకోడి కేర్</p>
+                <p className="text-xs font-bold text-[#14532D]">
+                  {te ? 'నాటుకోడి కేర్' : 'Nattu Kodi Care'}
+                </p>
                 <p className="text-xs text-[#6B7280]">
                   {te
                     ? 'తెలంగాణ నాటు కోళ్ల రైతుల కోసం రూపొందించిన ఆఫ్‌లైన్-రెడీ యాప్. మీ బ్యాచ్‌లు, టీకాలు, గుడ్లు, లాభనష్టాలు మరియు AI స్కాన్‌లను సులభంగా నిర్వహించండి.'

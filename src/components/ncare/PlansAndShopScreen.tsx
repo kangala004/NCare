@@ -243,7 +243,7 @@ export function PlansAndShopScreen({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-lg font-extrabold text-[#14532D]">
-                  {te ? 'ఉచిత ప్లాన్ (Free)' : 'Free Plan'}
+                  {te ? 'ఉచిత ప్లాన్' : 'Free Plan'}
                 </p>
                 <p className="text-xs font-semibold text-[#4B5C50]">
                   {te ? 'ప్రతి చిన్న రైతు కోసం ఎప్పుడూ ఉచితం' : 'Always free for every farmer'}
@@ -256,10 +256,10 @@ export function PlansAndShopScreen({
 
             <ul className="mt-3 space-y-2 text-sm font-bold text-[#1A1F1C]">
               {[
-                te ? 'బ్యాచ్ నిర్వహణ (Batch & బరువు ట్రాకింగ్)' : 'Batch & weight tracking',
+                te ? 'బ్యాచ్ నిర్వహణ & బరువు ట్రాకింగ్' : 'Batch & weight tracking',
                 te ? 'నెలకు 3 ఉచిత AI స్కాన్‌లు' : '3 Free AI scans per month',
                 te ? 'గుడ్ల లెక్క (3 రకాలు & ఇంక్యుబేటర్)' : 'Egg records (3 types & incubator)',
-                te ? 'వ్యాక్సిన్ రిమైండర్ (Vaccine Reminder)' : 'Vaccine reminders',
+                te ? 'టీకా రిమైండర్లు' : 'Vaccine reminders',
                 te ? 'మరణాల రికార్డు & ఆదాయ-ఖర్చుల లెక్క' : 'Mortality & money ledger',
               ].map((feat) => (
                 <li key={feat} className="flex items-center gap-2">
@@ -279,7 +279,7 @@ export function PlansAndShopScreen({
                     : `AI scans this month: ${scansUsedThisMonth} / 3 used`}
                 </p>
                 <p className="rounded-xl bg-[#E8F5E9] py-2 text-center text-xs font-extrabold text-[#14532D]">
-                  {te ? '✅ ప్రస్తుతం మీరు Free ప్లాన్‌లో ఉన్నారు' : '✅ Current Active Plan'}
+                  {te ? '✅ ప్రస్తుతం మీరు ఉచిత ప్లాన్‌లో ఉన్నారు' : '✅ Current Active Plan'}
                 </p>
               </div>
             )}
@@ -298,7 +298,7 @@ export function PlansAndShopScreen({
                   {te ? 'రైతు ఫేవరెట్' : 'MOST POPULAR'}
                 </span>
                 <p className="mt-1.5 text-lg font-extrabold text-[#14532D]">
-                  {te ? 'SV Farms ప్రీమియం (Premium)' : 'SV Farms Premium'}
+                  {te ? 'KodiMitra ప్రీమియం' : 'KodiMitra Premium'}
                 </p>
               </div>
               <div className="text-right">
@@ -313,10 +313,10 @@ export function PlansAndShopScreen({
 
             <ul className="mt-3 space-y-2 text-sm font-bold text-[#1A1F1C]">
               {[
-                te ? 'అన్నీ Free ఫీచర్లు included' : 'All Free plan features included',
-                te ? 'Unlimited AI Scan (అపరిమిత ఫోటో వ్యాధి స్కాన్)' : 'Unlimited AI Scan',
-                te ? 'తెలుగు Voice Entry (“ఈ రోజు 45 గుడ్లు”)' : 'Telugu Voice Entry',
-                te ? 'Live Market ధరలు (రోజువారీ రేట్లు & బయ్యర్లు)' : 'Live Market Prices & Buyers',
+                te ? 'అన్ని ఉచిత ఫీచర్లు ఉన్నాయి' : 'All Free plan features included',
+                te ? 'అపరిమిత AI ఫోటో వ్యాధి స్కాన్' : 'Unlimited AI Scan',
+                te ? 'తెలుగు వాయిస్ ఎంట్రీ (“ఈ రోజు 45 గుడ్లు”)' : 'Telugu Voice Entry',
+                te ? 'రోజువారీ మార్కెట్ ధరలు & బయ్యర్లు' : 'Live Market Prices & Buyers',
               ].map((feat) => (
                 <li key={feat} className="flex items-center gap-2">
                   <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#FF7A00] text-white">
@@ -329,11 +329,11 @@ export function PlansAndShopScreen({
 
             {!isPremium && (
               <a
-                href="upi://pay?pa=svfarms@upi&pn=SV%20Farms&am=99&cu=INR&tn=SV%20Farms%20Premium%20Monthly"
+                href="upi://pay?pa=svfarms@upi&pn=KodiMitra&am=99&cu=INR&tn=KodiMitra%20Premium%20Monthly"
                 className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#14532D] bg-white text-sm font-extrabold text-[#14532D]"
               >
                 <span>
-                  {te ? 'UPI ద్వారా ₹99 చెల్లించండి (Placeholder)' : 'Pay ₹99/mo via UPI (Placeholder)'}
+                  {te ? 'UPI ద్వారా ₹99 చెల్లించండి' : 'Pay ₹99/mo via UPI'}
                 </span>
               </a>
             )}
@@ -395,7 +395,7 @@ export function PlansAndShopScreen({
               </div>
               <div className="text-right">
                 <p className="text-[10.5px] text-[#FFE082]">
-                  {te ? 'SV Farms కమిషన్ (5–10%)' : 'SV Farms Commission'}
+                  {te ? 'KodiMitra కమిషన్ (5–10%)' : 'KodiMitra Commission'}
                 </p>
                 <p className="text-xl font-extrabold text-[#4ADE80] tabular-nums">
                   ₹{totalCommission.toLocaleString('en-IN')}

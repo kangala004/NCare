@@ -142,7 +142,9 @@ export function AdminApprovalScreen({
     setAuthError('');
     const cleanPin = pinInput.trim();
     if (cleanPin.length < 4) {
-      setAuthError('కనీసం 4 అంకెలు / అక్షరాల PIN నమోదు చేయండి.');
+      setAuthError(
+        te ? 'కనీసం 4 అంకెలు / అక్షరాల PIN నమోదు చేయండి.' : 'Enter a PIN with at least 4 characters.'
+      );
       return;
     }
 
@@ -150,7 +152,7 @@ export function AdminApprovalScreen({
     try {
       if (needsSetup) {
         if (cleanPin !== confirmPinInput.trim()) {
-          setAuthError('రెండు PIN లు ఒకేలా ఉండాలి / PINs do not match.');
+          setAuthError(te ? 'రెండు PIN లు ఒకేలా ఉండాలి.' : 'PINs do not match.');
           setAuthBusy(false);
           return;
         }
@@ -322,17 +324,17 @@ export function AdminApprovalScreen({
           <button
             type="button"
             onClick={onBack}
-            aria-label="Back"
+            aria-label={te ? 'వెనుకకు' : 'Back'}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#14532D]/20 bg-white text-[#14532D] shadow-xs"
           >
             <ArrowLeft className="h-5 w-5" />
           </button>
           <div>
             <h1 className="text-[18px] font-extrabold text-[#14532D]">
-              Admin Panel / అడ్మిన్ ప్యానెల్
+              {te ? 'అడ్మిన్ ప్యానెల్' : 'Admin Panel'}
             </h1>
             <p className="text-[11px] font-semibold text-[#16A34A]">
-              SV Farms — Only Admin Access / మీకు మాత్రమే
+              {te ? 'KodiMitra — అడ్మిన్ మాత్రమే' : 'KodiMitra — Admin Access Only'}
             </p>
           </div>
         </div>
@@ -344,26 +346,34 @@ export function AdminApprovalScreen({
 
           <h2 className="mt-3 text-center text-[18px] font-extrabold text-[#14532D]">
             {needsSetup
-              ? 'Secret Admin PIN సెట్ చేయండి'
-              : 'Admin Secret PIN Login'}
+              ? te ? 'రహస్య అడ్మిన్ PIN సెట్ చేయండి' : 'Set Secret Admin PIN'
+              : te ? 'అడ్మిన్ రహస్య PIN లాగిన్' : 'Admin Secret PIN Login'}
           </h2>
           <p className="mt-1 text-center text-[12px] font-semibold text-[#14532D]/75">
             {needsSetup
-              ? 'First-run setup: Set your secret PIN now (or set ADMIN_PIN in .env / Secrets anytime).'
+              ? te
+                ? 'మొదటి సారి సెటప్: మీ రహస్య PIN ను ఇప్పుడే సెట్ చేయండి.'
+                : 'First-run setup: Set your secret PIN now (or set ADMIN_PIN in .env / Secrets anytime).'
               : pinConfiguredInEnv
-                ? 'Enter the secret ADMIN_PIN configured in your environment.'
-                : 'Enter your secret Admin PIN / మీ రహస్య PIN నమోదు చేయండి.'}
+                ? te
+                  ? 'మీ సెట్టింగ్స్‌లో ఉన్న రహస్య ADMIN_PIN నమోదు చేయండి.'
+                  : 'Enter the secret ADMIN_PIN configured in your environment.'
+                : te
+                  ? 'మీ రహస్య అడ్మిన్ PIN నమోదు చేయండి.'
+                  : 'Enter your secret Admin PIN.'}
           </p>
 
           {statusLoading ? (
             <p className="mt-6 text-center text-xs font-bold text-[#16A34A]">
-              Checking security...
+              {te ? 'భద్రత తనిఖీ అవుతోంది...' : 'Checking security...'}
             </p>
           ) : (
             <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3">
               <label className="block space-y-1">
                 <span className="text-[11.5px] font-bold text-[#14532D]">
-                  {needsSetup ? 'New Secret PIN / కొత్త PIN' : 'Secret PIN / రహస్య PIN'}
+                  {needsSetup
+                    ? te ? 'కొత్త రహస్య PIN' : 'New Secret PIN'
+                    : te ? 'రహస్య PIN' : 'Secret PIN'}
                 </span>
                 <input
                   type="password"
@@ -379,7 +389,7 @@ export function AdminApprovalScreen({
               {needsSetup && (
                 <label className="block space-y-1">
                   <span className="text-[11.5px] font-bold text-[#14532D]">
-                    Confirm Secret PIN / మళ్లీ PIN
+                    {te ? 'రహస్య PIN మళ్లీ నమోదు చేయండి' : 'Confirm Secret PIN'}
                   </span>
                   <input
                     type="password"
@@ -407,10 +417,10 @@ export function AdminApprovalScreen({
                 <ShieldCheck className="h-4.5 w-4.5" />
                 <span>
                   {authBusy
-                    ? 'Verifying...'
+                    ? te ? 'తనిఖీ అవుతోంది...' : 'Verifying...'
                     : needsSetup
-                      ? 'Save PIN & Open Admin'
-                      : 'Unlock Admin Panel / తెరవండి'}
+                      ? te ? 'PIN సేవ్ చేసి తెరవండి' : 'Save PIN & Open Admin'
+                      : te ? 'అడ్మిన్ ప్యానెల్ తెరవండి' : 'Unlock Admin Panel'}
                 </span>
               </button>
             </form>
@@ -500,10 +510,10 @@ export function AdminApprovalScreen({
           </button>
           <div className="min-w-0">
             <h1 className="truncate text-[16.5px] font-extrabold leading-tight text-[#14532D]">
-              Admin Approval / అడ్మిన్ ప్యానెల్
+              {te ? 'అడ్మిన్ ఆమోద ప్యానెల్' : 'Admin Approval'}
             </h1>
             <p className="text-[10.5px] font-semibold text-[#16A34A]">
-              SV Farms Owner Verification ({stats.total})
+              {te ? `KodiMitra ఓనర్ ధృవీకరణ (${stats.total})` : `KodiMitra Owner Verification (${stats.total})`}
             </p>
           </div>
         </div>
@@ -514,7 +524,7 @@ export function AdminApprovalScreen({
           className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-xl border border-[#14532D]/25 bg-white px-2.5 text-[11px] font-extrabold text-[#14532D]"
         >
           <LogOut className="h-3.5 w-3.5" />
-          <span>Lock</span>
+          <span>{te ? 'లాక్' : 'Lock'}</span>
         </button>
       </header>
 
@@ -540,9 +550,8 @@ export function AdminApprovalScreen({
                 }`}
               >
                 <div className="min-w-0">
-                  <p className="truncate text-[11px] font-extrabold">{card.labelEn}</p>
-                  <p className={`truncate text-[9.5px] font-semibold ${active ? 'opacity-90' : 'text-[#14532D]/70'}`}>
-                    {card.labelTe}
+                  <p className="truncate text-[11px] font-extrabold">
+                    {te ? card.labelTe : card.labelEn}
                   </p>
                   <p className="mt-1 text-[20px] font-extrabold leading-none tabular-nums">
                     {card.count}
@@ -561,14 +570,16 @@ export function AdminApprovalScreen({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Owner Name, Village, Mobile / పేరు, ఊరు, నంబర్..."
+            placeholder={
+              te ? 'పేరు, ఊరు, నంబర్ వెతకండి...' : 'Search Owner Name, Village, Mobile...'
+            }
             className="h-11 w-full rounded-xl border border-[#14532D]/20 bg-white pl-9 pr-9 text-[12.5px] font-semibold text-[#14532D]"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              aria-label="Clear search"
+              aria-label={te ? 'సెర్చ్ క్లియర్ చేయండి' : 'Clear search'}
               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#14532D]/60"
             >
               <X className="h-4 w-4" />
@@ -579,15 +590,12 @@ export function AdminApprovalScreen({
         {/* Listings */}
         {loadingList ? (
           <div className="rounded-2xl border border-[#14532D]/15 bg-white p-6 text-center text-[12.5px] font-bold text-[#14532D]">
-            Loading owner listings...
+            {te ? 'ఓనర్ లిస్టింగ్‌లు లోడ్ అవుతున్నాయి...' : 'Loading owner listings...'}
           </div>
         ) : filteredListings.length === 0 ? (
           <div className="rounded-2xl border border-[#14532D]/15 bg-white p-6 text-center">
             <p className="text-[13px] font-extrabold text-[#14532D]">
-              ఈ విభాగంలో లిస్టింగ్‌లు లేవు
-            </p>
-            <p className="mt-0.5 text-[11.5px] font-semibold text-[#14532D]/70">
-              No owner listings in this filter.
+              {te ? 'ఈ విభాగంలో లిస్టింగ్‌లు లేవు' : 'No owner listings in this filter.'}
             </p>
           </div>
         ) : (
@@ -625,7 +633,15 @@ export function AdminApprovalScreen({
                                 : 'bg-[#F97316]'
                         }`}
                       >
-                        {item.blocked ? 'BLOCKED' : item.status.toUpperCase()}
+                        {item.blocked
+                          ? te ? 'దాచబడింది' : 'BLOCKED'
+                          : te
+                            ? item.status === 'approved'
+                              ? 'ఆమోదం'
+                              : item.status === 'rejected'
+                                ? 'తిరస్కరణ'
+                                : 'పెండింగ్'
+                            : item.status.toUpperCase()}
                       </span>
                     </div>
                     <p className="truncate text-[12px] font-bold text-[#16A34A]">
@@ -642,10 +658,12 @@ export function AdminApprovalScreen({
                       📞 {item.mobile} · WA {item.whatsapp}
                     </p>
                     <p className="text-[11.5px] font-extrabold text-[#F97316] tabular-nums">
-                      కోడి ₹{item.liveChickenPricePerKg}/kg · గుడ్డు ₹{item.eggPricePerPiece}
+                      {te
+                        ? `కోడి ₹${item.liveChickenPricePerKg}/కిలో · గుడ్డు ₹${item.eggPricePerPiece}`
+                        : `Chicken ₹${item.liveChickenPricePerKg}/kg · Egg ₹${item.eggPricePerPiece}`}
                     </p>
                     <p className="text-[10px] font-semibold text-[#14532D]/65">
-                      Submitted: {formatDateTimeLabel(item.submittedAt, te)}
+                      {te ? 'సమర్పించింది' : 'Submitted'}: {formatDateTimeLabel(item.submittedAt, te)}
                     </p>
                   </div>
                 </button>
@@ -662,7 +680,7 @@ export function AdminApprovalScreen({
                   <a
                     href={buildOwnerWhatsAppUrl(
                       item.whatsapp,
-                      `నమస్కారం ${item.ownerName}, మీ SV Farms (${item.farmName}) లిస్టింగ్ గురించి.`
+                      `నమస్కారం ${item.ownerName}, మీ KodiMitra (${item.farmName}) లిస్టింగ్ గురించి.`
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
@@ -742,44 +760,57 @@ export function AdminApprovalScreen({
 
             {/* Full Details Card */}
             <div className="mt-3 space-y-1.5 rounded-2xl border border-[#14532D]/15 bg-white p-3.5 text-[12px] font-semibold text-[#14532D]">
-              <p><strong>Mobile:</strong> {selectedOwner.mobile}</p>
+              <p><strong>{te ? 'మొబైల్:' : 'Mobile:'}</strong> {selectedOwner.mobile}</p>
               <p><strong>WhatsApp:</strong> {selectedOwner.whatsapp}</p>
               <p>
-                <strong>Address:</strong> {selectedOwner.village}
+                <strong>{te ? 'చిరునామా:' : 'Address:'}</strong> {selectedOwner.village}
                 {selectedOwner.town ? `, ${selectedOwner.town}` : ''}, {selectedOwner.district}
               </p>
               <p>
-                <strong>Live Chicken:</strong> ₹{selectedOwner.liveChickenPricePerKg} / kg
+                <strong>{te ? 'లైవ్ కోడి:' : 'Live Chicken:'}</strong> ₹{selectedOwner.liveChickenPricePerKg} / kg
               </p>
               <p>
-                <strong>Egg Price:</strong> ₹{selectedOwner.eggPricePerPiece}/pc · ₹
-                {selectedOwner.eggPricePerDozen}/dozen
+                <strong>{te ? 'గుడ్డు ధర:' : 'Egg Price:'}</strong> ₹{selectedOwner.eggPricePerPiece}/{te ? 'గుడ్డు' : 'pc'} · ₹
+                {selectedOwner.eggPricePerDozen}/{te ? 'డజను' : 'dozen'}
               </p>
               <p>
-                <strong>Chicks:</strong>{' '}
+                <strong>{te ? 'కోడి పిల్లలు:' : 'Chicks:'}</strong>{' '}
                 {selectedOwner.chicksAvailable
-                  ? `Yes (₹${selectedOwner.chicksPrice}/chick)`
+                  ? te
+                    ? `అందుబాటులో ఉన్నాయి (₹${selectedOwner.chicksPrice}/పిల్ల)`
+                    : `Yes (₹${selectedOwner.chicksPrice}/chick)`
+                  : te
+                  ? 'లేవు'
                   : 'No'}
               </p>
-              <p><strong>Total Birds:</strong> {selectedOwner.totalBirds}</p>
+              <p><strong>{te ? 'మొత్తం కోళ్లు:' : 'Total Birds:'}</strong> {selectedOwner.totalBirds}</p>
               <p>
-                <strong>Available Time:</strong>{' '}
-                {AVAILABLE_TIME_LABELS[selectedOwner.availableTime].en} /{' '}
-                {AVAILABLE_TIME_LABELS[selectedOwner.availableTime].te}
+                <strong>{te ? 'అందుబాటులో ఉండే సమయం:' : 'Available Time:'}</strong>{' '}
+                {te
+                  ? AVAILABLE_TIME_LABELS[selectedOwner.availableTime].te
+                  : AVAILABLE_TIME_LABELS[selectedOwner.availableTime].en}
               </p>
-              <p><strong>Submitted:</strong> {formatDateTimeLabel(selectedOwner.submittedAt, te)}</p>
+              <p>
+                <strong>{te ? 'సమర్పించింది:' : 'Submitted:'}</strong>{' '}
+                {formatDateTimeLabel(selectedOwner.submittedAt, te)}
+              </p>
               {selectedOwner.approvedAt && (
-                <p><strong>Approved:</strong> {formatDateTimeLabel(selectedOwner.approvedAt, te)}</p>
+                <p>
+                  <strong>{te ? 'ఆమోదించింది:' : 'Approved:'}</strong>{' '}
+                  {formatDateTimeLabel(selectedOwner.approvedAt, te)}
+                </p>
               )}
               {selectedOwner.trialExpiryDate && (
                 <p className="text-[#F97316]">
-                  <strong>Trial Expiry:</strong> {formatDateOnly(selectedOwner.trialExpiryDate, te)}{' '}
-                  ({selectedOwner.planType.toUpperCase()})
+                  <strong>{te ? 'ట్రయల్ గడువు:' : 'Trial Expiry:'}</strong>{' '}
+                  {formatDateOnly(selectedOwner.trialExpiryDate, te)} (
+                  {selectedOwner.planType.toUpperCase()})
                 </p>
               )}
               {selectedOwner.rejectReason && (
                 <p className="text-[#B91C1C]">
-                  <strong>Reject Reason:</strong> {selectedOwner.rejectReason}{' '}
+                  <strong>{te ? 'తిరస్కరణ కారణం:' : 'Reject Reason:'}</strong>{' '}
+                  {selectedOwner.rejectReason}{' '}
                   {selectedOwner.rejectNote ? `— ${selectedOwner.rejectNote}` : ''}
                 </p>
               )}
@@ -788,7 +819,7 @@ export function AdminApprovalScreen({
             {/* Location Map */}
             <div className="mt-3">
               <p className="mb-1.5 text-[12px] font-extrabold text-[#14532D]">
-                Farm Location Map / లొకేషన్ మ్యాప్
+                {te ? 'ఫామ్ లొకేషన్ మ్యాప్' : 'Farm Location Map'}
               </p>
               <LocationPinPicker
                 value={selectedOwner.locationPin}
@@ -807,19 +838,21 @@ export function AdminApprovalScreen({
                 className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#14532D]/25 bg-white text-[12px] font-extrabold text-[#14532D]"
               >
                 <Phone className="h-4 w-4" />
-                <span>Call Owner</span>
+                <span>{te ? 'ఓనర్‌కి కాల్' : 'Call Owner'}</span>
               </a>
               <a
                 href={buildOwnerWhatsAppUrl(
                   selectedOwner.whatsapp,
-                  `నమస్కారం ${selectedOwner.ownerName}, SV Farms Admin నుండి.`
+                  te
+                    ? `నమస్కారం ${selectedOwner.ownerName}, KodiMitra Admin నుండి.`
+                    : `Hello ${selectedOwner.ownerName}, regarding your KodiMitra listing.`
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#16A34A]/15 text-[12px] font-extrabold text-[#14532D]"
               >
                 <MessageCircle className="h-4 w-4 text-[#16A34A]" />
-                <span>WhatsApp Owner</span>
+                <span>{te ? 'WhatsApp ఓనర్' : 'WhatsApp Owner'}</span>
               </a>
 
               <button
@@ -828,7 +861,7 @@ export function AdminApprovalScreen({
                 onClick={() => void handleApprove(selectedOwner)}
                 className="min-h-[44px] rounded-xl bg-[#16A34A] text-[12.5px] font-extrabold text-[#FFFDF0]"
               >
-                APPROVE / ఆమోదించు
+                {te ? 'ఆమోదించు' : 'APPROVE'}
               </button>
               <button
                 type="button"
@@ -840,7 +873,7 @@ export function AdminApprovalScreen({
                 }}
                 className="min-h-[44px] rounded-xl bg-[#DC2626] text-[12.5px] font-extrabold text-[#FFFDF0]"
               >
-                REJECT / తిరస్కరించు
+                {te ? 'తిరస్కరించు' : 'REJECT'}
               </button>
 
               {selectedOwner.status === 'approved' && (
@@ -851,7 +884,11 @@ export function AdminApprovalScreen({
                     className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border border-[#14532D]/25 bg-white text-[11.5px] font-extrabold text-[#14532D]"
                   >
                     {selectedOwner.blocked ? <Eye className="h-4 w-4" /> : <Ban className="h-4 w-4" />}
-                    <span>{selectedOwner.blocked ? 'Unhide / Show' : 'Hide / Block'}</span>
+                    <span>
+                      {selectedOwner.blocked
+                        ? te ? 'మళ్లీ చూపించు' : 'Unhide / Show'
+                        : te ? 'దాచు / బ్లాక్' : 'Hide / Block'}
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -860,7 +897,9 @@ export function AdminApprovalScreen({
                   >
                     <Crown className="h-4 w-4" />
                     <span>
-                      {selectedOwner.planType === 'paid' ? 'Set Trial' : 'Mark Paid'}
+                      {selectedOwner.planType === 'paid'
+                        ? te ? 'ట్రయల్‌లో ఉంచు' : 'Set Trial'
+                        : te ? 'పెయిడ్‌గా మార్చు' : 'Mark Paid'}
                     </span>
                   </button>
                 </>
@@ -876,7 +915,7 @@ export function AdminApprovalScreen({
                   className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#DC2626] px-3 text-[11px] font-extrabold text-[#FFFDF0]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>Confirm Delete</span>
+                  <span>{te ? 'తొలగింపు నిర్ధారించు' : 'Confirm Delete'}</span>
                 </button>
               ) : (
                 <button
@@ -885,7 +924,7 @@ export function AdminApprovalScreen({
                   className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#B91C1C]/30 bg-white px-3 text-[11px] font-bold text-[#B91C1C]"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  <span>Delete Listing</span>
+                  <span>{te ? 'లిస్టింగ్ తొలగించు' : 'Delete Listing'}</span>
                 </button>
               )}
             </div>
@@ -904,7 +943,7 @@ export function AdminApprovalScreen({
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-[16px] font-extrabold text-[#14532D]">
-              Reject Reason / తిరస్కరణ కారణం
+              {te ? 'తిరస్కరణ కారణం' : 'Reject Reason'}
             </h3>
             <p className="mt-0.5 text-[11.5px] font-semibold text-[#14532D]/75">
               {rejectTarget.farmName} ({rejectTarget.ownerName})
@@ -924,10 +963,7 @@ export function AdminApprovalScreen({
                         : 'border-[#14532D]/20 bg-white text-[#14532D]'
                     }`}
                   >
-                    <span>{r.value}</span>
-                    <span className={`text-[10.5px] ${selected ? 'opacity-90' : 'text-[#14532D]/70'}`}>
-                      {r.te}
-                    </span>
+                    <span>{te ? r.te : r.value}</span>
                   </button>
                 );
               })}
@@ -937,7 +973,7 @@ export function AdminApprovalScreen({
               rows={2}
               value={rejectNote}
               onChange={(e) => setRejectNote(e.target.value)}
-              placeholder="Optional note / అదనపు వివరణ..."
+              placeholder={te ? 'అదనపు వివరణ (ఐచ్ఛికం)...' : 'Optional note...'}
               className="mt-3 w-full rounded-xl border border-[#14532D]/20 bg-white p-2.5 text-[12px] font-semibold text-[#14532D]"
             />
 
@@ -947,14 +983,14 @@ export function AdminApprovalScreen({
                 onClick={() => setRejectTarget(null)}
                 className="min-h-[42px] rounded-xl border border-[#14532D]/25 bg-white text-[12.5px] font-extrabold text-[#14532D]"
               >
-                Cancel
+                {te ? 'రద్దు' : 'Cancel'}
               </button>
               <button
                 type="button"
                 onClick={() => void handleConfirmReject()}
                 className="min-h-[42px] rounded-xl bg-[#DC2626] text-[12.5px] font-extrabold text-[#FFFDF0]"
               >
-                Confirm Reject
+                {te ? 'తిరస్కరించు' : 'Confirm Reject'}
               </button>
             </div>
           </div>

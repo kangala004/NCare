@@ -15,13 +15,18 @@ import {
   Syringe,
 } from 'lucide-react';
 import { ASSETS } from '../../data/ncareData';
+import type { Language } from '../../types';
 import { DiseaseGuideScreen } from './DiseaseGuideScreen';
 import { DosageCalculatorScreen } from './DosageCalculatorScreen';
+import { EggMeatSafetyScreen } from './EggMeatSafetyScreen';
 import { HealthDashboardScreen } from './HealthDashboardScreen';
+import { HealthRemindersScreen } from './HealthRemindersScreen';
 import { HomeRemediesScreen } from './HomeRemediesScreen';
 import { MedicineGuideScreen } from './MedicineGuideScreen';
 import { RoosterLogo } from './RoosterLogo';
+import { TreatmentRecordsScreen } from './TreatmentRecordsScreen';
 import { VaccinationHealthScreen } from './VaccinationHealthScreen';
+import { VetConnectScreen } from './VetConnectScreen';
 
 export type PoultryHealthModuleId =
   | 'health-dashboard'
@@ -139,14 +144,18 @@ export const POULTRY_HEALTH_MODULES: PoultryHealthModuleItem[] = [
 ];
 
 interface PoultryHealthModulesScreenProps {
+  language: Language;
   onBack: () => void;
   onSelectModule: (moduleId: PoultryHealthModuleId) => void;
 }
 
 export function PoultryHealthModulesScreen({
+  language,
   onBack,
   onSelectModule,
 }: PoultryHealthModulesScreenProps) {
+  const te = language === 'te';
+
   return (
     <div className="relative min-h-[calc(100vh-140px)] overflow-hidden rounded-[24px] bg-[#FFFDF0] px-1 pb-6 pt-1">
       {/* Decorative soft corner washes matching reference image (4-color palette only) */}
@@ -167,20 +176,21 @@ export function PoultryHealthModulesScreen({
           className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#14532D]/15 bg-[#FFFDF0] px-3 text-xs font-extrabold text-[#14532D] shadow-xs active:scale-[0.98]"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          <span>Back / వెనుకకు</span>
+          <span>{te ? 'వెనుకకు' : 'Back'}</span>
         </button>
       </div>
 
-      {/* Centered SV Farms Logo Header */}
+      {/* Centered KodiMitra Logo Header */}
       <div className="relative z-10 mt-2 flex flex-col items-center justify-center text-center">
         <div className="flex items-center gap-2.5">
           <RoosterLogo size={50} />
           <div className="text-left">
-            <p className="text-[28px] font-extrabold leading-none tracking-tight text-[#14532D]">
-              SV Farms
+            <p className="text-[28px] font-extrabold leading-none tracking-tight">
+              <span className="text-[#0B4D2E]">Kodi</span>
+              <span className="text-[#F97316]">Mitra</span>
             </p>
             <p className="mt-1 text-[10px] font-bold tracking-[0.22em] text-[#14532D]/80">
-              NATTU KODI CARE
+              {te ? 'నాటుకోడి కేర్' : 'NATTU KODI CARE'}
             </p>
           </div>
         </div>
@@ -195,13 +205,20 @@ export function PoultryHealthModulesScreen({
           className="pointer-events-none absolute -right-4 bottom-0 h-20 w-20 select-none object-contain opacity-20"
         />
         <h1 className="text-[26px] font-extrabold leading-[1.14] tracking-tight text-[#14532D]">
-          Poultry Health
-          <br />
-          <span className="text-[#F97316]">&amp;</span> Veterinary Care
+          {te ? (
+            <>
+              కోళ్ల ఆరోగ్యం
+              <br />
+              <span className="text-[#F97316]">&amp;</span> పశువైద్య సంరక్షణ
+            </>
+          ) : (
+            <>
+              Poultry Health
+              <br />
+              <span className="text-[#F97316]">&amp;</span> Veterinary Care
+            </>
+          )}
         </h1>
-        <p className="mt-1.5 text-[15px] font-bold leading-snug text-[#F97316]">
-          కోళ్ల ఆరోగ్యం &amp; పశువైద్య సంరక్షణ
-        </p>
 
         {/* Subtle Leaf Divider */}
         <div className="mt-2.5 flex items-center gap-2" aria-hidden="true">
@@ -234,10 +251,7 @@ export function PoultryHealthModulesScreen({
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-[12.5px] font-extrabold leading-tight text-[#14532D]">
-                  {mod.titleEn}
-                </p>
-                <p className="mt-0.5 text-[10.5px] font-semibold leading-tight text-[#14532D]/75">
-                  {mod.titleTe}
+                  {te ? mod.titleTe : mod.titleEn}
                 </p>
               </div>
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[#14532D]/35" />
@@ -248,13 +262,16 @@ export function PoultryHealthModulesScreen({
 
       {/* Subtle Brand Footer */}
       <p className="relative z-10 mt-5 text-center text-[9.5px] font-bold tracking-[0.2em] text-[#14532D]/55">
-        SV FARMS • NATIVE • NATURAL • TRUSTED
+        {te
+          ? 'KODIMITRA • నాటు • సహజం • నమ్మకం'
+          : 'KODIMITRA • NATIVE • NATURAL • TRUSTED'}
       </p>
     </div>
   );
 }
 
 interface PoultryHealthModuleDetailScreenProps {
+  language: Language;
   moduleId: PoultryHealthModuleId;
   onBack: () => void;
   onOpenMortality?: () => void;
@@ -264,6 +281,7 @@ interface PoultryHealthModuleDetailScreenProps {
 }
 
 export function PoultryHealthModuleDetailScreen({
+  language,
   moduleId,
   onBack,
   onOpenMortality,
@@ -271,9 +289,12 @@ export function PoultryHealthModuleDetailScreen({
   onOpenModule,
   onOpenScanner,
 }: PoultryHealthModuleDetailScreenProps) {
+  const te = language === 'te';
+
   if (moduleId === 'health-dashboard') {
     return (
       <HealthDashboardScreen
+        language={language}
         onBack={onBack}
         onAddDeathRecord={onOpenMortality}
         onVaccinationDone={onOpenVaccination}
@@ -282,12 +303,13 @@ export function PoultryHealthModuleDetailScreen({
   }
 
   if (moduleId === 'home-remedies') {
-    return <HomeRemediesScreen onBack={onBack} />;
+    return <HomeRemediesScreen language={language} onBack={onBack} />;
   }
 
   if (moduleId === 'medicine-guide') {
     return (
       <MedicineGuideScreen
+        language={language}
         onBack={onBack}
         onOpenDosageCalculator={() => onOpenModule?.('dosage-calculator')}
       />
@@ -295,12 +317,13 @@ export function PoultryHealthModuleDetailScreen({
   }
 
   if (moduleId === 'vaccination') {
-    return <VaccinationHealthScreen onBack={onBack} />;
+    return <VaccinationHealthScreen language={language} onBack={onBack} />;
   }
 
   if (moduleId === 'disease-guide') {
     return (
       <DiseaseGuideScreen
+        language={language}
         onBack={onBack}
         onOpenMedicineGuide={() => onOpenModule?.('medicine-guide')}
         onOpenHomeRemedies={() => onOpenModule?.('home-remedies')}
@@ -311,7 +334,29 @@ export function PoultryHealthModuleDetailScreen({
   }
 
   if (moduleId === 'dosage-calculator') {
-    return <DosageCalculatorScreen onBack={onBack} />;
+    return <DosageCalculatorScreen language={language} onBack={onBack} />;
+  }
+
+  if (moduleId === 'health-reminders') {
+    return <HealthRemindersScreen language={language} onBack={onBack} />;
+  }
+
+  if (moduleId === 'vet-connect') {
+    return <VetConnectScreen language={language} onBack={onBack} />;
+  }
+
+  if (moduleId === 'treatment-records') {
+    return <TreatmentRecordsScreen language={language} onBack={onBack} />;
+  }
+
+  if (moduleId === 'egg-meat-safety') {
+    return (
+      <EggMeatSafetyScreen
+        language={language}
+        onBack={onBack}
+        onOpenMedicineGuide={() => onOpenModule?.('medicine-guide')}
+      />
+    );
   }
 
   const mod =
@@ -327,7 +372,7 @@ export function PoultryHealthModuleDetailScreen({
         className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#14532D]/15 bg-[#FFFDF0] px-3 text-xs font-extrabold text-[#14532D] shadow-xs active:scale-[0.98]"
       >
         <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-        <span>Back / వెనుకకు</span>
+        <span>{te ? 'వెనుకకు' : 'Back'}</span>
       </button>
 
       <section className="rounded-[24px] border border-[#14532D]/12 bg-[#FFFDF0] p-6 text-center shadow-[0_6px_20px_rgba(20,83,45,0.08)]">
@@ -340,20 +385,16 @@ export function PoultryHealthModuleDetailScreen({
         </div>
 
         <h1 className="mt-4 text-[22px] font-extrabold leading-tight text-[#14532D]">
-          {mod.titleEn}
+          {te ? mod.titleTe : mod.titleEn}
         </h1>
-        <p className="mt-1 text-[16px] font-bold text-[#F97316]">{mod.titleTe}</p>
 
         <div className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#F97316] px-4 py-1.5 text-xs font-extrabold text-[#FFFDF0] shadow-xs">
           <Clock className="h-4 w-4" />
-          <span>Coming Soon / త్వరలో వస్తుంది</span>
+          <span>{te ? 'త్వరలో వస్తుంది' : 'Coming Soon'}</span>
         </div>
 
         <p className="mt-4 text-sm font-semibold leading-relaxed text-[#14532D]">
-          {mod.comingSoonEn}
-        </p>
-        <p className="mt-2 text-xs font-semibold leading-relaxed text-[#14532D]/75">
-          {mod.comingSoonTe}
+          {te ? mod.comingSoonTe : mod.comingSoonEn}
         </p>
 
         <button
@@ -362,7 +403,7 @@ export function PoultryHealthModuleDetailScreen({
           className="mt-6 inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] px-5 text-xs font-extrabold text-[#FFFDF0] shadow-sm active:scale-[0.98]"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span>All Health Modules / అన్ని మాడ్యూల్స్</span>
+          <span>{te ? 'అన్ని ఆరోగ్య మాడ్యూల్స్' : 'All Health Modules'}</span>
         </button>
       </section>
     </div>

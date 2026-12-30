@@ -542,8 +542,8 @@ export function AdDetailsScreen({
             const totalOffer = safeOffer * safeQty;
             const phoneDigits = ad.ownerPhone.replace(/\D/g, '').slice(-10);
             const offerMsg = te
-              ? `నమస్కారం ${ad.ownerName} గారు 🙏\nSV Farms మార్కెట్‌లో మీ ప్రకటన చూశాను: *${ad.titleTe}*\n• నా ఆఫర్ ధర: ₹${safeOffer} (${unit.te})\n• కావాల్సినవి: ${safeQty}\n• మొత్తం: *₹${totalOffer.toLocaleString('en-IN')}*\nఈ ధరకు ఇస్తారా? దయచేసి చెప్పండి.`
-              : `Namaskaram ${ad.ownerName} garu 🙏\nI saw your listing on SV Farms Market: *${ad.titleEn}*\n• My Offer: ₹${safeOffer} ${unit.en}\n• Quantity: ${safeQty}\n• Total: *₹${totalOffer.toLocaleString('en-IN')}*\nPlease let me know if available.`;
+              ? `నమస్కారం ${ad.ownerName} గారు 🙏\nKodiMitra మార్కెట్‌లో మీ ప్రకటన చూశాను: *${ad.titleTe}*\n• నా ఆఫర్ ధర: ₹${safeOffer} (${unit.te})\n• కావాల్సినవి: ${safeQty}\n• మొత్తం: *₹${totalOffer.toLocaleString('en-IN')}*\nఈ ధరకు ఇస్తారా? దయచేసి చెప్పండి.`
+              : `Namaskaram ${ad.ownerName} garu 🙏\nI saw your listing on KodiMitra Market: *${ad.titleEn}*\n• My Offer: ₹${safeOffer} ${unit.en}\n• Quantity: ${safeQty}\n• Total: *₹${totalOffer.toLocaleString('en-IN')}*\nPlease let me know if available.`;
             const offerHref = `https://wa.me/91${phoneDigits}?text=${encodeURIComponent(offerMsg)}`;
             return (
               <div className="mt-3 space-y-2.5 border-t border-[#F0E8D4] pt-3">

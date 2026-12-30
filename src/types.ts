@@ -16,6 +16,7 @@ export type ScreenId =
   | 'weight'
   | 'vet-locator'
   | 'plans-shop'
+  | 'upgrade-plan'
   | 'market'
   | 'ad-detail'
   | 'my-ads'

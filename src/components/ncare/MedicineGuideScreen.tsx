@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ComponentType } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -21,6 +21,8 @@ import {
   X,
   Zap,
 } from 'lucide-react';
+import type { Language } from '../../types';
+import { persistHealthKey } from '../../utils/healthSync';
 
 const SAVED_MEDICINES_KEY = 'sv_farms_saved_medicines_v1';
 
@@ -541,7 +543,7 @@ const MEDICINES: MedicineItem[] = [
     typeLabelTe: 'పురుగుల మందు',
     tone: 'orange',
     icon: Bug,
-    usedForShortEn: 'Worms / పురుగులు',
+    usedForShortEn: 'Worms',
     usedForShortTe: 'నులిపురుగులు, బద్దెపురుగులు',
     usedForDetailEn:
       'Broad-spectrum dewormer for roundworms, tapeworms, and common internal intestinal worms causing weight loss or poor egg laying.',
@@ -980,26 +982,45 @@ function loadSavedIds(): string[] {
 }
 
 interface MedicineGuideScreenProps {
+  language: Language;
   onBack: () => void;
   onOpenDosageCalculator?: () => void;
 }
 
 export function MedicineGuideScreen({
+  language,
   onBack,
   onOpenDosageCalculator,
 }: MedicineGuideScreenProps) {
+  const te = language === 'te';
   const [searchText, setSearchText] = useState('');
   const [activeCategory, setActiveCategory] = useState<MedicineCategoryKey>('all');
   const [savedIds, setSavedIds] = useState<string[]>(() => loadSavedIds());
   const [selectedMedicine, setSelectedMedicine] = useState<MedicineItem | null>(null);
   const [toast, setToast] = useState('');
 
+  const didMountRef = useRef(false);
+  const skipPersistRef = useRef(false);
+
   useEffect(() => {
-    try {
-      window.localStorage.setItem(SAVED_MEDICINES_KEY, JSON.stringify(savedIds));
-    } catch {
-      // ignore storage errors
+    const onSynced = () => {
+      skipPersistRef.current = true;
+      setSavedIds(loadSavedIds());
+    };
+    window.addEventListener('svfarms-health-synced', onSynced);
+    return () => window.removeEventListener('svfarms-health-synced', onSynced);
+  }, []);
+
+  useEffect(() => {
+    if (!didMountRef.current) {
+      didMountRef.current = true;
+      return;
     }
+    if (skipPersistRef.current) {
+      skipPersistRef.current = false;
+      return;
+    }
+    persistHealthKey('sv_farms_saved_medicines_v1', savedIds);
   }, [savedIds]);
 
   const showToast = (msg: string) => {
@@ -1013,8 +1034,12 @@ export function MedicineGuideScreen({
       const next = exists ? prev.filter((item) => item !== id) : [id, ...prev];
       showToast(
         exists
-          ? 'Removed from Saved / సేవ్ నుండి తొలగించబడింది'
-          : 'Medicine Saved / మందు సేవ్ అయింది'
+          ? te
+            ? 'సేవ్ నుండి తొలగించబడింది'
+            : 'Removed from Saved'
+          : te
+            ? 'మందు సేవ్ అయింది'
+            : 'Medicine Saved'
       );
       return next;
     });
@@ -1025,7 +1050,7 @@ export function MedicineGuideScreen({
       onOpenDosageCalculator();
       return;
     }
-    showToast('Dosage Calculator coming soon / త్వరలో వస్తుంది');
+    showToast(te ? 'మోతాదు క్యాలిక్యులేటర్ త్వరలో వస్తుంది' : 'Dosage Calculator coming soon');
   };
 
   const filteredMedicines = useMemo(() => {
@@ -1064,14 +1089,13 @@ export function MedicineGuideScreen({
           className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-xl border border-[#0B4D2E]/20 bg-white px-3 text-xs font-extrabold text-[#0B4D2E] shadow-xs active:scale-[0.98]"
         >
           <ArrowLeft className="h-4 w-4" strokeWidth={2.5} />
-          <span>Back / వెనుకకు</span>
+          <span>{te ? 'వెనుకకు' : 'Back'}</span>
         </button>
 
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-            Medicine Guide
+            {te ? 'మందుల సమాచారం' : 'Medicine Guide'}
           </h1>
-          <p className="truncate text-[12px] font-bold text-[#F97316]">మందుల సమాచారం</p>
         </div>
       </div>
 
@@ -1079,16 +1103,11 @@ export function MedicineGuideScreen({
       <section className="rounded-[18px] border border-[#F97316]/35 border-l-[5px] border-l-[#DC2626] bg-[#FFF7ED] p-3.5 shadow-xs">
         <div className="flex items-start gap-2.5">
           <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" />
-          <div className="space-y-1 text-[11.5px] font-bold leading-snug text-[#991B1B]">
-            <p>
-              Do not give medicine without Vet advice. Wrong dose can kill birds. This guide is
-              information only.
-            </p>
-            <p className="text-[11px] text-[#7F1D1D]">
-              పశువైద్యుడి సలహా లేకుండా మందు ఇవ్వకండి. తప్పు మోతాదు కోళ్లను చంపుతుంది. ఇది
-              సమాచారం కోసం మాత్రమే.
-            </p>
-          </div>
+          <p className="text-[11.5px] font-bold leading-snug text-[#991B1B]">
+            {te
+              ? 'పశువైద్యుడి సలహా లేకుండా మందు ఇవ్వకండి. తప్పు మోతాదు కోళ్లను చంపుతుంది. ఇది సమాచారం కోసం మాత్రమే.'
+              : 'Do not give medicine without Vet advice. Wrong dose can kill birds. This guide is information only.'}
+          </p>
         </div>
       </section>
 
@@ -1099,14 +1118,14 @@ export function MedicineGuideScreen({
           type="text"
           value={searchText}
           onChange={(e) => setSearchText(e.target.value)}
-          placeholder="Search medicine / మందు వెతకండి"
+          placeholder={te ? 'మందు వెతకండి' : 'Search medicine'}
           className="min-h-[46px] w-full rounded-2xl border border-[#0B4D2E]/15 bg-white pl-10 pr-9 text-sm font-bold text-[#0B4D2E] shadow-xs placeholder:font-semibold placeholder:text-[#4B5C50]/65 focus:border-[#F97316] focus:outline-none"
         />
         {searchText && (
           <button
             type="button"
             onClick={() => setSearchText('')}
-            aria-label="Clear search"
+            aria-label={te ? 'శోధన క్లియర్ చేయండి' : 'Clear search'}
             className="absolute right-3 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full bg-[#0B4D2E]/10 text-[#0B4D2E]"
           >
             <X className="h-3.5 w-3.5" />
@@ -1114,7 +1133,7 @@ export function MedicineGuideScreen({
         )}
       </div>
 
-      {/* Filter Chips (Telugu below English) */}
+      {/* Filter Chips */}
       <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {FILTER_CHIPS.map((chip) => {
           const active = activeCategory === chip.key;
@@ -1124,7 +1143,7 @@ export function MedicineGuideScreen({
               key={chip.key}
               type="button"
               onClick={() => setActiveCategory(chip.key)}
-              className={`flex shrink-0 flex-col items-center justify-center rounded-2xl border px-3 py-1.5 text-center transition-colors ${
+              className={`shrink-0 rounded-2xl border px-3.5 py-2 text-center transition-colors ${
                 active
                   ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white shadow-xs'
                   : 'border-[#0B4D2E]/15 bg-white text-[#0B4D2E]'
@@ -1134,15 +1153,8 @@ export function MedicineGuideScreen({
                 {isSavedChip && (
                   <Bookmark className="h-3 w-3" fill={active ? '#F97316' : 'none'} />
                 )}
-                {chip.en}
+                {te ? chip.te : chip.en}
                 {isSavedChip && savedIds.length > 0 ? ` (${savedIds.length})` : ''}
-              </span>
-              <span
-                className={`mt-0.5 text-[9.5px] font-semibold leading-tight ${
-                  active ? 'text-[#FFFDF0]/90' : 'text-[#4B5C50]'
-                }`}
-              >
-                {chip.te}
               </span>
             </button>
           );
@@ -1156,13 +1168,21 @@ export function MedicineGuideScreen({
             <Bookmark className="mx-auto h-8 w-8 text-[#0B4D2E]/35" />
             <p className="mt-2 text-sm font-extrabold text-[#0B4D2E]">
               {activeCategory === 'saved'
-                ? 'No saved medicines yet'
-                : 'No matching medicines found'}
+                ? te
+                  ? 'ఇంకా ఏ మందును సేవ్ చేయలేదు'
+                  : 'No saved medicines yet'
+                : te
+                  ? 'సరైన మందు కనుగొనబడలేదు'
+                  : 'No matching medicines found'}
             </p>
             <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
               {activeCategory === 'saved'
-                ? 'ఇంకా ఏ మందును సేవ్ చేయలేదు. బుక్‌మార్క్ ఐకాన్ నొక్కి సేవ్ చేయండి.'
-                : 'సరైన మందు కనుగొనబడలేదు. వేరే పేరు లేదా సమస్యతో వెతకండి.'}
+                ? te
+                  ? 'బుక్‌మార్క్ ఐకాన్ నొక్కి సేవ్ చేయండి.'
+                  : 'Tap the bookmark icon to save medicines.'
+                : te
+                  ? 'వేరే పేరు లేదా సమస్యతో వెతకండి.'
+                  : 'Try searching by another name or symptom.'}
             </p>
           </div>
         ) : (
@@ -1191,10 +1211,7 @@ export function MedicineGuideScreen({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-[14px] font-extrabold leading-tight text-[#0B4D2E]">
-                      {med.genericNameEn}
-                    </p>
-                    <p className="truncate text-[11.5px] font-bold text-[#F97316]">
-                      {med.genericNameTe}
+                      {te ? med.genericNameTe : med.genericNameEn}
                     </p>
                     <div className="mt-1 flex flex-wrap items-center gap-1.5">
                       <span
@@ -1204,15 +1221,12 @@ export function MedicineGuideScreen({
                             : 'bg-[#ECFDF3] text-[#0B4D2E] border border-[#16A34A]/30'
                         }`}
                       >
-                        {med.typeLabelEn}
+                        {te ? med.typeLabelTe : med.typeLabelEn}
                       </span>
-                      <span className="truncate text-[10px] font-bold text-[#4B5C50]">
-                        {med.usedForShortEn}
+                      <span className="truncate text-[10.5px] font-bold text-[#4B5C50]">
+                        {te ? med.usedForShortTe : med.usedForShortEn}
                       </span>
                     </div>
-                    <p className="mt-0.5 truncate text-[10px] font-semibold text-[#4B5C50]/85">
-                      {med.usedForShortTe}
-                    </p>
                   </div>
                 </button>
 
@@ -1220,7 +1234,15 @@ export function MedicineGuideScreen({
                   <button
                     type="button"
                     onClick={() => toggleSave(med.id)}
-                    aria-label={isSaved ? 'Remove saved medicine' : 'Save medicine'}
+                    aria-label={
+                      isSaved
+                        ? te
+                          ? 'సేవ్ నుండి తీసివేయండి'
+                          : 'Remove saved medicine'
+                        : te
+                          ? 'మందు సేవ్ చేయండి'
+                          : 'Save medicine'
+                    }
                     className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
                       isSaved
                         ? 'border-[#F97316] bg-[#FFF7ED] text-[#F97316]'
@@ -1235,7 +1257,7 @@ export function MedicineGuideScreen({
                     onClick={() => setSelectedMedicine(med)}
                     className="inline-flex items-center gap-0.5 text-[10.5px] font-extrabold text-[#0B4D2E]"
                   >
-                    <span>View / చూడండి</span>
+                    <span>{te ? 'చూడండి' : 'View'}</span>
                     <ChevronRight className="h-3.5 w-3.5" />
                   </button>
                 </div>
@@ -1276,27 +1298,24 @@ export function MedicineGuideScreen({
                           : 'bg-[#0B4D2E] text-white'
                       }`}
                     >
-                      {selectedMedicine.typeLabelEn} / {selectedMedicine.typeLabelTe}
+                      {te ? selectedMedicine.typeLabelTe : selectedMedicine.typeLabelEn}
                     </span>
                     {selectedMedicine.rxOnly && (
                       <span className="rounded-full bg-[#FEF2F2] px-2 py-0.5 text-[9.5px] font-extrabold text-[#B91C1C] border border-[#DC2626]/30">
-                        Vet Advice / వెట్ సలహా
+                        {te ? 'వెట్ సలహా' : 'Vet Advice'}
                       </span>
                     )}
                   </div>
                   <h2 className="mt-1 text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-                    {selectedMedicine.genericNameEn}
+                    {te ? selectedMedicine.genericNameTe : selectedMedicine.genericNameEn}
                   </h2>
-                  <p className="text-[13.5px] font-bold text-[#F97316]">
-                    {selectedMedicine.genericNameTe}
-                  </p>
                 </div>
               </div>
 
               <button
                 type="button"
                 onClick={() => setSelectedMedicine(null)}
-                aria-label="Close detail"
+                aria-label={te ? 'మూసివేయి' : 'Close detail'}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-[#0B4D2E] shadow-xs"
               >
                 <X className="h-5 w-5" />
@@ -1307,7 +1326,7 @@ export function MedicineGuideScreen({
               {/* Brand Examples Note */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white px-3 py-2 text-[11px]">
                 <span className="font-extrabold text-[#0B4D2E]">
-                  Brand examples / ఉదాహరణ బ్రాండ్‌లు:{' '}
+                  {te ? 'ఉదాహరణ బ్రాండ్‌లు: ' : 'Brand examples: '}
                 </span>
                 <span className="font-semibold text-[#4B5C50]">
                   {selectedMedicine.brandExamples}
@@ -1317,32 +1336,27 @@ export function MedicineGuideScreen({
               {/* Used For */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#F97316]">
-                  Used For / దేనికి వాడతారు
+                  {te ? 'దేనికి వాడతారు' : 'Used For'}
                 </p>
                 <p className="mt-1 text-[12.5px] font-extrabold text-[#0B4D2E]">
-                  {selectedMedicine.usedForShortEn} · {selectedMedicine.usedForShortTe}
+                  {te ? selectedMedicine.usedForShortTe : selectedMedicine.usedForShortEn}
                 </p>
                 <p className="mt-1 text-[11.5px] font-semibold text-[#4B5C50]">
-                  {selectedMedicine.usedForDetailEn}
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-                  {selectedMedicine.usedForDetailTe}
+                  {te ? selectedMedicine.usedForDetailTe : selectedMedicine.usedForDetailEn}
                 </p>
               </div>
 
               {/* Form & Pack Sizes */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="text-[12px] font-extrabold text-[#0B4D2E]">
-                  Form &amp; Pack Sizes / రూపం &amp; ప్యాక్ సైజులు
+                  {te ? 'రూపం & ప్యాక్ సైజులు' : 'Form & Pack Sizes'}
                 </p>
                 <p className="mt-1 text-[11.5px] font-bold text-[#0B4D2E]">
-                  {selectedMedicine.formEn}
-                </p>
-                <p className="text-[11px] font-semibold text-[#4B5C50]">
-                  {selectedMedicine.formTe}
+                  {te ? selectedMedicine.formTe : selectedMedicine.formEn}
                 </p>
                 <p className="mt-1.5 inline-block rounded-xl bg-[#FFFDF0] px-2.5 py-1 text-[10.5px] font-extrabold text-[#0B4D2E] border border-[#0B4D2E]/12">
-                  Packs: {selectedMedicine.packSizes}
+                  {te ? 'ప్యాక్‌లు: ' : 'Packs: '}
+                  {selectedMedicine.packSizes}
                 </p>
               </div>
 
@@ -1350,36 +1364,34 @@ export function MedicineGuideScreen({
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <div className="flex items-center gap-1.5 text-[12px] font-extrabold text-[#0B4D2E]">
                   <HeartPulse className="h-4 w-4 text-[#F97316]" />
-                  <span>Dosage / మోతాదు</span>
+                  <span>{te ? 'మోతాదు' : 'Dosage'}</span>
                 </div>
                 <p className="mt-1 rounded-xl bg-[#FFF7ED] px-2.5 py-1.5 text-[10.5px] font-bold text-[#9A3412]">
-                  {selectedMedicine.dosageNoteEn}
-                </p>
-                <p className="mt-1 text-[10px] font-semibold text-[#7C2D12]">
-                  {selectedMedicine.dosageNoteTe}
+                  {te ? selectedMedicine.dosageNoteTe : selectedMedicine.dosageNoteEn}
                 </p>
                 <div className="mt-2 overflow-x-auto">
                   <table className="w-full text-left text-[10.5px]">
                     <thead>
                       <tr className="border-b border-[#0B4D2E]/12 text-[#0B4D2E]">
-                        <th className="pb-1.5 pr-1.5 font-extrabold">Bird</th>
-                        <th className="pb-1.5 pr-1.5 font-extrabold text-[#0B4D2E]">
-                          Per L Water
+                        <th className="pb-1.5 pr-1.5 font-extrabold">
+                          {te ? 'కోడి' : 'Bird'}
                         </th>
                         <th className="pb-1.5 pr-1.5 font-extrabold text-[#0B4D2E]">
-                          Per Kg Feed
+                          {te ? 'లీటర్ నీటికి' : 'Per L Water'}
                         </th>
-                        <th className="pb-1.5 font-extrabold text-[#F97316]">Days</th>
+                        <th className="pb-1.5 pr-1.5 font-extrabold text-[#0B4D2E]">
+                          {te ? 'కిలో మేతకు' : 'Per Kg Feed'}
+                        </th>
+                        <th className="pb-1.5 font-extrabold text-[#F97316]">
+                          {te ? 'రోజులు' : 'Days'}
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#0B4D2E]/8">
                       {selectedMedicine.dosageRows.map((row) => (
                         <tr key={row.groupEn}>
                           <td className="py-1.5 pr-1.5 font-extrabold text-[#0B4D2E]">
-                            <div>{row.groupEn}</div>
-                            <div className="text-[9.5px] font-semibold text-[#4B5C50]">
-                              {row.groupTe}
-                            </div>
+                            {te ? row.groupTe : row.groupEn}
                           </td>
                           <td className="py-1.5 pr-1.5 font-bold text-[#0B4D2E]">
                             {row.perLitreWater}
@@ -1399,22 +1411,19 @@ export function MedicineGuideScreen({
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <div className="mb-2 flex items-center gap-1.5 text-[12px] font-extrabold text-[#0B4D2E]">
                   <Clock className="h-4 w-4 text-[#16A34A]" />
-                  <span>How to Give / ఎలా ఇవ్వాలి</span>
+                  <span>{te ? 'ఎలా ఇవ్వాలి' : 'How to Give'}</span>
                 </div>
                 <ol className="space-y-1.5 text-[11.5px] font-semibold text-[#0B4D2E]">
-                  {selectedMedicine.howToGiveEn.map((step, idx) => (
-                    <li key={idx} className="flex items-start gap-2">
-                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0B4D2E] text-[10px] font-extrabold text-white">
-                        {idx + 1}
-                      </span>
-                      <div>
+                  {(te ? selectedMedicine.howToGiveTe : selectedMedicine.howToGiveEn).map(
+                    (step, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#0B4D2E] text-[10px] font-extrabold text-white">
+                          {idx + 1}
+                        </span>
                         <p className="font-bold text-[#0B4D2E]">{step}</p>
-                        <p className="text-[10.5px] text-[#4B5C50]">
-                          {selectedMedicine.howToGiveTe[idx]}
-                        </p>
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    )
+                  )}
                 </ol>
               </div>
 
@@ -1434,35 +1443,36 @@ export function MedicineGuideScreen({
                         : 'text-[#16A34A]'
                     }`}
                   />
-                  <span>Withdrawal Period / వేచి ఉండాల్సిన సమయం</span>
+                  <span>{te ? 'వేచి ఉండాల్సిన సమయం' : 'Withdrawal Period'}</span>
                 </div>
                 <div className="mt-2 grid grid-cols-2 gap-2 text-[11px]">
                   <div className="rounded-xl bg-white p-2 border border-[#0B4D2E]/10">
-                    <p className="font-extrabold text-[#0B4D2E]">Egg / గుడ్డు</p>
-                    <p className="mt-0.5 font-extrabold text-[#F97316]">
-                      {selectedMedicine.withdrawalEggEn}
+                    <p className="font-extrabold text-[#0B4D2E]">
+                      {te ? 'గుడ్డు' : 'Egg'}
                     </p>
-                    <p className="text-[9.5px] font-semibold text-[#4B5C50]">
-                      {selectedMedicine.withdrawalEggTe}
+                    <p className="mt-0.5 font-extrabold text-[#F97316]">
+                      {te
+                        ? selectedMedicine.withdrawalEggTe
+                        : selectedMedicine.withdrawalEggEn}
                     </p>
                   </div>
                   <div className="rounded-xl bg-white p-2 border border-[#0B4D2E]/10">
-                    <p className="font-extrabold text-[#0B4D2E]">Meat / మాంసం</p>
-                    <p className="mt-0.5 font-extrabold text-[#F97316]">
-                      {selectedMedicine.withdrawalMeatEn}
+                    <p className="font-extrabold text-[#0B4D2E]">
+                      {te ? 'మాంసం' : 'Meat'}
                     </p>
-                    <p className="text-[9.5px] font-semibold text-[#4B5C50]">
-                      {selectedMedicine.withdrawalMeatTe}
+                    <p className="mt-0.5 font-extrabold text-[#F97316]">
+                      {te
+                        ? selectedMedicine.withdrawalMeatTe
+                        : selectedMedicine.withdrawalMeatEn}
                     </p>
                   </div>
                 </div>
                 {selectedMedicine.hasWithdrawalWarning && (
                   <div className="mt-2 rounded-xl bg-[#F97316] px-3 py-2 text-center text-white">
                     <p className="text-[11px] font-extrabold leading-snug">
-                      Do not sell egg/meat during this period
-                    </p>
-                    <p className="text-[10.5px] font-bold leading-snug text-[#FFFDF0]">
-                      ఈ సమయంలో గుడ్డు/మాంసం అమ్మకండి
+                      {te
+                        ? 'ఈ సమయంలో గుడ్డు/మాంసం అమ్మకండి'
+                        : 'Do not sell egg/meat during this period'}
                     </p>
                   </div>
                 )}
@@ -1471,13 +1481,10 @@ export function MedicineGuideScreen({
               {/* Side Effects */}
               <div className="rounded-2xl border border-[#0B4D2E]/10 bg-white p-3">
                 <p className="text-[12px] font-extrabold text-[#0B4D2E]">
-                  Side Effects / దుష్ప్రభావాలు
+                  {te ? 'దుష్ప్రభావాలు' : 'Side Effects'}
                 </p>
                 <p className="mt-1 text-[11.5px] font-semibold text-[#0B4D2E]">
-                  {selectedMedicine.sideEffectsEn}
-                </p>
-                <p className="mt-0.5 text-[11px] font-semibold text-[#4B5C50]">
-                  {selectedMedicine.sideEffectsTe}
+                  {te ? selectedMedicine.sideEffectsTe : selectedMedicine.sideEffectsEn}
                 </p>
               </div>
 
@@ -1487,13 +1494,10 @@ export function MedicineGuideScreen({
                   <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#DC2626]" />
                   <div>
                     <p className="text-[12px] font-extrabold text-[#991B1B]">
-                      Caution / జాగ్రత్త
+                      {te ? 'జాగ్రత్త' : 'Caution'}
                     </p>
                     <p className="mt-0.5 text-[11px] font-bold leading-snug text-[#7F1D1D]">
-                      {selectedMedicine.cautionEn}
-                    </p>
-                    <p className="mt-1 text-[10.5px] font-semibold leading-snug text-[#7F1D1D]">
-                      {selectedMedicine.cautionTe}
+                      {te ? selectedMedicine.cautionTe : selectedMedicine.cautionEn}
                     </p>
                   </div>
                 </div>
@@ -1507,7 +1511,7 @@ export function MedicineGuideScreen({
                   className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-xs font-extrabold text-white shadow-sm active:scale-[0.98]"
                 >
                   <Calculator className="h-4 w-4" />
-                  <span>Dosage Calculator / మోతాదు లెక్క</span>
+                  <span>{te ? 'సురక్షిత మోతాదు' : 'Dosage Calculator'}</span>
                 </button>
 
                 <div className="grid grid-cols-2 gap-2">
@@ -1526,8 +1530,12 @@ export function MedicineGuideScreen({
                     />
                     <span>
                       {savedIds.includes(selectedMedicine.id)
-                        ? 'Saved / సేవ్ అయింది'
-                        : 'Save Medicine'}
+                        ? te
+                          ? 'సేవ్ అయింది'
+                          : 'Saved'
+                        : te
+                          ? 'సేవ్ చేయి'
+                          : 'Save Medicine'}
                     </span>
                   </button>
 
@@ -1536,7 +1544,7 @@ export function MedicineGuideScreen({
                     className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl bg-[#0B4D2E] px-3 text-xs font-extrabold text-white shadow-xs active:scale-[0.98]"
                   >
                     <PhoneCall className="h-4 w-4" />
-                    <span>Call Vet / కాల్</span>
+                    <span>{te ? 'వెట్‌కు కాల్' : 'Call Vet'}</span>
                   </a>
                 </div>
               </div>

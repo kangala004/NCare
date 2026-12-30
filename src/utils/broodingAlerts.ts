@@ -208,14 +208,14 @@ export const BROODING_GUIDE_WEEKS = [
     week: 1,
     days: '1–7',
     temp: '32–34°C',
-    tipTe: 'బల్బ్ వెచ్చదనం, బెల్లం/ORS నీరు, Day 7 రాణికెట్ (F1) డ్రాప్స్',
+    tipTe: 'బల్బ్ వెచ్చదనం, బెల్లం/ORS నీరు, 7వ రోజు రాణికెట్ (F1) డ్రాప్స్',
     tipEn: 'Bulb warmth, jaggery/ORS water, Day 7 Ranikhet eye drop',
   },
   {
     week: 2,
     days: '8–14',
     temp: '29–31°C',
-    tipTe: 'పొడి వరిపొట్టు, తగిన గాలి, Day 14 గంబోరో టీకా',
+    tipTe: 'పొడి వరిపొట్టు, తగిన గాలి, 14వ రోజు గంబోరో టీకా',
     tipEn: 'Dry paddy husk litter, fresh airflow, Day 14 Gumboro vaccine',
   },
   {

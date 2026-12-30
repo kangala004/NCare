@@ -361,7 +361,7 @@ export function AdPostScreen({
         <section className="ncare-card space-y-3 p-4">
           <div>
             <p className="mb-1.5 text-[13.5px] font-extrabold text-[#14532D]">
-              వర్గం / Category
+              {te ? 'వర్గం' : 'Category'}
             </p>
             <div className="grid grid-cols-2 gap-2">
               {POST_CATEGORIES.map((cat) => {
@@ -378,10 +378,7 @@ export function AdPostScreen({
                     }`}
                   >
                     <span>{cat.emoji}</span>
-                    <span>{cat.en}</span>
-                    <span className={`text-[10px] ${active ? 'text-[#FFE082]' : 'text-[#6B7280]'}`}>
-                      {cat.te}
-                    </span>
+                    <span>{te ? cat.te : cat.en}</span>
                   </button>
                 );
               })}
@@ -393,7 +390,7 @@ export function AdPostScreen({
               htmlFor="ad-breed-select"
               className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]"
             >
-              జాతి / Breed
+              {te ? 'జాతి' : 'Breed'}
             </label>
             <select
               id="ad-breed-select"
@@ -411,7 +408,7 @@ export function AdPostScreen({
             >
               {MARKET_BREED_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
-                  {opt.value}
+                  {te ? opt.te : opt.en}
                 </option>
               ))}
             </select>
@@ -423,7 +420,7 @@ export function AdPostScreen({
                 htmlFor="ad-pandem-type-select"
                 className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]"
               >
-                పందెం రకం / Pandem Type
+                {te ? 'పందెం రకం' : 'Pandem Type'}
               </label>
               <select
                 id="ad-pandem-type-select"
@@ -433,7 +430,7 @@ export function AdPostScreen({
               >
                 {PANDEM_TYPE_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
-                    {opt.value}
+                    {te ? opt.te : opt.en}
                   </option>
                 ))}
               </select>
@@ -442,7 +439,7 @@ export function AdPostScreen({
 
           <div>
             <p className="mb-1.5 text-[12px] font-extrabold text-[#14532D]">
-              రకం బ్యాడ్జ్ / Type Badge
+              {te ? 'రకం బ్యాడ్జ్' : 'Type Badge'}
             </p>
             <div className="flex flex-wrap gap-1.5">
               {MARKET_BADGES.map((b) => (
@@ -465,37 +462,43 @@ export function AdPostScreen({
 
         {/* 3. Title & Specs (Age, Weight, Quantity, Price) */}
         <section className="ncare-card space-y-3 p-4">
-          <div>
-            <label className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]">
-              శీర్షిక / Ad Title (Telugu)
-            </label>
-            <input
-              type="text"
-              value={titleTe}
-              onChange={(e) => setTitleTe(e.target.value)}
-              placeholder="ఉదా: నాటు కోడి (ఫ్రీ రేంజ్)"
-              className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#1A1F1C] focus:border-[#14532D] focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-[11.5px] font-bold text-[#4B5C50]">
-              English Title (Optional)
-            </label>
-            <input
-              type="text"
-              value={titleEn}
-              onChange={(e) => setTitleEn(e.target.value)}
-              placeholder="e.g., Healthy Free Range Nattu Kodi"
-              className="min-h-[42px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-semibold text-[#1A1F1C] focus:border-[#14532D] focus:outline-none"
-            />
-          </div>
+          {te ? (
+            <>
+              <div>
+                <label className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]">
+                  ప్రకటన శీర్షిక
+                </label>
+                <input
+                  type="text"
+                  value={titleTe}
+                  onChange={(e) => setTitleTe(e.target.value)}
+                  placeholder="ఉదా: నాటు కోడి (ఫ్రీ రేంజ్)"
+                  className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#1A1F1C] focus:border-[#14532D] focus:outline-none"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]">
+                  Ad Title
+                </label>
+                <input
+                  type="text"
+                  value={titleEn}
+                  onChange={(e) => setTitleEn(e.target.value)}
+                  placeholder="e.g., Healthy Free Range Nattu Kodi"
+                  className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#1A1F1C] focus:border-[#14532D] focus:outline-none"
+                />
+              </div>
+            </>
+          )}
 
           {/* Age & Weight Dropdowns */}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label className="mb-1 block text-[12px] font-extrabold text-[#14532D]">
-                వయసు / Age
+                {te ? 'వయసు' : 'Age'}
               </label>
               <select
                 value={age}
@@ -512,7 +515,7 @@ export function AdPostScreen({
 
             <div>
               <label className="mb-1 block text-[12px] font-extrabold text-[#14532D]">
-                బరువు / Weight
+                {te ? 'బరువు' : 'Weight'}
               </label>
               <select
                 value={weight}
@@ -531,14 +534,18 @@ export function AdPostScreen({
           {/* Quantity Stepper */}
           <div className="flex items-center justify-between rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 py-2">
             <div>
-              <p className="text-[12.5px] font-extrabold text-[#14532D]">ఎన్ని / Quantity</p>
-              <p className="text-[10px] font-semibold text-[#6B7280]">Available count</p>
+              <p className="text-[12.5px] font-extrabold text-[#14532D]">
+                {te ? 'పరిమాణం' : 'Quantity'}
+              </p>
+              <p className="text-[10px] font-semibold text-[#6B7280]">
+                {te ? 'అందుబాటులో ఉన్న సంఖ్య' : 'Available count'}
+              </p>
             </div>
             <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                aria-label="Decrease quantity"
+                aria-label={te ? 'సంఖ్య తగ్గించు' : 'Decrease quantity'}
                 className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAE0C8] bg-white text-[#14532D]"
               >
                 <Minus className="h-4 w-4" />
@@ -549,7 +556,7 @@ export function AdPostScreen({
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.min(999, q + 1))}
-                aria-label="Increase quantity"
+                aria-label={te ? 'సంఖ్య పెంచు' : 'Increase quantity'}
                 className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#14532D] text-white"
               >
                 <Plus className="h-4 w-4" />
@@ -560,7 +567,7 @@ export function AdPostScreen({
           {/* Price ₹ with Per Piece / Per Kg toggle */}
           <div>
             <label className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]">
-              ధర (₹) / Price
+              {te ? 'ధర (₹)' : 'Price (₹)'}
             </label>
             <div className="flex items-center gap-2">
               <div className="flex min-h-[46px] flex-1 items-center rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3">
@@ -585,7 +592,7 @@ export function AdPostScreen({
                       : 'text-[#4B5C50]'
                   }`}
                 >
-                  Per Piece
+                  {te ? 'ఒక్కోటి' : 'Per Piece'}
                 </button>
                 <button
                   type="button"
@@ -596,7 +603,7 @@ export function AdPostScreen({
                       : 'text-[#4B5C50]'
                   }`}
                 >
-                  Per Kg
+                  {te ? 'కిలోకు' : 'Per Kg'}
                 </button>
               </div>
             </div>
@@ -608,10 +615,10 @@ export function AdPostScreen({
           <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-[13.5px] font-extrabold text-[#14532D]">
-                స్థానం / Location
+                {te ? 'స్థానం' : 'Location'}
               </h2>
               <p className="text-[10.5px] font-semibold text-[#6B7280]">
-                GPS Location & Village
+                {te ? 'GPS లొకేషన్ & గ్రామం' : 'GPS Location & Village'}
               </p>
             </div>
             <button
@@ -621,7 +628,11 @@ export function AdPostScreen({
               className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#14532D] px-3 text-[11px] font-extrabold text-white disabled:opacity-60"
             >
               <LocateFixed className="h-3.5 w-3.5" />
-              <span>{gpsLoading ? 'Fetching...' : 'Use GPS'}</span>
+              <span>
+                {gpsLoading
+                  ? te ? 'తీసుకుంటోంది...' : 'Fetching...'
+                  : te ? 'GPS వాడండి' : 'Use GPS'}
+              </span>
             </button>
           </div>
 
@@ -636,14 +647,14 @@ export function AdPostScreen({
               type="text"
               value={village}
               onChange={(e) => setVillage(e.target.value)}
-              placeholder="గ్రామం / Village"
+              placeholder={te ? 'గ్రామం' : 'Village'}
               className="min-h-[42px] rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-semibold text-[#1A1F1C]"
             />
             <input
               type="text"
               value={mandal}
               onChange={(e) => setMandal(e.target.value)}
-              placeholder="మండలం / Mandal"
+              placeholder={te ? 'మండలం' : 'Mandal'}
               className="min-h-[42px] rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-semibold text-[#1A1F1C]"
             />
           </div>
@@ -651,20 +662,23 @@ export function AdPostScreen({
 
         {/* 5. Description & Owner Contact */}
         <section className="ncare-card space-y-2.5 p-4">
-          <textarea
-            rows={2}
-            value={descriptionTe}
-            onChange={(e) => setDescriptionTe(e.target.value)}
-            placeholder="తెలుగులో వివరణ (Description in Telugu)"
-            className="w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] p-3 text-sm font-semibold text-[#1A1F1C] focus:border-[#14532D] focus:outline-none"
-          />
-          <input
-            type="text"
-            value={descriptionEn}
-            onChange={(e) => setDescriptionEn(e.target.value)}
-            placeholder={te ? 'English వివరణ (ఐచ్ఛికం)' : 'English description (Optional)'}
-            className="min-h-[42px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-semibold text-[#1A1F1C]"
-          />
+          {te ? (
+            <textarea
+              rows={2}
+              value={descriptionTe}
+              onChange={(e) => setDescriptionTe(e.target.value)}
+              placeholder="ప్రకటన వివరణ రాయండి"
+              className="w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] p-3 text-sm font-semibold text-[#1A1F1C] focus:border-[#14532D] focus:outline-none"
+            />
+          ) : (
+            <textarea
+              rows={2}
+              value={descriptionEn}
+              onChange={(e) => setDescriptionEn(e.target.value)}
+              placeholder="Write ad description"
+              className="w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] p-3 text-sm font-semibold text-[#1A1F1C] focus:border-[#14532D] focus:outline-none"
+            />
+          )}
 
           <div className="rounded-xl border border-[#BBF7D0] bg-[#F0FDF4] p-2.5">
             <label
@@ -698,7 +712,7 @@ export function AdPostScreen({
               type="text"
               value={ownerName}
               onChange={(e) => setOwnerName(e.target.value)}
-              placeholder="పేరు / Owner Name"
+              placeholder={te ? 'ఓనర్ పేరు' : 'Owner Name'}
               className="min-h-[42px] rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#1A1F1C]"
             />
             <input
@@ -707,7 +721,7 @@ export function AdPostScreen({
               maxLength={10}
               value={ownerPhone}
               onChange={(e) => setOwnerPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-              placeholder="మొబైల్ నంబర్"
+              placeholder={te ? 'మొబైల్ నంబర్' : 'Mobile Number'}
               className="min-h-[42px] rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold tabular-nums text-[#1A1F1C]"
             />
           </div>

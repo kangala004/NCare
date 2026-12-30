@@ -33,12 +33,12 @@ export function getGpsErrorMessage(
   }
   if (err.code === err.PERMISSION_DENIED) {
     return te
-      ? 'GPS అనుమతి ఆపివేయబడింది. బ్రౌజర్/ఫోన్ సెట్టింగ్స్‌లో Location → Allow చేయండి.'
+      ? 'GPS అనుమతి ఆపివేయబడింది. బ్రౌజర్ లేదా ఫోన్ సెట్టింగ్స్‌లో లొకేషన్ అనుమతి ఆన్ చేయండి.'
       : 'Location permission is blocked. Enable Location → Allow in browser/app settings.';
   }
   if (err.code === err.POSITION_UNAVAILABLE) {
     return te
-      ? 'ఫోన్‌లో GPS / Location ఆఫ్‌లో ఉంది. దాన్ని ఆన్ చేసి మళ్లీ ప్రయత్నించండి.'
+      ? 'ఫోన్‌లో GPS ఆఫ్‌లో ఉంది. దాన్ని ఆన్ చేసి మళ్లీ ప్రయత్నించండి.'
       : 'Device GPS/Location is turned off. Turn it on and try again.';
   }
   return te

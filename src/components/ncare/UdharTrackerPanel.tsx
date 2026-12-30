@@ -147,7 +147,7 @@ export function UdharTrackerPanel({
 
   const buildReminderHref = (record: UdharRecord): string => {
     const remaining = Math.max(0, record.totalAmount - record.paidAmount);
-    const sender = farmerName || 'SV Farms';
+    const sender = farmerName || 'KodiMitra';
     const msg = te
       ? [
           `నమస్కారం ${record.customerName} గారు 🙏`,
@@ -161,7 +161,7 @@ export function UdharTrackerPanel({
           `• *బాకీ మొత్తం: ₹${remaining.toLocaleString('en-IN')}*`,
           ``,
           `దయచేసి వీలైనప్పుడు చెల్లించగలరు. ధన్యవాదాలు!`,
-          `_SV Farms · నాటుకోడి కేర్_`,
+          `_KodiMitra · నాటుకోడి కేర్_`,
         ].join('\n')
       : [
           `Namaskaram ${record.customerName} garu 🙏`,
@@ -175,7 +175,7 @@ export function UdharTrackerPanel({
           `• *Balance Due: ₹${remaining.toLocaleString('en-IN')}*`,
           ``,
           `Please settle when convenient. Thank you!`,
-          `_SV Farms · Nattu Kodi Care_`,
+          `_KodiMitra · Nattu Kodi Care_`,
         ].join('\n');
 
     const base = record.phone ? `https://wa.me/91${record.phone}` : 'https://wa.me/';
@@ -189,7 +189,7 @@ export function UdharTrackerPanel({
         <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0">
             <p className="text-[11px] font-bold text-[#9A3412]">
-              {te ? 'రావలసిన మొత్తం బాకీ (Total Due)' : 'Total Pending Udhar'}
+              {te ? 'రావలసిన మొత్తం బాకీ' : 'Total Pending Udhar'}
             </p>
             <p className="mt-0.5 text-[24px] font-extrabold leading-none text-[#C2410C] tabular-nums">
               ₹{totalPending.toLocaleString('en-IN')}
@@ -337,7 +337,7 @@ export function UdharTrackerPanel({
             </label>
             <label className="block">
               <span className="mb-0.5 block text-[10px] font-bold text-[#9A3412]">
-                {te ? 'గడువు తేదీ (Due Date)' : 'Due Date (Reminder)'}
+                {te ? 'గడువు తేదీ' : 'Due Date (Reminder)'}
               </span>
               <input
                 type="date"
@@ -607,7 +607,7 @@ export function UdharTrackerPanel({
                       />
                       <span>
                         {te
-                          ? 'ఆదాయం (Income) లెక్కలో కూడా జమ చేయి'
+                          ? 'ఆదాయం లెక్కలో కూడా జమ చేయి'
                           : 'Also record in Money Income'}
                       </span>
                     </label>

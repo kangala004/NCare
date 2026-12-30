@@ -135,7 +135,7 @@ export function FeedOrderingPanel({
       ).toLocaleString('en-IN')}`;
     });
     return [
-      te ? 'నమస్కారం, SV Farms దాణా ఆర్డర్:' : 'Namaskaram, Feed Order from SV Farms:',
+      te ? 'నమస్కారం, KodiMitra దాణా ఆర్డర్:' : 'Namaskaram, Feed Order from KodiMitra:',
       ...lines,
       `${te ? 'మొత్తం' : 'Total'}: ₹${cartTotal.toLocaleString('en-IN')}`,
       orderNote.trim() ? `${te ? 'గమనిక' : 'Note'}: ${orderNote.trim()}` : '',
@@ -422,7 +422,7 @@ export function FeedOrderingPanel({
                 maxLength={10}
                 value={orderPhone}
                 onChange={(e) => setOrderPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                placeholder={te ? 'డీలర్ ఫోన్ నంబర్ (Call / WhatsApp కోసం)' : 'Dealer phone (for Call / WhatsApp)'}
+                placeholder={te ? 'డీలర్ ఫోన్ నంబర్ (కాల్ / WhatsApp కోసం)' : 'Dealer phone (for Call / WhatsApp)'}
                 className="min-h-[42px] w-full rounded-xl border border-[#D7CCB0] bg-[#FFFDF7] px-3 text-sm font-bold tabular-nums"
               />
               <input

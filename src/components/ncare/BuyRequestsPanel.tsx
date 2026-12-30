@@ -164,7 +164,7 @@ export function BuyRequestsPanel({
   const handleFulfill = async (req: BuyRequest) => {
     try {
       await markBuyRequestFulfilledInCloud(req);
-      showNotice(te ? 'పూర్తి (Fulfilled) గా మార్చబడింది!' : 'Marked as fulfilled!');
+      showNotice(te ? 'పూర్తిగా మార్చబడింది!' : 'Marked as fulfilled!');
     } catch {
       setErrorMsg(te ? 'అప్‌డేట్ విఫలమైంది.' : 'Update failed.');
     }
@@ -388,8 +388,8 @@ export function BuyRequestsPanel({
             const confirming = confirmDeleteId === req.id;
 
             const waText = te
-              ? `నమస్కారం ${req.ownerName} గారు 🙏\nSV Farms లో మీ కొనుగోలు అవసరం చూశాను: *${req.quantity} ${cat.te}* (${req.village}).\nనా వద్ద స్టాక్ అందుబాటులో ఉంది. దయచేసి మాట్లాడదాం!`
-              : `Namaskaram ${req.ownerName} garu 🙏\nI saw your requirement on SV Farms: *${req.quantity} ${cat.en}* (${req.village}).\nI have stock available. Let's connect!`;
+              ? `నమస్కారం ${req.ownerName} గారు 🙏\nKodiMitra లో మీ కొనుగోలు అవసరం చూశాను: *${req.quantity} ${cat.te}* (${req.village}).\nనా వద్ద స్టాక్ అందుబాటులో ఉంది. దయచేసి మాట్లాడదాం!`
+              : `Namaskaram ${req.ownerName} garu 🙏\nI saw your requirement on KodiMitra: *${req.quantity} ${cat.en}* (${req.village}).\nI have stock available. Let's connect!`;
 
             return (
               <article

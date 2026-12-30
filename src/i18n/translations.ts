@@ -4,7 +4,7 @@ export const DEFAULT_LANGUAGE: Language = 'te';
 
 export const TRANSLATIONS = {
   // Brand & Global
-  appName: { te: 'SV ఫామ్స్', en: 'SV Farms' },
+  appName: { te: 'KodiMitra', en: 'KodiMitra' },
   appSubtitle: { te: 'నాటుకోడి కేర్', en: 'Nattu Kodi Care' },
   tagline: {
     te: 'ఆరోగ్యకరమైన కోళ్లు, సంపన్నమైన రైతులు',
