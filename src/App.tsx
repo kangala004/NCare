@@ -72,6 +72,9 @@ import { MortalityRecordScreen } from './components/ncare/MortalityRecordScreen'
 import { MyAdsScreen } from './components/ncare/MyAdsScreen';
 import { OfflineDiseaseCheckScreen } from './components/ncare/OfflineDiseaseCheckScreen';
 import { OwnerSellScreen } from './components/ncare/OwnerSellScreen';
+import { MyPartnerProfileScreen } from './components/ncare/MyPartnerProfileScreen';
+import { PartnerDetailsScreen } from './components/ncare/PartnerDetailsScreen';
+import { PartnerRegisterScreen } from './components/ncare/PartnerRegisterScreen';
 import { PlansAndShopScreen } from './components/ncare/PlansAndShopScreen';
 import {
   PoultryHealthModuleDetailScreen,
@@ -109,6 +112,7 @@ import type {
   NCareSettings,
   NCareStore,
   OwnerListing,
+  PartnerRecord,
   ScanHistoryRecord,
   ScanType,
   ScreenId,
@@ -133,7 +137,16 @@ function isSignedInFarmer(user: User | null): boolean {
 }
 
 export default function App() {
-  const [store, setStore] = useState<NCareStore>(() => createEmptyNCareStore(DEFAULT_LANGUAGE));
+  const [store, setStore] = useState<NCareStore>(() => {
+    let savedLang: 'en' | 'te' = DEFAULT_LANGUAGE;
+    try {
+      const raw = window.localStorage.getItem('kodimitra_language');
+      if (raw === 'en' || raw === 'te') savedLang = raw;
+    } catch {
+      // ignore storage errors
+    }
+    return createEmptyNCareStore(savedLang);
+  });
   const storeRef = useRef<NCareStore>(store);
   storeRef.current = store;
 
@@ -160,6 +173,13 @@ export default function App() {
   const [selectedAdId, setSelectedAdId] = useState<string>('');
   const [editingAdId, setEditingAdId] = useState<string | null>(null);
   const [adDetailBackScreen, setAdDetailBackScreen] = useState<'market' | 'my-ads'>('market');
+  const [selectedPartner, setSelectedPartner] = useState<{
+    partner: PartnerRecord;
+    distanceKm: number | null;
+  } | null>(null);
+  const [editingPartner, setEditingPartner] = useState<PartnerRecord | null>(null);
+  const [partnerRegisterBackScreen, setPartnerRegisterBackScreen] = useState<ScreenId>('plans-shop');
+  const [myPartnerBackScreen, setMyPartnerBackScreen] = useState<ScreenId>('settings');
   const [pendingScan, setPendingScan] = useState<{
     photoDataUrl: string;
     result: AIScanResultData;
@@ -279,10 +299,24 @@ export default function App() {
     return () => window.removeEventListener('svfarms-auth-required', onAuthRequired);
   }, [te]);
 
-  // Wait for BOTH 2.5s splash timer AND Firebase Auth ready before routing
+  // Wait for BOTH 2s splash timer AND Firebase Auth ready before routing
   useEffect(() => {
     if (authStage === 'splash' && splashDone && authReady) {
-      setAuthStage(cloudUser ? 'app' : 'login');
+      let isGuest = false;
+      try {
+        isGuest =
+          window.localStorage.getItem('kodimitra_guest_mode') === 'true' ||
+          window.localStorage.getItem('guestMode') === 'true';
+      } catch {
+        isGuest = false;
+      }
+      const nextStage: 'app' | 'login' = cloudUser || isGuest ? 'app' : 'login';
+      try {
+        window.history.replaceState({ stage: nextStage }, '', window.location.href);
+      } catch {
+        // ignore history errors
+      }
+      setAuthStage(nextStage);
     }
   }, [authStage, splashDone, authReady, cloudUser]);
 
@@ -341,7 +375,15 @@ export default function App() {
             verifiedAt: String(data.verifiedAt || getTodayISO()),
           },
           settings: {
-            language: data.language === 'en' ? 'en' : 'te',
+            language: (() => {
+              try {
+                const saved = window.localStorage.getItem('kodimitra_language');
+                if (saved === 'en' || saved === 'te') return saved;
+              } catch {
+                // ignore
+              }
+              return data.language === 'te' ? 'te' : 'en';
+            })(),
             feedPricePerKg: Number(data.feedPricePerKg) || prev.settings.feedPricePerKg,
             eggPriceEach: Number(data.eggPriceEach) || prev.settings.eggPriceEach,
             layingHensCount: Number(data.layingHensCount) || prev.settings.layingHensCount || 0,
@@ -543,19 +585,51 @@ export default function App() {
     }
   };
 
+  const handleLoginCompleteWithGuestClear = (profile: FarmerProfile) => {
+    try {
+      window.localStorage.removeItem('kodimitra_guest_mode');
+      window.localStorage.removeItem('guestMode');
+    } catch {
+      // ignore storage errors
+    }
+    handleLoginComplete(profile);
+  };
+
+  const handleGuestContinue = () => {
+    try {
+      window.localStorage.setItem('kodimitra_guest_mode', 'true');
+      window.history.replaceState({ stage: 'app' }, '', window.location.href);
+    } catch {
+      // ignore storage/history errors
+    }
+    setScreen('home');
+    setAuthStage('app');
+  };
+
   const handleLogout = () => {
     setShowLogoutConfirm(false);
     setShowAlerts(false);
     setShowVoice(false);
+    try {
+      window.localStorage.removeItem('kodimitra_guest_mode');
+      window.localStorage.removeItem('guestMode');
+      window.history.replaceState({ stage: 'login' }, '', window.location.href);
+    } catch {
+      // ignore storage/history errors
+    }
     clearLocalHealthMirror();
     setStore(createEmptyNCareStore(storeRef.current.settings.language));
     signOut(auth).catch(() => {});
     setAuthStage('login');
   };
 
-  const toggleLanguage = () => {
-    const nextLang = storeRef.current.settings.language === 'te' ? 'en' : 'te';
-    const nextSettings = { ...storeRef.current.settings, language: nextLang as 'te' | 'en' };
+  const setLanguage = (nextLang: 'en' | 'te') => {
+    try {
+      window.localStorage.setItem('kodimitra_language', nextLang);
+    } catch {
+      // ignore storage errors
+    }
+    const nextSettings = { ...storeRef.current.settings, language: nextLang };
     setStore((prev) => ({ ...prev, settings: nextSettings }));
     if (cloudUser) {
       void saveUserProfile(cloudUser.uid, storeRef.current.farmerProfile, nextSettings, {
@@ -563,6 +637,11 @@ export default function App() {
         isPremium: storeRef.current.isPremium,
       });
     }
+  };
+
+  const toggleLanguage = () => {
+    const nextLang = storeRef.current.settings.language === 'te' ? 'en' : 'te';
+    setLanguage(nextLang);
   };
 
   const persistAppState = (next: NCareStore) => {
@@ -1897,16 +1976,17 @@ export default function App() {
             </span>
           </div>
         )}
-        {/* Login (Name, Mobile Number, OTP) */}
+        {/* Login (Mobile Number OTP & Guest) */}
         {authStage === 'login' ? (
           <SplashLoginScreen
             mode="login"
             language={language}
             initialProfile={store.farmerProfile}
             onToggleLanguage={toggleLanguage}
+            onSetLanguage={setLanguage}
             onSplashDone={handleSplashDone}
-            onComplete={handleLoginComplete}
-            onSkip={() => setAuthStage('app')}
+            onComplete={handleLoginCompleteWithGuestClear}
+            onSkip={handleGuestContinue}
           />
         ) : (
         <>
@@ -2145,6 +2225,66 @@ export default function App() {
               onBack={() => navigate('home')}
               onAddShopOrder={handleAddShopOrder}
               onDeleteShopOrder={handleDeleteShopOrder}
+              onOpenPartnerRegister={() => {
+                setEditingPartner(null);
+                setPartnerRegisterBackScreen('plans-shop');
+                navigate('partner-register');
+              }}
+              onSelectPartner={(partner, distanceKm) => {
+                setSelectedPartner({ partner, distanceKm });
+                navigate('partner-detail');
+              }}
+              onOpenMyPartnerProfile={() => {
+                setMyPartnerBackScreen('plans-shop');
+                navigate('my-partner-profile');
+              }}
+            />
+          )}
+
+          {screen === 'partner-register' && (
+            <PartnerRegisterScreen
+              language={language}
+              cloudUser={cloudUser}
+              defaultMobile={store.farmerProfile?.mobile || ''}
+              defaultName={store.farmerProfile?.name || ''}
+              editingPartner={editingPartner}
+              onBack={() => {
+                setEditingPartner(null);
+                navigate(partnerRegisterBackScreen);
+              }}
+              onOpenLogin={() => setAuthStage('login')}
+              onSuccessDone={() => {
+                setEditingPartner(null);
+                navigate('plans-shop');
+              }}
+            />
+          )}
+
+          {screen === 'partner-detail' && selectedPartner && (
+            <PartnerDetailsScreen
+              partner={selectedPartner.partner}
+              distanceKm={selectedPartner.distanceKm}
+              language={language}
+              onBack={() => navigate('plans-shop')}
+            />
+          )}
+
+          {screen === 'my-partner-profile' && (
+            <MyPartnerProfileScreen
+              language={language}
+              cloudUser={cloudUser}
+              onBack={() => navigate(myPartnerBackScreen)}
+              onOpenLogin={() => setAuthStage('login')}
+              onRegisterNew={() => {
+                setEditingPartner(null);
+                setPartnerRegisterBackScreen('my-partner-profile');
+                navigate('partner-register');
+              }}
+              onEditPartner={(partner) => {
+                setEditingPartner(partner);
+                setPartnerRegisterBackScreen('my-partner-profile');
+                navigate('partner-register');
+              }}
             />
           )}
 
@@ -2519,7 +2659,12 @@ export default function App() {
                 setVoiceToast(te ? 'బ్యాకప్ రీస్టోర్ అయింది!' : 'Backup restored!');
                 window.setTimeout(() => setVoiceToast(''), 2800);
               }}
-              onNavigate={navigate}
+              onNavigate={(nextScreen) => {
+                if (nextScreen === 'my-partner-profile') {
+                  setMyPartnerBackScreen('settings');
+                }
+                navigate(nextScreen);
+              }}
               onClearAll={handleClearAll}
               onDeleteAccount={() => void handleDeleteAccount()}
               onOpenLogin={() => setAuthStage('login')}

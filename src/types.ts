@@ -27,6 +27,9 @@ export type ScreenId =
   | 'farm-care'
   | 'poultry-health'
   | 'poultry-health-module'
+  | 'partner-register'
+  | 'partner-detail'
+  | 'my-partner-profile'
   | 'settings';
 
 export type BreedKey =
@@ -510,4 +513,143 @@ export interface AdminDashboardStats {
   paidOwners: number;
   total: number;
 }
+
+// =========================================================================
+// PARTNER SHOP & REGISTRATION TYPES
+// =========================================================================
+
+export type PartnerType = 'medical_store' | 'vet_doctor' | 'feed_shop' | 'hatchery';
+
+export type PartnerStatus =
+  | 'INCOMPLETE'
+  | 'PENDING_APPROVAL'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'SUSPENDED';
+
+export type WeekDayKey =
+  | 'none'
+  | 'sunday'
+  | 'monday'
+  | 'tuesday'
+  | 'wednesday'
+  | 'thursday'
+  | 'friday'
+  | 'saturday';
+
+export interface PartnerMedicalDetails {
+  drugLicenseNumber: string;
+  medicinesAvailable: string;
+  vaccinesAvailable: boolean;
+}
+
+export interface PartnerVetDetails {
+  qualification: string;
+  registrationNumber: string;
+  experienceYears: number;
+  consultationFee: number;
+  animalsTreated: string;
+}
+
+export interface PartnerFeedDetails {
+  gstNumber?: string;
+  feedBrands: string;
+  deliveryArea: string;
+}
+
+export interface PartnerHatcheryDetails {
+  breedsAvailable: string;
+  chicksAvailable: string;
+  eggCapacity: number;
+  advanceBooking: boolean;
+}
+
+export interface PartnerRecord {
+  id: string;
+  applicationId: string;
+  ownerUid: string;
+  partnerType: PartnerType;
+  status: PartnerStatus;
+  isComplete: boolean;
+  isManuallyClosed: boolean;
+
+  // Common required fields
+  ownerName: string;
+  shopName: string;
+  mobile: string; // 10-digit Indian mobile
+  whatsapp: string; // 10-digit Indian mobile
+  profilePhoto: string; // compressed JPEG data URL (<= 140KB)
+  shopPhoto: string; // compressed JPEG data URL (<= 140KB)
+  state: string;
+  district: string;
+  mandal: string;
+  village: string;
+  fullAddress: string;
+  pincode: string; // 6-digit
+  gpsLat: number;
+  gpsLng: number;
+  openingTime: string; // HH:MM
+  closingTime: string; // HH:MM
+  weeklyHoliday: WeekDayKey;
+  homeServiceAvailable: boolean;
+
+  // Rating (optional, defaults to 0 / none)
+  ratingAvg?: number;
+  ratingCount?: number;
+
+  // Type-specific non-sensitive public details
+  medicalDetails?: PartnerMedicalDetails;
+  vetDetails?: PartnerVetDetails;
+  feedDetails?: PartnerFeedDetails;
+  hatcheryDetails?: PartnerHatcheryDetails;
+
+  // Review metadata (rejection reason shown only to owner & admin)
+  rejectionReason?: string;
+  createdAtDate: string; // YYYY-MM-DD
+  updatedAtDate?: string; // YYYY-MM-DD
+}
+
+export interface PartnerPrivateDocs {
+  partnerId: string;
+  ownerUid: string;
+  partnerType: PartnerType;
+  licensePhoto?: string; // Medical Store Drug License photo (<= 140KB)
+  certificatePhoto?: string; // Vet Doctor registration certificate photo (<= 140KB)
+  drugLicenseNumber?: string;
+  vetRegistrationNumber?: string;
+  gstNumber?: string;
+  rejectionReason?: string;
+}
+
+export interface PartnerRegistrationInput {
+  existingPartnerId?: string;
+  existingApplicationId?: string;
+  existingStatus?: PartnerStatus;
+  partnerType: PartnerType;
+  ownerName: string;
+  shopName: string;
+  mobile: string;
+  whatsapp: string;
+  profilePhoto: string;
+  shopPhoto: string;
+  state: string;
+  district: string;
+  mandal: string;
+  village: string;
+  fullAddress: string;
+  pincode: string;
+  gpsLat: number;
+  gpsLng: number;
+  openingTime: string;
+  closingTime: string;
+  weeklyHoliday: WeekDayKey;
+  homeServiceAvailable: boolean;
+  medicalDetails?: PartnerMedicalDetails;
+  vetDetails?: PartnerVetDetails;
+  feedDetails?: PartnerFeedDetails;
+  hatcheryDetails?: PartnerHatcheryDetails;
+  licensePhoto?: string;
+  certificatePhoto?: string;
+}
+
 

@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Egg,
   Leaf,
+  Loader2,
   LogOut,
   Minus,
   Plus,
@@ -40,6 +41,10 @@ interface HomeDashboardProps {
 
 type FeedMixType = 'home' | 'commercial' | 'mixed';
 
+const AMAZON_AFFILIATE_LINK = 'https://link.amazon/B0j9EilNd';
+const FARM_ESSENTIALS_IMG =
+  '/assets/aistudio/Meta_AI_939770221_1695818208649467_4654822163553159301_n_20261230_181911_7a8322e6.webp';
+
 export function HomeDashboard({
   store,
   language,
@@ -51,6 +56,33 @@ export function HomeDashboard({
 }: HomeDashboardProps) {
   const te = language === 'te';
   const [heroErr, setHeroErr] = useState(false);
+  const [openingAmazon, setOpeningAmazon] = useState(false);
+  const [amazonError, setAmazonError] = useState('');
+
+  const handleOpenAmazon = () => {
+    if (openingAmazon) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setAmazonError(
+        te ? 'మీ ఇంటర్నెట్ కనెక్షన్‌ని తనిఖీ చేయండి.' : 'Check your internet connection.'
+      );
+      return;
+    }
+    setAmazonError('');
+    setOpeningAmazon(true);
+    window.setTimeout(() => {
+      try {
+        const link = document.createElement('a');
+        link.href = AMAZON_AFFILIATE_LINK;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } finally {
+        window.setTimeout(() => setOpeningAmazon(false), 600);
+      }
+    }, 300);
+  };
 
   // Compact inline Feed Calculator matching left reference phone
   const [calcBirds, setCalcBirds] = useState(120);
@@ -704,6 +736,30 @@ export function HomeDashboard({
         <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
       </button>
 
+      {/* Direct Upgrade Plan Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate('upgrade-plan')}
+        className="ncare-card flex w-full items-center justify-between gap-2.5 border-[#F97316]/60 bg-[#FFFDF0] p-3 text-left transition-colors hover:border-[#F97316]"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B4D2E] text-xl text-white shadow-xs">
+            <span aria-hidden="true">👑</span>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[13.5px] font-extrabold text-[#0B4D2E]">
+              {te ? 'ప్లాన్ అప్‌గ్రేడ్' : 'Upgrade Plan'}
+            </p>
+            <p className="text-[11px] font-semibold text-[#4B5C50]">
+              {te
+                ? 'నెలవారీ, వార్షిక & ఫీచర్డ్ ప్రకటనలు'
+                : 'Monthly, Yearly & Featured Ads'}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#F97316]" />
+      </button>
+
       {/* Partner Shop Card */}
       <button
         type="button"
@@ -832,6 +888,97 @@ export function HomeDashboard({
             </button>
           ))}
         </div>
+      </section>
+
+      {/* Farm Essentials Amazon Affiliate Card (above bottom navigation) */}
+      <section aria-label={te ? 'ఫామ్ అవసరాలు' : 'Farm Essentials'} className="pb-2">
+        <div
+          role="button"
+          tabIndex={0}
+          aria-busy={openingAmazon}
+          aria-disabled={openingAmazon}
+          onClick={handleOpenAmazon}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              handleOpenAmazon();
+            }
+          }}
+          className="group relative flex min-h-[144px] w-full cursor-pointer items-stretch overflow-hidden rounded-[22px] border border-[#F2E3C6] bg-gradient-to-r from-[#FDF1DC] via-[#FCEBD3] to-[#F9E3C6] shadow-[0_8px_22px_rgba(11,77,46,0.1)] transition-transform active:scale-[0.99]"
+        >
+          {/* Right poultry feeder, drinker, warm bulb & green leaves cropped cleanly */}
+          <div className="pointer-events-none absolute inset-y-0 right-0 w-[56%] overflow-hidden">
+            <img
+              src={FARM_ESSENTIALS_IMG}
+              alt={te ? 'కోళ్ల ఫీడర్, డ్రింకర్ మరియు లైట్లు' : 'Poultry feeder, drinker and lights'}
+              className="h-full w-[195%] max-w-none -translate-x-[48%] object-cover object-right"
+            />
+            <div
+              aria-hidden="true"
+              className="absolute inset-y-0 left-0 w-14 bg-gradient-to-r from-[#FCEBD3] via-[#FCEBD3]/80 to-transparent"
+            />
+          </div>
+
+          {/* Left Copy & CTA — stays cleanly on cream side with zero overlap */}
+          <div className="relative z-10 flex w-[56%] flex-col justify-center gap-1 p-4 pr-2">
+            <p className="text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#F97316]">
+              {te ? 'ఫామ్ అవసరాలు' : 'FARM ESSENTIALS'}
+            </p>
+            <h2 className="text-[23px] font-extrabold leading-tight tracking-tight text-[#0B4D2E]">
+              {te ? 'ఇప్పుడే కొనండి' : 'Shop Now'}
+            </h2>
+            <p className="flex flex-wrap items-center gap-x-1 text-[11px] font-bold text-[#0B4D2E]/90">
+              <span>{te ? 'ఫీడర్' : 'Feeder'}</span>
+              <span className="h-1 w-1 rounded-full bg-[#F97316]" aria-hidden="true" />
+              <span>{te ? 'డ్రింకర్' : 'Drinker'}</span>
+              <span className="h-1 w-1 rounded-full bg-[#F97316]" aria-hidden="true" />
+              <span>{te ? 'లైట్లు' : 'Lights'}</span>
+            </p>
+
+            <button
+              type="button"
+              disabled={openingAmazon}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenAmazon();
+              }}
+              className="mt-2 inline-flex min-h-[36px] w-fit items-center gap-2 rounded-full bg-[#F97316] px-3.5 py-1.5 text-[12.5px] font-extrabold text-white shadow-[0_4px_12px_rgba(249,115,22,0.34)] transition-transform group-hover:translate-x-0.5 disabled:opacity-80"
+            >
+              {openingAmazon ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>{te ? 'తెరుస్తోంది...' : 'Opening...'}</span>
+                </>
+              ) : (
+                <>
+                  <span>{te ? 'ఇప్పుడే కొనండి' : 'Shop Now'}</span>
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-white/20">
+                    <ArrowRight className="h-3 w-3 text-white" strokeWidth={2.8} />
+                  </span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Soft green watercolor accent bottom-left */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -bottom-4 -left-4 h-12 w-32 rounded-full bg-[#9BC55F]/20 blur-md"
+          />
+        </div>
+
+        {amazonError && (
+          <p
+            role="alert"
+            className="mt-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-1.5 text-center text-[11.5px] font-bold text-[#B91C1C]"
+          >
+            {amazonError}
+          </p>
+        )}
+
+        <p className="mt-2 px-1 text-center text-[10px] font-medium text-[#6B7280]">
+          As an Amazon Associate, KodiMitra earns from qualifying purchases.
+        </p>
       </section>
     </div>
   );

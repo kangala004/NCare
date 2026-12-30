@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
+  Egg,
+  Globe,
+  Leaf,
+  Loader2,
   Phone,
-  RefreshCw,
-  HeartPulse,
-  ScanLine,
   ShieldCheck,
-  ShoppingBag,
-  Syringe,
   User,
+  X,
 } from 'lucide-react';
 import {
   auth,
@@ -22,13 +22,13 @@ import { ASSETS } from '../../data/ncareData';
 import { t } from '../../i18n/translations';
 import type { FarmerProfile, Language } from '../../types';
 import { getTodayISO } from '../../utils/storage';
-import { RoosterLogo } from './RoosterLogo';
 
 interface SplashLoginScreenProps {
   mode: 'splash' | 'login';
   language: Language;
   initialProfile?: FarmerProfile;
   onToggleLanguage: () => void;
+  onSetLanguage?: (lang: Language) => void;
   onSplashDone: () => void;
   onComplete: (profile: FarmerProfile) => void;
   onSkip?: () => void;
@@ -44,20 +44,33 @@ function formatMobileDisplay(digits: string): string {
 
 function mapPhoneAuthError(err: unknown, language: Language): string {
   const code = String((err as { code?: string })?.code || '');
-  if (code === 'auth/operation-not-allowed') return t(language, 'errPhoneAuthDisabled');
+  const te = language === 'te';
+  if (code === 'auth/operation-not-allowed') {
+    return te
+      ? 'ఫోన్ లాగిన్ ఇంకా ప్రారంభించబడలేదు.'
+      : 'Phone sign-in is not enabled yet.';
+  }
   if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded') {
-    return t(language, 'errQuota');
+    return te
+      ? 'చాలాసార్లు ప్రయత్నించారు. కొంచెం సేపట్లో మళ్ళీ చూడండి.'
+      : 'Too many attempts. Please try again shortly.';
   }
   if (code === 'auth/invalid-verification-code' || code === 'auth/code-expired') {
-    return t(language, 'errOtpWrong');
+    return te
+      ? 'ఓటిపి తప్పు, మళ్ళీ ప్రయత్నించండి'
+      : 'Wrong OTP, try again';
   }
   if (code === 'auth/captcha-check-failed' || code === 'auth/invalid-app-credential') {
-    return t(language, 'errCaptcha');
+    return te
+      ? 'భద్రతా తనిఖీ విఫలమైంది. మళ్ళీ ప్రయత్నించండి.'
+      : 'Verification check failed. Please try again.';
   }
   if (code === 'auth/invalid-phone-number') {
-    return t(language, 'errPhoneInvalid');
+    return te
+      ? 'సరైన 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి'
+      : 'Enter valid 10 digit mobile number';
   }
-  return language === 'te'
+  return te
     ? 'లాగిన్ కాలేదు. ఇంటర్నెట్ చూసి మళ్ళీ ప్రయత్నించండి.'
     : 'Could not send OTP. Check internet and try again.';
 }
@@ -67,17 +80,20 @@ export function SplashLoginScreen({
   language,
   initialProfile,
   onToggleLanguage,
+  onSetLanguage,
   onSplashDone,
   onComplete,
+  onSkip,
 }: SplashLoginScreenProps) {
   const te = language === 'te';
 
   // Login form state
   const [step, setStep] = useState<LoginStep>('details');
-  const [name, setName] = useState(initialProfile?.name || '');
+  const [name] = useState(initialProfile?.name || '');
   const [mobile, setMobile] = useState(initialProfile?.mobile || '');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [legalModal, setLegalModal] = useState<'none' | 'terms' | 'privacy'>('none');
 
   // Real Firebase Phone Auth 6-digit OTP state
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
@@ -93,7 +109,7 @@ export function SplashLoginScreen({
     if (mode !== 'splash') return;
     const doneTimer = window.setTimeout(() => {
       onSplashDone();
-    }, 2500);
+    }, 2000);
 
     return () => {
       window.clearTimeout(doneTimer);
@@ -105,6 +121,14 @@ export function SplashLoginScreen({
     const timer = window.setTimeout(() => setResendTimer((s) => Math.max(0, s - 1)), 1000);
     return () => window.clearTimeout(timer);
   }, [step, resendTimer]);
+
+  useEffect(() => {
+    if (mode !== 'login' || step !== 'otp' || verifiedSuccess) return;
+    const focusTimer = window.setTimeout(() => {
+      otpRefs.current[0]?.focus();
+    }, 120);
+    return () => window.clearTimeout(focusTimer);
+  }, [mode, step, verifiedSuccess]);
 
   useEffect(() => {
     return () => {
@@ -154,7 +178,7 @@ export function SplashLoginScreen({
       const confirmation = await signInWithPhoneNumber(auth, `+91${cleanMobile}`, verifier);
       confirmationRef.current = confirmation;
       setOtpDigits(['', '', '', '', '', '']);
-      setResendTimer(45);
+      setResendTimer(30);
       setStep('otp');
       window.setTimeout(() => {
         otpRefs.current[0]?.focus();
@@ -169,15 +193,14 @@ export function SplashLoginScreen({
 
   const handleSendOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const cleanName = name.trim();
     const cleanMobile = mobile.replace(/\D/g, '');
 
-    if (cleanName.length < 2) {
-      setError(t(language, 'errNameRequired'));
-      return;
-    }
     if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
-      setError(t(language, 'errPhoneInvalid'));
+      setError(
+        te
+          ? 'సరైన 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి'
+          : 'Enter valid 10 digit mobile number'
+      );
       return;
     }
 
@@ -186,8 +209,25 @@ export function SplashLoginScreen({
 
   const handleResendOtp = async () => {
     if (resendTimer > 0 || busy) return;
+    setOtpDigits(['', '', '', '', '', '']);
+    setError('');
     resetVerifier();
     await sendSmsOtp();
+  };
+
+  const fillOtpFromText = (raw: string) => {
+    const digitsOnly = raw.replace(/\D/g, '').slice(0, 6);
+    if (!digitsOnly) return;
+    const next = ['', '', '', '', '', ''];
+    digitsOnly.split('').forEach((d, i) => {
+      next[i] = d;
+    });
+    setOtpDigits(next);
+    setError('');
+    const focusIdx = Math.min(5, digitsOnly.length - 1);
+    window.setTimeout(() => {
+      otpRefs.current[focusIdx]?.focus();
+    }, 0);
   };
 
   const handleOtpChange = (idx: number, raw: string) => {
@@ -202,16 +242,21 @@ export function SplashLoginScreen({
     }
 
     if (digitsOnly.length > 1) {
-      const slice = digitsOnly.slice(0, 6).split('');
+      // Handle SMS autofill / multi-character paste into a box
+      if (digitsOnly.length >= 6 || idx === 0) {
+        fillOtpFromText(digitsOnly);
+        return;
+      }
+      const nextChar = digitsOnly.slice(-1);
       setOtpDigits((prev) => {
         const next = [...prev];
-        slice.forEach((d, i) => {
-          next[i] = d;
-        });
+        next[idx] = nextChar;
         return next;
       });
       setError('');
-      otpRefs.current[Math.min(5, slice.length - 1)]?.focus();
+      if (idx < 5) {
+        otpRefs.current[idx + 1]?.focus();
+      }
       return;
     }
 
@@ -226,21 +271,55 @@ export function SplashLoginScreen({
     }
   };
 
+  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData?.getData('text') || '';
+    const digitsOnly = pasted.replace(/\D/g, '');
+    if (!digitsOnly) return;
+    e.preventDefault();
+    fillOtpFromText(digitsOnly);
+  };
+
   const handleOtpKeyDown = (idx: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Backspace' && !otpDigits[idx] && idx > 0) {
+    if (e.key === 'Backspace') {
+      if (otpDigits[idx]) {
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[idx] = '';
+          return next;
+        });
+        setError('');
+        e.preventDefault();
+      } else if (idx > 0) {
+        setOtpDigits((prev) => {
+          const next = [...prev];
+          next[idx - 1] = '';
+          return next;
+        });
+        setError('');
+        otpRefs.current[idx - 1]?.focus();
+        e.preventDefault();
+      }
+    } else if (e.key === 'ArrowLeft' && idx > 0) {
       otpRefs.current[idx - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && idx < 5) {
+      otpRefs.current[idx + 1]?.focus();
     }
   };
 
   const handleVerifyOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (busy) return;
     const entered = otpDigits.join('');
     if (entered.length !== 6) {
-      setError(t(language, 'errOtpInvalid'));
+      setError(te ? '6 అంకెల ఓటిపి నమోదు చేయండి' : 'Enter 6 digit OTP');
+      const firstEmpty = otpDigits.findIndex((d) => !d);
+      otpRefs.current[firstEmpty >= 0 ? firstEmpty : 0]?.focus();
       return;
     }
     if (!confirmationRef.current) {
-      setError(t(language, 'errOtpWrong'));
+      setError(te ? 'ఓటిపి తప్పు, మళ్ళీ ప్రయత్నించండి' : 'Wrong OTP, try again');
+      setOtpDigits(['', '', '', '', '', '']);
+      window.setTimeout(() => otpRefs.current[0]?.focus(), 20);
       return;
     }
 
@@ -251,582 +330,528 @@ export function SplashLoginScreen({
       setVerifiedSuccess(true);
       window.setTimeout(() => {
         onComplete({
-          name: name.trim(),
+          name: name.trim() || initialProfile?.name || (te ? 'రైతు' : 'Farmer'),
           mobile: mobile.replace(/\D/g, ''),
           verifiedAt: getTodayISO(),
         });
       }, 450);
     } catch (err) {
-      setError(mapPhoneAuthError(err, language));
+      const code = String((err as { code?: string })?.code || '');
+      if (code === 'auth/invalid-verification-code' || code === 'auth/code-expired') {
+        setError(te ? 'ఓటిపి తప్పు, మళ్ళీ ప్రయత్నించండి' : 'Wrong OTP, try again');
+        setOtpDigits(['', '', '', '', '', '']);
+        window.setTimeout(() => otpRefs.current[0]?.focus(), 20);
+      } else {
+        setError(mapPhoneAuthError(err, language));
+      }
     } finally {
       setBusy(false);
     }
   };
 
   if (mode === 'splash') {
-    const features = [
-      {
-        icon: HeartPulse,
-        en: 'Healthy Care',
-        te: 'ఆరోగ్య సంరక్షణ',
-        ring: 'border-[#16A34A]/35 bg-[#16A34A]/10 text-[#14532D]',
-      },
-      {
-        icon: ScanLine,
-        en: 'AI Scanner',
-        te: 'AI స్కానర్',
-        ring: 'border-[#F97316]/35 bg-[#F97316]/10 text-[#F97316]',
-      },
-      {
-        icon: Syringe,
-        en: 'Vaccination',
-        te: 'టీకాలు',
-        ring: 'border-[#14532D]/30 bg-[#14532D]/10 text-[#14532D]',
-      },
-      {
-        icon: ShoppingBag,
-        en: 'Buy & Sell',
-        te: 'కొనుగోలు & అమ్మకం',
-        ring: 'border-[#F97316]/35 bg-[#16A34A]/10 text-[#16A34A]',
-      },
-    ];
-
     return (
       <div
-        aria-label={language === 'te' ? 'KodiMitra — నాటుకోడి కేర్' : 'KodiMitra — Nattu Kodi Care'}
-        className="fixed inset-0 z-50 flex h-[100dvh] w-[100vw] flex-col justify-between overflow-hidden bg-[#FFFDF0] select-none"
+        aria-label="KodiMitra - Nattu Kodi Poultry Farm App"
+        className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col justify-between overflow-hidden bg-[#FFFDF0] select-none"
         style={{
           paddingTop: 'env(safe-area-inset-top, 0px)',
           paddingBottom: 'env(safe-area-inset-bottom, 0px)',
         }}
       >
-        {/* Subtle very light green curved leaf background pattern */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 430 900"
-          preserveAspectRatio="xMidYMid slice"
-          className="pointer-events-none absolute inset-0 h-full w-full"
-        >
-          {/* Flowing corner ribbons inspired by clean cream leaf aesthetic */}
-          <path
-            d="M275 -20 C305 70, 365 115, 455 180 L455 -20 Z"
-            fill="#16A34A"
-            fillOpacity="0.06"
-          />
-          <path
-            d="M295 -10 C320 65, 385 112, 445 190"
-            fill="none"
-            stroke="#16A34A"
-            strokeOpacity="0.16"
-            strokeWidth="1.5"
-          />
-          <path
-            d="M325 -15 C345 50, 398 95, 450 165"
-            fill="none"
-            stroke="#F97316"
-            strokeOpacity="0.14"
-            strokeWidth="1.2"
-          />
-
-          {/* Top-left delicate leaf sprigs */}
-          <g fill="none" stroke="#16A34A" strokeOpacity="0.13" strokeWidth="1.2">
-            <path d="M-12 110 C22 102, 52 124, 62 162 C26 164, -2 142, -12 110 Z" />
-            <path d="M-12 110 C18 128, 42 144, 62 162" />
-            <path d="M16 58 C34 86, 30 116, 10 138 C-4 114, 0 82, 16 58 Z" />
-            <path d="M16 58 C14 88, 12 114, 10 138" />
-          </g>
-
-          {/* Mid-right faint leaf outlines */}
-          <g fill="none" stroke="#16A34A" strokeOpacity="0.12" strokeWidth="1.2">
-            <path d="M442 290 C406 286, 378 310, 368 346 C404 348, 432 326, 442 290 Z" />
-            <path d="M442 290 C414 310, 390 328, 368 346" />
-          </g>
-
-          {/* Mid-left faint leaf outlines */}
-          <g fill="none" stroke="#16A34A" strokeOpacity="0.11" strokeWidth="1.1">
-            <path d="M-8 430 C24 422, 54 440, 68 470 C34 476, 6 458, -8 430 Z" />
-            <path d="M-8 430 C22 446, 44 458, 68 470" />
-            <path d="M32 505 C56 492, 82 502, 92 526 C64 534, 42 524, 32 505 Z" />
-          </g>
-
-          {/* Scattered tiny botanical dots */}
-          <circle cx="350" cy="118" r="2.2" fill="#16A34A" fillOpacity="0.12" />
-          <circle cx="368" cy="132" r="1.8" fill="#F97316" fillOpacity="0.14" />
-          <circle cx="336" cy="136" r="1.5" fill="#16A34A" fillOpacity="0.1" />
-          <circle cx="72" cy="196" r="2" fill="#F97316" fillOpacity="0.12" />
-          <circle cx="88" cy="212" r="1.6" fill="#16A34A" fillOpacity="0.1" />
-          <circle cx="356" cy="442" r="2" fill="#16A34A" fillOpacity="0.1" />
-        </svg>
-
-        {/* Center Brand Stack (Top Logo -> Name -> Subtitle -> Telugu -> Divider -> Tagline -> 4 Features) */}
-        <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center px-5 pt-3 pb-1 text-center animate-sv-splash-rise">
-          {/* 2. Top Center Circular Logo: colorful Nattu Kodi rooster, green leaf wreath, orange sun behind */}
-          <div className="relative flex h-[clamp(124px,21dvh,172px)] w-[clamp(124px,21dvh,172px)] shrink-0 items-center justify-center">
-            {/* Green Leaf Wreath Ring SVG */}
+        {/* Main Centered Content */}
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center px-6 text-center">
+          {/* Decorative Soft Organic Shapes & Floating Leaves Behind Logo */}
+          <div className="relative flex w-full max-w-[340px] flex-col items-center">
             <svg
               aria-hidden="true"
-              viewBox="0 0 200 200"
-              className="absolute inset-0 h-full w-full"
+              viewBox="0 0 360 280"
+              className="pointer-events-none absolute -top-6 left-1/2 h-[270px] w-[360px] max-w-none -translate-x-1/2"
             >
-              {/* Soft outer ring */}
-              <circle
-                cx="100"
-                cy="100"
-                r="82"
-                fill="#FFFDF0"
-                stroke="#16A34A"
-                strokeOpacity="0.28"
-                strokeWidth="2"
-              />
-              {/* Orange sun glow behind rooster */}
-              <circle cx="100" cy="88" r="44" fill="#F97316" fillOpacity="0.18" />
-              <circle cx="100" cy="84" r="28" fill="#F97316" fillOpacity="0.34" />
-
-              {/* Left Wreath Branch */}
-              <path
-                d="M100 183 C46 183, 18 140, 20 96 C22 58, 42 30, 72 19"
-                fill="none"
-                stroke="#14532D"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-              {/* Right Wreath Branch */}
-              <path
-                d="M100 183 C154 183, 182 140, 180 96 C178 58, 158 30, 128 19"
-                fill="none"
-                stroke="#14532D"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-              />
-
-              {/* Left wreath leaves */}
-              <g>
-                <path d="M23 128 C8 122, 5 108, 12 100 C24 106, 28 118, 23 128 Z" fill="#16A34A" />
-                <path d="M27 148 C14 146, 8 134, 15 125 C26 129, 32 139, 27 148 Z" fill="#14532D" />
-                <path d="M40 165 C28 167, 20 158, 24 148 C35 148, 43 156, 40 165 Z" fill="#16A34A" />
-                <path d="M62 177 C52 183, 40 177, 41 167 C52 164, 61 169, 62 177 Z" fill="#14532D" />
-                <path d="M20 98 C7 89, 8 74, 17 69 C26 78, 27 89, 20 98 Z" fill="#14532D" />
-                <path d="M29 70 C19 59, 24 44, 34 42 C41 52, 38 63, 29 70 Z" fill="#16A34A" />
-                <path d="M49 43 C42 30, 50 18, 60 20 C64 31, 58 40, 49 43 Z" fill="#16A34A" />
-                <path d="M68 25 C67 13, 77 7, 85 13 C82 22, 75 26, 68 25 Z" fill="#14532D" />
-              </g>
-
-              {/* Right wreath leaves */}
-              <g transform="translate(200,0) scale(-1,1)">
-                <path d="M23 128 C8 122, 5 108, 12 100 C24 106, 28 118, 23 128 Z" fill="#16A34A" />
-                <path d="M27 148 C14 146, 8 134, 15 125 C26 129, 32 139, 27 148 Z" fill="#14532D" />
-                <path d="M40 165 C28 167, 20 158, 24 148 C35 148, 43 156, 40 165 Z" fill="#16A34A" />
-                <path d="M62 177 C52 183, 40 177, 41 167 C52 164, 61 169, 62 177 Z" fill="#14532D" />
-                <path d="M20 98 C7 89, 8 74, 17 69 C26 78, 27 89, 20 98 Z" fill="#14532D" />
-                <path d="M29 70 C19 59, 24 44, 34 42 C41 52, 38 63, 29 70 Z" fill="#16A34A" />
-                <path d="M49 43 C42 30, 50 18, 60 20 C64 31, 58 40, 49 43 Z" fill="#16A34A" />
-                <path d="M68 25 C67 13, 77 7, 85 13 C82 22, 75 26, 68 25 Z" fill="#14532D" />
-              </g>
-
-              {/* Small orange accent berry at bottom knot */}
-              <circle cx="100" cy="183" r="4" fill="#F97316" />
-              <circle cx="91" cy="181" r="2.2" fill="#16A34A" />
-              <circle cx="109" cy="181" r="2.2" fill="#16A34A" />
-            </svg>
-
-            {/* Inner circular emblem holding the real colorful KodiMitra rooster logo */}
-            <div className="relative z-10 flex h-[68%] w-[68%] items-center justify-center overflow-hidden rounded-full border-2 border-[#0B4D2E]/15 bg-white p-1.5 shadow-[0_6px_18px_rgba(20,83,45,0.14)]">
-              <img
-                src={ASSETS.logoEmblem}
-                alt="KodiMitra Nattu Kodi Rooster Logo"
-                className="h-full w-full object-contain drop-shadow-[0_2px_6px_rgba(20,83,45,0.18)]"
-              />
-            </div>
-          </div>
-
-          {/* 3. App Name: "Kodi" dark green #0B4D2E + "Mitra" bright orange #F97316 */}
-          <h1 className="mt-[clamp(6px,1.4dvh,14px)] flex items-baseline justify-center leading-none tracking-tight">
-            <span className="font-sv-serif relative inline-block text-[clamp(36px,6.4dvh,50px)] font-extrabold text-[#0B4D2E]">
-              Kodi
-              {/* Small green leaf accent */}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 28 22"
-                className="absolute -right-2 -top-1.5 h-[16px] w-[20px] rotate-12"
-              >
+              {/* Soft pale-green blob on top-left */}
+              <ellipse cx="130" cy="128" rx="98" ry="110" fill="#DDEBD2" fillOpacity="0.62" />
+              {/* Soft pale-peach blob on right */}
+              <ellipse cx="235" cy="146" rx="102" ry="96" fill="#FCEAD4" fillOpacity="0.72" />
+              {/* Subtle left dotted grid */}
+              {[0, 1, 2, 3, 4].map((col) =>
+                [0, 1, 2, 3].map((row) => (
+                  <circle
+                    key={`l-${col}-${row}`}
+                    cx={26 + col * 11}
+                    cy={118 + row * 11}
+                    r="1.9"
+                    fill="#E6B980"
+                    fillOpacity="0.45"
+                  />
+                ))
+              )}
+              {/* Floating green leaves top-right */}
+              <g transform="translate(274, 52)">
                 <path
-                  d="M2 20 C4 7, 15 2, 26 3 C25 14, 15 21, 2 20 Z"
-                  fill="#16A34A"
+                  d="M4 26 C2 10, 12 0, 26 2 C24 16, 16 26, 4 26 Z"
+                  fill="#86B948"
                 />
                 <path
-                  d="M3 19 C10 13, 18 8, 25 4"
+                  d="M4 26 C12 16, 18 10, 24 4"
                   fill="none"
                   stroke="#FFFDF0"
-                  strokeWidth="1.4"
+                  strokeWidth="1.2"
                   strokeLinecap="round"
                 />
-              </svg>
-            </span>
-            <span className="font-sv-script text-[clamp(40px,6.8dvh,54px)] font-bold text-[#F97316]">
-              Mitra
-            </span>
-          </h1>
-
-          {/* 4. "Nattu Kodi Care" - Nattu Kodi in dark green, Care in orange */}
-          <p className="mt-1 text-[clamp(18px,3dvh,23px)] font-extrabold leading-tight tracking-wide">
-            <span className="text-[#14532D]">Nattu Kodi </span>
-            <span className="text-[#F97316]">Care</span>
-          </p>
-
-          {/* 5. Telugu text "నాటుకోడి కేర్" in dark green */}
-          <p className="mt-0.5 text-[clamp(16px,2.7dvh,21px)] font-bold leading-snug text-[#14532D]">
-            నాటుకోడి కేర్
-          </p>
-
-          {/* 6. Small divider line with leaf in center */}
-          <div className="my-[clamp(6px,1.2dvh,12px)] flex w-full max-w-[230px] items-center gap-2.5">
-            <span className="h-[1.5px] flex-1 rounded-full bg-gradient-to-r from-transparent via-[#16A34A]/50 to-[#14532D]/60" />
-            <svg aria-hidden="true" viewBox="0 0 24 18" className="h-4 w-5 shrink-0">
-              <path
-                d="M12 16 C4 14, 2 6, 12 2 C22 6, 20 14, 12 16 Z"
-                fill="#16A34A"
-              />
-              <path
-                d="M12 15 L12 4"
-                stroke="#FFFDF0"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-              />
+                <path
+                  d="M1 22 C-8 14, -10 2, 0 -4 C8 4, 8 16, 1 22 Z"
+                  fill="#6FA336"
+                  fillOpacity="0.9"
+                />
+              </g>
             </svg>
-            <span className="h-[1.5px] flex-1 rounded-full bg-gradient-to-l from-transparent via-[#F97316]/55 to-[#F97316]/75" />
-          </div>
 
-          {/* 7. Tagline */}
-          <p className="text-[clamp(12px,1.9dvh,14px)] font-semibold tracking-[0.02em] text-[#14532D]">
-            Healthy Birds, Prosperous Farmers
-          </p>
+            {/* Circular Rooster Emblem with Thin Green-to-Orange Dual Arc Ring */}
+            <div className="relative z-10 flex h-[clamp(168px,25dvh,206px)] w-[clamp(168px,25dvh,206px)] items-center justify-center rounded-full bg-[#FFFDF0] shadow-[0_8px_28px_rgba(11,77,46,0.08)]">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 210 210"
+                className="pointer-events-none absolute inset-0 h-full w-full"
+              >
+                <defs>
+                  <linearGradient id="kmRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#65A30D" />
+                    <stop offset="55%" stopColor="#15803D" />
+                    <stop offset="100%" stopColor="#F97316" />
+                  </linearGradient>
+                </defs>
+                <circle
+                  cx="105"
+                  cy="105"
+                  r="100"
+                  fill="#FFFDF6"
+                  stroke="url(#kmRingGrad)"
+                  strokeWidth="2.8"
+                />
+                <circle
+                  cx="105"
+                  cy="105"
+                  r="94"
+                  fill="none"
+                  stroke="#F97316"
+                  strokeOpacity="0.45"
+                  strokeWidth="1.4"
+                  strokeDasharray="175 120"
+                  strokeDashoffset="40"
+                />
+              </svg>
 
-          {/* 8. Four small feature icons in one row with bilingual labels */}
-          <div className="mt-[clamp(10px,2.3dvh,22px)] grid w-full max-w-[400px] grid-cols-4 gap-1.5 sm:gap-2.5">
-            {features.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div
-                  key={item.en}
-                  className="flex flex-col items-center text-center"
-                >
-                  <div
-                    className={`flex h-[clamp(40px,6.4dvh,50px)] w-[clamp(40px,6.4dvh,50px)] items-center justify-center rounded-2xl border shadow-[0_3px_10px_rgba(20,83,45,0.08)] ${item.ring}`}
-                  >
-                    <Icon className="h-[clamp(19px,3dvh,23px)] w-[clamp(19px,3dvh,23px)]" strokeWidth={2.2} />
-                  </div>
-                  <p className="mt-1.5 text-[clamp(9.5px,1.4dvh,11px)] font-extrabold leading-tight text-[#14532D]">
-                    {item.en}
-                  </p>
-                  <p className="mt-0.5 text-[clamp(8.5px,1.25dvh,10px)] font-semibold leading-tight text-[#16A34A]">
-                    {item.te}
-                  </p>
-                </div>
-              );
-            })}
+              <div className="relative z-10 flex h-[86%] w-[86%] items-center justify-center overflow-hidden rounded-full bg-white p-3">
+                <img
+                  src={ASSETS.logoEmblem}
+                  alt="KodiMitra logo"
+                  className="h-full w-full object-contain"
+                />
+              </div>
+
+              {/* Ground leaf accents at bottom of circle */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 180 28"
+                className="pointer-events-none absolute -bottom-1 left-1/2 h-7 w-[176px] -translate-x-1/2"
+              >
+                <path
+                  d="M12 22 C54 14, 126 14, 168 22"
+                  fill="none"
+                  stroke="#0B4D2E"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeOpacity="0.65"
+                />
+                <path
+                  d="M28 24 C66 19, 114 19, 152 24"
+                  fill="none"
+                  stroke="#F97316"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeOpacity="0.7"
+                />
+                <path d="M52 17 C46 9, 48 3, 55 4 C58 10, 56 15, 52 17 Z" fill="#65A30D" />
+                <path d="M128 17 C124 10, 126 5, 132 6 C135 11, 132 16, 128 17 Z" fill="#65A30D" />
+              </svg>
+            </div>
+
+            {/* App Name: Kodi (dark green) + Mitra (orange) */}
+            <h1 className="relative z-10 mt-[clamp(14px,2.4dvh,22px)] text-[clamp(44px,7.2dvh,56px)] font-extrabold leading-none tracking-tight">
+              <span className="text-[#0B4D2E]">Kodi</span>
+              <span className="text-[#F97316]">Mitra</span>
+            </h1>
+
+            {/* Leaf Divider */}
+            <div className="relative z-10 my-[clamp(8px,1.5dvh,14px)] flex w-full max-w-[180px] items-center justify-center gap-2.5">
+              <span className="h-[1.5px] flex-1 rounded-full bg-gradient-to-r from-transparent to-[#F97316]/75" />
+              <svg aria-hidden="true" viewBox="0 0 28 18" className="h-4.5 w-6 shrink-0">
+                <path d="M14 16 C12 9, 12 4, 14 1 C16 4, 16 9, 14 16 Z" fill="#65A30D" />
+                <path d="M14 16 C6 15, 2 10, 4 5 C10 6, 13 10, 14 16 Z" fill="#84CC16" />
+                <path d="M14 16 C22 15, 26 10, 24 5 C18 6, 15 10, 14 16 Z" fill="#4D7C0F" />
+              </svg>
+              <span className="h-[1.5px] flex-1 rounded-full bg-gradient-to-l from-transparent to-[#F97316]/75" />
+            </div>
+
+            {/* Subtitle */}
+            <p className="relative z-10 text-[clamp(17px,2.6dvh,21px)] font-extrabold leading-tight tracking-tight text-[#0B4D2E]">
+              Nattu Kodi Poultry Farm App
+            </p>
+
+            {/* Tagline */}
+            <p className="relative z-10 mt-2.5 flex flex-wrap items-center justify-center gap-x-2 text-[clamp(12px,1.8dvh,14px)] font-semibold text-[#4B5C50]">
+              <span>Healthy Hens</span>
+              <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" aria-hidden="true" />
+              <span>Fresh Eggs</span>
+              <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" aria-hidden="true" />
+              <span>Happy Farms</span>
+            </p>
+
+            {/* 3 Bouncing Loading Dots: Orange, Dark Green, Light Orange */}
+            <div
+              role="status"
+              aria-label="Loading"
+              className="relative z-10 mt-[clamp(24px,4.5dvh,42px)] flex items-center justify-center gap-3.5"
+            >
+              <span
+                className="h-3.5 w-3.5 rounded-full bg-[#F97316] animate-bounce"
+                style={{ animationDelay: '0ms', animationDuration: '0.9s' }}
+              />
+              <span
+                className="h-3.5 w-3.5 rounded-full bg-[#0B4D2E] animate-bounce"
+                style={{ animationDelay: '150ms', animationDuration: '0.9s' }}
+              />
+              <span
+                className="h-3.5 w-3.5 rounded-full bg-[#FDBA74] animate-bounce"
+                style={{ animationDelay: '300ms', animationDuration: '0.9s' }}
+              />
+            </div>
           </div>
         </div>
 
-        {/* 9 & 10. Bottom Farm Illustration (Nattu Kodi ONLY — NO cow, NO goat) + Green-to-Orange Loading Bar */}
-        <div className="relative w-full shrink-0 overflow-hidden">
+        {/* Bottom Corner Farm Hills, Leaves & Trust Strip */}
+        <div className="relative w-full shrink-0 overflow-hidden pt-10">
+          {/* Right dotted grid accent */}
           <svg
             aria-hidden="true"
-            viewBox="0 0 480 185"
-            preserveAspectRatio="xMidYMax slice"
-            className="block h-[clamp(138px,24dvh,198px)] w-full"
+            viewBox="0 0 80 60"
+            className="pointer-events-none absolute right-2 top-0 h-14 w-18 opacity-45"
           >
-            <defs>
-              <linearGradient id="svSunGlow" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#F97316" stopOpacity="0.45" />
-                <stop offset="100%" stopColor="#FFFDF0" stopOpacity="0" />
-              </linearGradient>
-              <linearGradient id="svHillBack" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#16A34A" stopOpacity="0.32" />
-                <stop offset="100%" stopColor="#16A34A" stopOpacity="0.52" />
-              </linearGradient>
-              <linearGradient id="svHillMid" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#16A34A" stopOpacity="0.78" />
-                <stop offset="100%" stopColor="#14532D" stopOpacity="0.88" />
-              </linearGradient>
-              <linearGradient id="svHillFront" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#14532D" />
-                <stop offset="100%" stopColor="#14532D" />
-              </linearGradient>
-            </defs>
+            {[0, 1, 2, 3, 4].map((col) =>
+              [0, 1, 2, 3].map((row) => (
+                <circle
+                  key={`r-${col}-${row}`}
+                  cx={8 + col * 11}
+                  cy={8 + row * 11}
+                  r="1.9"
+                  fill="#E6B980"
+                />
+              ))
+            )}
+          </svg>
 
-            {/* Sunrise glow & disc */}
-            <circle cx="240" cy="86" r="76" fill="url(#svSunGlow)" />
-            <g stroke="#F97316" strokeOpacity="0.32" strokeWidth="2.2" strokeLinecap="round">
-              <line x1="240" y1="16" x2="240" y2="30" />
-              <line x1="186" y1="36" x2="196" y2="46" />
-              <line x1="294" y1="36" x2="284" y2="46" />
-              <line x1="158" y1="74" x2="173" y2="76" />
-              <line x1="322" y1="74" x2="307" y2="76" />
-            </g>
-            <circle cx="240" cy="86" r="30" fill="#F97316" fillOpacity="0.88" />
-            <circle cx="240" cy="86" r="21" fill="#FFFDF0" fillOpacity="0.28" />
-
-            {/* Back rolling hills */}
+          {/* Soft Green Corner Hills & Foliage SVG */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 430 165"
+            preserveAspectRatio="xMidYMax slice"
+            className="block h-[clamp(124px,20dvh,165px)] w-full"
+          >
+            {/* Soft back rolling shapes */}
             <path
-              d="M0 98 Q110 62, 235 88 T480 80 L480 185 L0 185 Z"
-              fill="url(#svHillBack)"
+              d="M0 24 C45 36, 78 96, 130 120 L130 165 L0 165 Z"
+              fill="#DCE9D0"
+              fillOpacity="0.85"
+            />
+            <path
+              d="M430 32 C382 48, 342 98, 286 122 L286 165 L430 165 Z"
+              fill="#D4E5C7"
+              fillOpacity="0.85"
+            />
+            {/* Warm bottom-left & center ground wash */}
+            <path
+              d="M0 104 Q115 92, 225 128 T430 112 L430 165 L0 165 Z"
+              fill="#EFE7CE"
+              fillOpacity="0.5"
+            />
+            <path
+              d="M0 118 Q105 104, 210 132 T430 124 L430 165 L0 165 Z"
+              fill="#B9D793"
+              fillOpacity="0.45"
             />
 
-            {/* Farm trees on left (central safe zone) */}
-            <g>
-              <rect x="86" y="70" width="5" height="30" rx="2" fill="#14532D" />
-              <circle cx="88.5" cy="59" r="17" fill="#16A34A" />
-              <circle cx="77" cy="67" r="11" fill="#14532D" />
-              <circle cx="100" cy="68" r="10" fill="#16A34A" />
-
-              <rect x="44" y="78" width="4.5" height="24" rx="2" fill="#14532D" />
-              <circle cx="46" cy="69" r="13" fill="#14532D" />
-              <circle cx="56" cy="73" r="9" fill="#16A34A" />
+            {/* Wooden fence left side */}
+            <g stroke="#B8956A" strokeWidth="3.2" strokeLinecap="round" strokeOpacity="0.65">
+              <line x1="58" y1="120" x2="156" y2="132" />
+              <line x1="58" y1="132" x2="156" y2="144" />
+              <line x1="78" y1="114" x2="78" y2="150" strokeWidth="4.2" />
+              <line x1="114" y1="119" x2="114" y2="154" strokeWidth="4.2" />
+              <line x1="148" y1="124" x2="148" y2="156" strokeWidth="4.2" />
             </g>
 
-            {/* Farm trees on right (central safe zone) */}
-            <g>
-              <rect x="389" y="68" width="5" height="32" rx="2" fill="#14532D" />
-              <circle cx="391.5" cy="56" r="18" fill="#16A34A" />
-              <circle cx="379" cy="65" r="11" fill="#16A34A" />
-              <circle cx="404" cy="66" r="11" fill="#14532D" />
-
-              <rect x="430" y="78" width="4.5" height="24" rx="2" fill="#14532D" />
-              <circle cx="432" cy="69" r="12" fill="#14532D" />
+            {/* Bottom-left botanical leaves */}
+            <g fill="#7BB03D">
+              <path d="M0 68 C22 72, 34 92, 26 116 C8 106, -4 88, 0 68 Z" />
+              <path d="M0 108 C24 106, 40 122, 34 146 C14 140, -2 126, 0 108 Z" fill="#65A30D" />
+              <path d="M22 142 C46 132, 68 142, 74 162 C50 166, 30 158, 22 142 Z" fill="#84CC16" fillOpacity="0.85" />
             </g>
 
-            {/* Farm Wooden Fence along the mid-horizon */}
-            <g stroke="#14532D" strokeWidth="2.4" strokeLinecap="round" strokeOpacity="0.62">
-              <line x1="0" y1="90" x2="480" y2="90" />
-              <line x1="0" y1="100" x2="480" y2="100" />
-              {[24, 62, 108, 146, 184, 296, 334, 372, 418, 456].map((x) => (
-                <line key={x} x1={x} y1="81" x2={x} y2="112" strokeWidth="3.2" />
-              ))}
+            {/* Bottom-right botanical leaves */}
+            <g fill="#7BB03D">
+              <path d="M430 82 C406 88, 394 108, 404 132 C422 122, 434 104, 430 82 Z" fillOpacity="0.85" />
+              <path d="M430 116 C404 118, 388 136, 396 158 C416 152, 432 136, 430 116 Z" fill="#65A30D" />
             </g>
 
-            {/* Mid green rolling field */}
-            <path
-              d="M0 104 Q140 84, 255 104 T480 96 L480 185 L0 185 Z"
-              fill="url(#svHillMid)"
-            />
+            {/* Tiny grass tufts & eggs accent */}
+            <ellipse cx="32" cy="145" rx="8" ry="10.5" fill="#FDE6C4" stroke="#E5B98A" strokeWidth="1" />
+            <ellipse cx="44" cy="147" rx="7.5" ry="9.5" fill="#FFF7EB" stroke="#E5B98A" strokeWidth="1" />
 
-            {/* Foreground dark green field */}
-            <path
-              d="M0 124 Q130 108, 260 126 T480 118 L480 185 L0 185 Z"
-              fill="url(#svHillFront)"
-            />
-
-            {/* Subtle sunlight highlights on grass */}
-            <path
-              d="M40 126 Q150 114, 240 125"
+            {/* Soft green outline hen silhouette on bottom-right */}
+            <g
+              transform="translate(344, 96)"
               fill="none"
-              stroke="#16A34A"
-              strokeOpacity="0.55"
-              strokeWidth="2"
-            />
-            <path
-              d="M270 128 Q370 116, 448 124"
-              fill="none"
-              stroke="#16A34A"
-              strokeOpacity="0.45"
-              strokeWidth="2"
-            />
-
-            {/* Nattu Kodi Rooster (left-center) */}
-            <g transform="translate(116, 78)">
-              {/* Tail feathers */}
-              <path d="M12 20 C2 10, 0 2, 10 6 C10 0, 18 4, 17 18 Z" fill="#14532D" />
-              <path d="M11 19 C3 14, 1 9, 8 10" stroke="#F97316" strokeWidth="2.5" strokeLinecap="round" fill="none" />
-              {/* Body */}
-              <ellipse cx="22" cy="23" rx="12" ry="9" fill="#FFFDF0" />
-              <ellipse cx="21" cy="24" rx="7" ry="4.5" fill="#16A34A" fillOpacity="0.55" />
-              {/* Neck & Head */}
-              <path d="M27 20 C29 12, 33 8, 37 11 C40 14, 37 22, 30 24 Z" fill="#FFFDF0" />
-              {/* Comb & Wattle */}
-              <path d="M32 9 C32 4, 36 4, 37 8 C39 5, 42 7, 39 11 Z" fill="#F97316" />
-              <circle cx="38" cy="15" r="2.2" fill="#F97316" />
-              {/* Beak */}
-              <path d="M39 11.5 L44 13 L39 14.5 Z" fill="#F97316" />
-              {/* Eye */}
-              <circle cx="36" cy="11.5" r="1.2" fill="#14532D" />
-              {/* Legs */}
-              <path d="M20 31 L19 39 M19 39 L15 40 M19 39 L23 40" stroke="#F97316" strokeWidth="2" strokeLinecap="round" />
-              <path d="M26 31 L27 39 M27 39 L23 40 M27 39 L31 40" stroke="#F97316" strokeWidth="2" strokeLinecap="round" />
-            </g>
-
-            {/* Small Chick #1 */}
-            <g transform="translate(174, 102)">
-              <circle cx="9" cy="10" r="6" fill="#F97316" />
-              <circle cx="13" cy="6" r="4.2" fill="#F97316" />
-              <path d="M16.5 5.5 L20 6.5 L16.5 7.5 Z" fill="#FFFDF0" />
-              <circle cx="14" cy="5.2" r="0.9" fill="#14532D" />
-              <path d="M7 15 L7 19 M11 15 L11 19" stroke="#FFFDF0" strokeWidth="1.4" strokeLinecap="round" />
-            </g>
-
-            {/* Small Chick #2 */}
-            <g transform="translate(202, 104)">
-              <circle cx="8" cy="9" r="5" fill="#FFFDF0" />
-              <circle cx="11.5" cy="5.5" r="3.6" fill="#FFFDF0" />
-              <path d="M14.5 5 L17.5 6 L14.5 7 Z" fill="#F97316" />
-              <circle cx="12.2" cy="4.8" r="0.8" fill="#14532D" />
-              <path d="M6.5 13.5 L6.5 17 M9.5 13.5 L9.5 17" stroke="#F97316" strokeWidth="1.3" strokeLinecap="round" />
-            </g>
-
-            {/* Nattu Kodi Hen (right-center, facing left) */}
-            <g transform="translate(332, 82) scale(-1, 1)">
-              {/* Tail */}
-              <path d="M14 21 C6 13, 6 7, 13 10 Z" fill="#14532D" />
-              {/* Body */}
-              <ellipse cx="22" cy="24" rx="11.5" ry="8.5" fill="#F97316" />
-              <path d="M16 24 C20 20, 26 20, 29 25 C24 28, 19 28, 16 24 Z" fill="#FFFDF0" fillOpacity="0.45" />
-              {/* Neck & Head */}
-              <path d="M26 20 C29 12, 33 9, 36 12 C39 15, 36 22, 30 24 Z" fill="#F97316" />
-              {/* Small Comb */}
-              <path d="M32 10 C33 7, 36 7, 37 10 Z" fill="#14532D" />
-              {/* Beak */}
-              <path d="M37 12.5 L41.5 13.8 L37 15 Z" fill="#FFFDF0" />
-              {/* Eye */}
-              <circle cx="34.5" cy="12.5" r="1.1" fill="#14532D" />
-              {/* Legs */}
-              <path d="M20 31.5 L19 38 M26 31.5 L27 38" stroke="#FFFDF0" strokeWidth="1.8" strokeLinecap="round" />
-            </g>
-
-            {/* Small Chick #3 near Hen */}
-            <g transform="translate(278, 102) scale(-1, 1)">
-              <circle cx="9" cy="10" r="5.5" fill="#F97316" />
-              <circle cx="12.5" cy="6" r="4" fill="#F97316" />
-              <path d="M15.8 5.5 L19 6.5 L15.8 7.5 Z" fill="#FFFDF0" />
-              <circle cx="13.2" cy="5.2" r="0.85" fill="#14532D" />
-              <path d="M7.5 14.8 L7.5 18.5 M10.5 14.8 L10.5 18.5" stroke="#FFFDF0" strokeWidth="1.4" strokeLinecap="round" />
+              stroke="#65A30D"
+              strokeOpacity="0.4"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 22 C8 14, 10 8, 16 12 C22 8, 30 12, 34 22 C40 24, 44 30, 40 38 C35 46, 20 46, 14 38 C10 34, 8 28, 12 22 Z" />
+              <circle cx="15" cy="16" r="1" fill="#65A30D" fillOpacity="0.4" />
+              <path d="M8 17 L4 18 L8 20" />
+              <path d="M22 44 L22 50 M30 44 L30 50" />
             </g>
           </svg>
 
-          {/* 10. Bottom center loading bar (green to orange gradient) + "Loading..." below */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col items-center justify-end px-6 pb-4 pt-2 sm:pb-5">
-            <div className="h-[8px] w-full max-w-[260px] overflow-hidden rounded-full border border-[#FFFDF0]/70 bg-[#FFFDF0]/90 p-[1px] shadow-[0_2px_10px_rgba(20,83,45,0.28)]">
-              <div
-                className="h-full rounded-full animate-sv-splash-bar"
-                style={{
-                  background: 'linear-gradient(90deg, #16A34A 0%, #14532D 32%, #F97316 100%)',
-                }}
-              />
-            </div>
-            <p className="mt-1.5 text-[12px] font-bold tracking-[0.06em] text-[#FFFDF0] drop-shadow-[0_1px_2px_rgba(20,83,45,0.7)]">
-              Loading...
-            </p>
+          {/* Small real hen accent sitting gently on bottom-left eggs */}
+          <img
+            src="/assets/splash/hen-walk.png"
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute bottom-8 left-3 h-16 w-16 object-contain drop-shadow-sm"
+          />
+
+          {/* Bottom Trust Strip */}
+          <div className="relative z-10 flex items-center justify-center gap-3 border-t border-[#E6E0CC]/60 bg-[#F4F2E2]/85 px-3 py-2.5 text-[10.5px] font-bold text-[#0B4D2E] backdrop-blur-xs">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0B4D2E]" strokeWidth={2.2} />
+              Trusted Farm
+            </span>
+            <span className="h-3 w-[1px] bg-[#0B4D2E]/20" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <Leaf className="h-3.5 w-3.5 shrink-0 text-[#0B4D2E]" strokeWidth={2.2} />
+              Natural &amp; Healthy
+            </span>
+            <span className="h-3 w-[1px] bg-[#0B4D2E]/20" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <Egg className="h-3.5 w-3.5 shrink-0 text-[#F97316]" strokeWidth={2.2} />
+              Farm Fresh Eggs
+            </span>
           </div>
         </div>
       </div>
     );
   }
 
-  return (
-    <div className="relative flex min-h-screen flex-col justify-between bg-gradient-to-b from-[#FFF8E1] via-[#FFFBF0] to-[#F0F7F1] px-4 py-6 sm:min-h-[calc(100vh-2rem)]">
-      {/* Invisible reCAPTCHA mount point for Firebase Phone Auth */}
-      <div ref={recaptchaContainerRef} />
+  if (step === 'details') {
+    const handleSelectLanguage = (target: Language) => {
+      if (target === language) return;
+      if (onSetLanguage) {
+        onSetLanguage(target);
+      } else {
+        onToggleLanguage();
+      }
+      setError('');
+    };
 
-      {/* Top Bar */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <RoosterLogo size={36} />
-          <div>
-            <p className="text-[18px] font-extrabold leading-none">
-              <span className="text-[#0B4D2E]">Kodi</span>
-              <span className="text-[#F97316]">Mitra</span>
-            </p>
-            <p className="text-[10px] font-bold text-[#14532D]">
-              {t(language, 'appSubtitle')}
-            </p>
+    return (
+      <div
+        className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden overflow-y-auto bg-[#FFFDF0]"
+        style={{
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        }}
+      >
+        {/* Invisible reCAPTCHA mount point for Firebase Phone Auth */}
+        <div ref={recaptchaContainerRef} />
+
+        {/* Decorative Top Background Blobs & Leaves */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 430 280"
+          className="pointer-events-none absolute top-0 left-1/2 h-[280px] w-full max-w-[430px] -translate-x-1/2"
+        >
+          {/* Soft pale-green blob left of logo */}
+          <ellipse cx="165" cy="142" rx="95" ry="96" fill="#DDEBD2" fillOpacity="0.62" />
+          {/* Soft pale-peach blob right of logo */}
+          <ellipse cx="268" cy="158" rx="98" ry="86" fill="#FCEAD4" fillOpacity="0.72" />
+          {/* Subtle left dotted grid */}
+          {[0, 1, 2, 3, 4].map((col) =>
+            [0, 1, 2, 3].map((row) => (
+              <circle
+                key={`ld-${col}-${row}`}
+                cx={82 + col * 10}
+                cy={124 + row * 10}
+                r="1.8"
+                fill="#E6B980"
+                fillOpacity="0.5"
+              />
+            ))
+          )}
+          {/* Floating green leaves top-right of logo */}
+          <g transform="translate(294, 78)">
+            <path d="M4 22 C2 8, 11 0, 22 2 C20 14, 14 22, 4 22 Z" fill="#86B948" />
+            <path
+              d="M4 22 C11 14, 16 8, 20 4"
+              fill="none"
+              stroke="#FFFDF0"
+              strokeWidth="1.1"
+              strokeLinecap="round"
+            />
+            <path
+              d="M1 19 C-7 12, -8 2, 0 -3 C7 4, 7 14, 1 19 Z"
+              fill="#6FA336"
+              fillOpacity="0.9"
+            />
+          </g>
+        </svg>
+
+        {/* Top-Right Language Selector Pill: English | Telugu */}
+        <div className="relative z-20 flex w-full items-center justify-end px-4 pt-3">
+          <div
+            role="group"
+            aria-label={te ? 'భాష ఎంపిక' : 'Language selector'}
+            className="inline-flex items-center rounded-full border border-[#D4DEC9] bg-white/85 p-0.5 shadow-[0_2px_10px_rgba(11,77,46,0.06)] backdrop-blur-xs"
+          >
+            <button
+              type="button"
+              onClick={() => handleSelectLanguage('en')}
+              aria-pressed={!te}
+              className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition-colors ${
+                !te ? 'bg-[#0B4D2E] text-white shadow-xs' : 'text-[#0B4D2E]'
+              }`}
+            >
+              {!te && <Globe className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />}
+              <span>{te ? 'ఆంగ్లం' : 'English'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectLanguage('te')}
+              aria-pressed={te}
+              className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition-colors ${
+                te ? 'bg-[#0B4D2E] text-white shadow-xs' : 'text-[#0B4D2E]'
+              }`}
+            >
+              {te && <Globe className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />}
+              <span>{te ? 'తెలుగు' : 'Telugu'}</span>
+            </button>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleLanguage}
-          className="min-h-[34px] rounded-xl border border-[#14532D]/20 bg-white px-3 text-[11px] font-extrabold text-[#14532D] shadow-xs"
-        >
-          {te ? 'EN' : 'తెలుగు'}
-        </button>
-      </div>
+        {/* Center Branding & Login Card */}
+        <div className="relative z-10 flex w-full flex-col items-center px-5 pt-1 pb-4">
+          {/* Circular Rooster Logo */}
+          <div className="relative flex h-[116px] w-[116px] items-center justify-center rounded-full bg-[#FFFDF0] shadow-[0_8px_24px_rgba(11,77,46,0.09)]">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 120 120"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <defs>
+                <linearGradient id="kmLoginRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#65A30D" />
+                  <stop offset="55%" stopColor="#15803D" />
+                  <stop offset="100%" stopColor="#F97316" />
+                </linearGradient>
+              </defs>
+              <circle
+                cx="60"
+                cy="60"
+                r="57"
+                fill="#FFFDF6"
+                stroke="url(#kmLoginRingGrad)"
+                strokeWidth="2.2"
+              />
+              <circle
+                cx="60"
+                cy="60"
+                r="53"
+                fill="none"
+                stroke="#F97316"
+                strokeOpacity="0.4"
+                strokeWidth="1.1"
+                strokeDasharray="95 75"
+                strokeDashoffset="24"
+              />
+            </svg>
+            <div className="relative z-10 flex h-[86%] w-[86%] items-center justify-center overflow-hidden rounded-full bg-white p-2">
+              <img
+                src={ASSETS.logoEmblem}
+                alt="KodiMitra"
+                className="h-full w-full object-contain"
+              />
+            </div>
+          </div>
 
-      {/* Main Login Card with KodiMitra Branding */}
-      <div className="my-4 space-y-3.5">
-        <div className="flex flex-col items-center text-center">
-          <img
-            src={ASSETS.logoEmblem}
-            alt="KodiMitra"
-            className="h-24 w-24 object-contain drop-shadow-[0_6px_14px_rgba(20,83,45,0.12)]"
-          />
-          <p className="mt-1.5 text-[28px] font-extrabold leading-none tracking-tight">
+          {/* App Name: Kodi (dark green) + Mitra (orange) */}
+          <p className="mt-2.5 text-[40px] font-extrabold leading-none tracking-tight">
             <span className="text-[#0B4D2E]">Kodi</span>
             <span className="text-[#F97316]">Mitra</span>
           </p>
-          <p className="mt-1 text-[11.5px] font-bold text-[#14532D]">
-            {t(language, 'appSubtitle')}
+
+          {/* Delicate Orange-Line + Green-Leaf Divider */}
+          <div className="my-2 flex w-full max-w-[164px] items-center justify-center gap-2">
+            <span className="h-[1.5px] flex-1 rounded-full bg-gradient-to-r from-transparent to-[#F97316]/75" />
+            <svg aria-hidden="true" viewBox="0 0 28 18" className="h-4 w-5 shrink-0">
+              <path d="M14 16 C12 9, 12 4, 14 1 C16 4, 16 9, 14 16 Z" fill="#65A30D" />
+              <path d="M14 16 C6 15, 2 10, 4 5 C10 6, 13 10, 14 16 Z" fill="#84CC16" />
+              <path d="M14 16 C22 15, 26 10, 24 5 C18 6, 15 10, 14 16 Z" fill="#4D7C0F" />
+            </svg>
+            <span className="h-[1.5px] flex-1 rounded-full bg-gradient-to-l from-transparent to-[#F97316]/75" />
+          </div>
+
+          {/* Subtitle */}
+          <p className="text-center text-[17px] font-extrabold leading-tight tracking-tight text-[#0B4D2E]">
+            {te ? 'నాటు కోడి పౌల్ట్రీ ఫామ్ యాప్' : 'Nattu Kodi Poultry Farm App'}
           </p>
-          <h1 className="mt-2 text-[22px] font-extrabold leading-tight text-[#14532D]">
-            {step === 'details' ? t(language, 'loginHeading') : t(language, 'verifyOtp')}
-          </h1>
-          <p className="mt-0.5 text-xs font-semibold text-[#4B5C50]">
-            {step === 'details'
-              ? t(language, 'loginSub')
-              : `${t(language, 'otpSentTo')} +91 ${formatMobileDisplay(mobile)}`}
+
+          {/* Tagline */}
+          <p className="mt-1.5 flex flex-wrap items-center justify-center gap-x-1.5 text-center text-[11.5px] font-semibold text-[#4B5C50]">
+            <span>{te ? 'ఆరోగ్యకరమైన కోళ్లు' : 'Healthy Hens'}</span>
+            <span className="h-1 w-1 rounded-full bg-[#F97316]" aria-hidden="true" />
+            <span>{te ? 'తాజా గుడ్లు' : 'Fresh Eggs'}</span>
+            <span className="h-1 w-1 rounded-full bg-[#F97316]" aria-hidden="true" />
+            <span>{te ? 'సంతోషకరమైన ఫామ్‌లు' : 'Happy Farms'}</span>
           </p>
-        </div>
 
-        {/* Step Indicator */}
-        <div className="flex items-center gap-2 px-1">
-          <span
-            className={`h-2 flex-1 rounded-full transition-colors ${
-              step === 'details' ? 'bg-[#14532D]' : 'bg-[#16A34A]'
-            }`}
-          />
-          <span
-            className={`h-2 flex-1 rounded-full transition-colors ${
-              step === 'otp' ? 'bg-[#FF7A00]' : 'bg-[#EAE0C8]'
-            }`}
-          />
-        </div>
+          {/* White Rounded Login Card */}
+          <div className="mt-5 w-full max-w-[372px] rounded-[28px] border border-[#EFEADA] bg-white/95 p-6 shadow-[0_14px_40px_rgba(11,77,46,0.09)] backdrop-blur-xs">
+            <h1 className="text-[28px] font-extrabold leading-tight text-[#0B4D2E]">
+              {te ? 'స్వాగతం' : 'Welcome'}
+            </h1>
+            <p className="mt-0.5 text-[15px] font-medium text-[#5A675E]">
+              {te ? 'కొనసాగడానికి లాగిన్ చేయండి' : 'Login to continue'}
+            </p>
+            <div className="mt-2 h-[3px] w-10 rounded-full bg-[#F97316]" aria-hidden="true" />
 
-        <div className="ncare-card p-5">
-          {step === 'details' ? (
-            <form onSubmit={handleSendOtp} className="space-y-4">
-              <div>
-                <label
-                  htmlFor="farmer-name"
-                  className="mb-1.5 block text-sm font-extrabold text-[#14532D]"
-                >
-                  {t(language, 'farmerNameLabel')}
-                </label>
-                <div className="flex min-h-[52px] items-center gap-2.5 rounded-2xl border border-[#DDD5BC] bg-[#FFFDF7] px-3.5 focus-within:border-[#14532D] focus-within:ring-2 focus-within:ring-[#14532D]/15">
-                  <User className="h-5 w-5 shrink-0 text-[#14532D]" />
-                  <input
-                    id="farmer-name"
-                    type="text"
-                    autoComplete="name"
-                    value={name}
-                    onChange={(e) => {
-                      setName(e.target.value);
-                      setError('');
-                    }}
-                    placeholder={t(language, 'farmerNamePlaceholder')}
-                    className="w-full bg-transparent text-[15px] font-bold text-[#1A1F1C] placeholder:text-[#9CA3AF] focus:outline-none"
-                  />
-                </div>
-              </div>
-
+            <form onSubmit={handleSendOtp} noValidate className="mt-5 space-y-4">
               <div>
                 <label
                   htmlFor="farmer-mobile"
-                  className="mb-1.5 block text-sm font-extrabold text-[#14532D]"
+                  className="mb-2 block text-[14px] font-extrabold text-[#0B4D2E]"
                 >
-                  {t(language, 'mobileLabel')}
+                  {te ? 'మొబైల్ నంబర్' : 'Mobile Number'}{' '}
+                  <span className="text-[#F97316]">*</span>
                 </label>
-                <div className="flex min-h-[52px] items-center gap-2 rounded-2xl border border-[#DDD5BC] bg-[#FFFDF7] px-3.5 focus-within:border-[#14532D] focus-within:ring-2 focus-within:ring-[#14532D]/15">
-                  <Phone className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
-                  <span className="border-r border-[#EAE0C8] pr-2.5 text-[15px] font-extrabold text-[#14532D] tabular-nums">
-                    +91
-                  </span>
+                <div className="flex min-h-[54px] items-center overflow-hidden rounded-2xl border border-[#CFD9C8] bg-[#FFFDF8] transition-all focus-within:border-[#F97316] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#F97316]/20">
+                  <div className="flex shrink-0 items-center gap-2 border-r border-[#DCE3D7] px-3 py-2.5">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E8F2E5] text-[#0B4D2E]">
+                      <Phone className="h-3.5 w-3.5" strokeWidth={2.4} />
+                    </span>
+                    <span className="text-[15px] font-extrabold text-[#0B4D2E] tabular-nums">
+                      +91
+                    </span>
+                  </div>
                   <input
                     id="farmer-mobile"
                     type="tel"
@@ -838,14 +863,24 @@ export function SplashLoginScreen({
                       setMobile(e.target.value.replace(/\D/g, '').slice(0, 10));
                       setError('');
                     }}
-                    placeholder={t(language, 'mobilePlaceholder')}
-                    className="w-full bg-transparent text-[16px] font-extrabold tracking-wide text-[#1A1F1C] tabular-nums placeholder:font-semibold placeholder:text-[#9CA3AF] focus:outline-none"
+                    placeholder={
+                      te ? 'మొబైల్ నంబర్ నమోదు చేయండి' : 'Enter mobile number'
+                    }
+                    className="min-w-0 flex-1 bg-transparent px-3 text-[15.5px] font-bold tracking-wide text-[#0B4D2E] tabular-nums caret-[#F97316] placeholder:font-medium placeholder:text-[#8E9A91] focus:outline-none"
+                  />
+                  <User
+                    className="mr-3.5 h-5 w-5 shrink-0 text-[#B4BFB6]"
+                    strokeWidth={1.8}
+                    aria-hidden="true"
                   />
                 </div>
               </div>
 
               {error && (
-                <p className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs font-bold text-[#B91C1C]">
+                <p
+                  role="alert"
+                  className="rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-[12.5px] font-bold text-[#B91C1C]"
+                >
                   {error}
                 </p>
               )}
@@ -853,109 +888,743 @@ export function SplashLoginScreen({
               <button
                 type="submit"
                 disabled={busy}
-                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[16px] font-extrabold text-white shadow-[0_6px_16px_rgba(255,122,0,0.3)] transition-transform active:scale-[0.99] disabled:opacity-60"
+                className="relative flex min-h-[54px] w-full items-center justify-center rounded-2xl bg-[#F97316] px-14 text-[17px] font-extrabold text-white shadow-[0_8px_20px_rgba(249,115,22,0.3)] transition-transform active:scale-[0.99] disabled:opacity-60"
               >
-                <span>{busy ? t(language, 'sendingOtp') : t(language, 'sendOtp')}</span>
-                <ArrowRight className="h-5 w-5" />
+                <span>
+                  {busy
+                    ? te
+                      ? 'పంపుతోంది...'
+                      : 'Sending...'
+                    : te
+                      ? 'ఓటిపి పంపండి'
+                      : 'Send OTP'}
+                </span>
+                <span className="absolute right-2.5 flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
+                  <ArrowRight className="h-5 w-5 text-white" strokeWidth={2.4} />
+                </span>
               </button>
-
-              <p className="text-center text-[11px] font-semibold text-[#6B7280]">
-                {t(language, 'loginPrivacyNote')}
-              </p>
             </form>
-          ) : verifiedSuccess ? (
+
+            {/* Divider: or */}
+            <div className="my-4 flex items-center gap-3">
+              <span className="h-[1px] flex-1 bg-[#E7E2D2]" />
+              <span className="text-[13px] font-semibold text-[#6F7B72]">
+                {te ? 'లేదా' : 'or'}
+              </span>
+              <span className="h-[1px] flex-1 bg-[#E7E2D2]" />
+            </div>
+
+            {/* White Outline Button: Continue as Guest */}
+            <button
+              type="button"
+              onClick={() => {
+                try {
+                  window.localStorage.setItem('kodimitra_guest_mode', 'true');
+                } catch {
+                  // ignore storage errors
+                }
+                if (onSkip) onSkip();
+              }}
+              className="flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl border-[1.5px] border-[#0B4D2E] bg-white px-4 text-[16px] font-extrabold text-[#0B4D2E] transition-colors active:bg-[#F3F8F1]"
+            >
+              <User className="h-5 w-5 text-[#0B4D2E]" strokeWidth={2} />
+              <span>{te ? 'అతిథిగా కొనసాగండి' : 'Continue as Guest'}</span>
+            </button>
+
+            {/* Terms & Privacy Policy */}
+            <p className="mt-4 text-center text-[12px] font-medium leading-relaxed text-[#5C6960]">
+              {te ? (
+                <>
+                  కొనసాగడం ద్వారా, మీరు మా{' '}
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal('terms')}
+                    className="font-extrabold text-[#F97316] underline-offset-2 hover:underline"
+                  >
+                    నిబంధనలు
+                  </button>{' '}
+                  మరియు{' '}
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal('privacy')}
+                    className="font-extrabold text-[#F97316] underline-offset-2 hover:underline"
+                  >
+                    గోప్యతా విధానం
+                  </button>{' '}
+                  కు అంగీకరిస్తున్నారు.
+                </>
+              ) : (
+                <>
+                  By continuing, you agree to our{' '}
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal('terms')}
+                    className="font-extrabold text-[#F97316] underline-offset-2 hover:underline"
+                  >
+                    Terms
+                  </button>{' '}
+                  and{' '}
+                  <button
+                    type="button"
+                    onClick={() => setLegalModal('privacy')}
+                    className="font-extrabold text-[#F97316] underline-offset-2 hover:underline"
+                  >
+                    Privacy Policy
+                  </button>
+                  .
+                </>
+              )}
+            </p>
+          </div>
+        </div>
+
+        {/* Bottom Farm Hills, Leaves & Trust Strip (matches Splash & attached image) */}
+        <div className="pointer-events-none relative mt-auto w-full shrink-0 overflow-hidden pt-2">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 70 50"
+            className="absolute right-1 top-0 h-12 w-16 opacity-45"
+          >
+            {[0, 1, 2, 3, 4].map((col) =>
+              [0, 1, 2, 3].map((row) => (
+                <circle
+                  key={`rd-${col}-${row}`}
+                  cx={8 + col * 11}
+                  cy={8 + row * 11}
+                  r="1.9"
+                  fill="#E6B980"
+                />
+              ))
+            )}
+          </svg>
+
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 430 132"
+            preserveAspectRatio="xMidYMax slice"
+            className="block h-[112px] w-full"
+          >
+            <path
+              d="M0 18 C45 32, 78 78, 130 98 L130 132 L0 132 Z"
+              fill="#DCE9D0"
+              fillOpacity="0.85"
+            />
+            <path
+              d="M430 24 C382 42, 342 82, 286 100 L286 132 L430 132 Z"
+              fill="#D4E5C7"
+              fillOpacity="0.85"
+            />
+            <path
+              d="M0 84 Q115 74, 225 104 T430 90 L430 132 L0 132 Z"
+              fill="#EFE7CE"
+              fillOpacity="0.5"
+            />
+            <path
+              d="M0 96 Q105 84, 210 108 T430 100 L430 132 L0 132 Z"
+              fill="#B9D793"
+              fillOpacity="0.45"
+            />
+            <g stroke="#B8956A" strokeWidth="3" strokeLinecap="round" strokeOpacity="0.65">
+              <line x1="60" y1="96" x2="156" y2="108" />
+              <line x1="60" y1="108" x2="156" y2="119" />
+              <line x1="78" y1="90" x2="78" y2="124" strokeWidth="4" />
+              <line x1="114" y1="95" x2="114" y2="126" strokeWidth="4" />
+              <line x1="148" y1="100" x2="148" y2="128" strokeWidth="4" />
+            </g>
+            <g fill="#7BB03D">
+              <path d="M0 46 C22 50, 34 70, 26 94 C8 84, -4 66, 0 46 Z" />
+              <path d="M0 86 C24 84, 40 100, 34 122 C14 116, -2 102, 0 86 Z" fill="#65A30D" />
+              <path
+                d="M22 114 C46 106, 68 114, 74 132 C50 134, 30 128, 22 114 Z"
+                fill="#84CC16"
+                fillOpacity="0.85"
+              />
+            </g>
+            <g fill="#7BB03D">
+              <path
+                d="M430 58 C406 64, 394 84, 404 106 C422 96, 434 80, 430 58 Z"
+                fillOpacity="0.85"
+              />
+              <path d="M430 92 C404 94, 388 110, 396 130 C416 124, 432 110, 430 92 Z" fill="#65A30D" />
+            </g>
+            <ellipse cx="32" cy="116" rx="8" ry="10.5" fill="#FDE6C4" stroke="#E5B98A" strokeWidth="1" />
+            <ellipse cx="44" cy="118" rx="7.5" ry="9.5" fill="#FFF7EB" stroke="#E5B98A" strokeWidth="1" />
+            <g
+              transform="translate(346, 68)"
+              fill="none"
+              stroke="#65A30D"
+              strokeOpacity="0.4"
+              strokeWidth="1.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M12 22 C8 14, 10 8, 16 12 C22 8, 30 12, 34 22 C40 24, 44 30, 40 38 C35 46, 20 46, 14 38 C10 34, 8 28, 12 22 Z" />
+              <circle cx="15" cy="16" r="1" fill="#65A30D" fillOpacity="0.4" />
+              <path d="M8 17 L4 18 L8 20" />
+              <path d="M22 44 L22 50 M30 44 L30 50" />
+            </g>
+          </svg>
+
+          <img
+            src="/assets/splash/hen-walk.png"
+            alt=""
+            aria-hidden="true"
+            className="absolute bottom-8 left-3 h-14 w-14 object-contain drop-shadow-sm"
+          />
+
+          <div className="relative z-10 flex items-center justify-center gap-3 border-t border-[#E6E0CC]/60 bg-[#F4F2E2]/90 px-3 py-2.5 text-[10.5px] font-bold text-[#0B4D2E] backdrop-blur-xs">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0B4D2E]" strokeWidth={2.2} />
+              {te ? 'నమ్మకమైన ఫామ్' : 'Trusted Farm'}
+            </span>
+            <span className="h-3 w-[1px] bg-[#0B4D2E]/20" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <Leaf className="h-3.5 w-3.5 shrink-0 text-[#0B4D2E]" strokeWidth={2.2} />
+              {te ? 'సహజం మరియు ఆరోగ్యం' : 'Natural & Healthy'}
+            </span>
+            <span className="h-3 w-[1px] bg-[#0B4D2E]/20" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              <Egg className="h-3.5 w-3.5 shrink-0 text-[#F97316]" strokeWidth={2.2} />
+              {te ? 'తాజా ఫామ్ గుడ్లు' : 'Farm Fresh Eggs'}
+            </span>
+          </div>
+        </div>
+
+        {/* Terms / Privacy Policy Modal */}
+        {legalModal !== 'none' && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              legalModal === 'terms'
+                ? te
+                  ? 'నిబంధనలు'
+                  : 'Terms of Use'
+                : te
+                  ? 'గోప్యతా విధానం'
+                  : 'Privacy Policy'
+            }
+            onClick={() => setLegalModal('none')}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-[#0B4D2E]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-[430px] rounded-t-[28px] bg-[#FFFDF0] p-5 shadow-2xl sm:rounded-[28px]"
+            >
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h2 className="text-[19px] font-extrabold text-[#0B4D2E]">
+                  {legalModal === 'terms'
+                    ? te
+                      ? 'సేవా నిబంధనలు'
+                      : 'Terms of Service'
+                    : te
+                      ? 'గోప్యతా విధానం'
+                      : 'Privacy Policy'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setLegalModal('none')}
+                  aria-label={te ? 'మూసివేయి' : 'Close'}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#0B4D2E] shadow-xs"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="max-h-[60dvh] space-y-3 overflow-y-auto rounded-2xl border border-[#EAE0C8] bg-white p-4 text-[13px] leading-relaxed text-[#334139]">
+                {legalModal === 'terms' ? (
+                  te ? (
+                    <>
+                      <p className="font-bold text-[#0B4D2E]">
+                        KodiMitra యాప్ నిబంధనలకు స్వాగతం.
+                      </p>
+                      <p>
+                        ఈ యాప్ నాటు కోడి ఫామ్ నిర్వహణ, టీకాల రిమైండర్లు, గుడ్ల లెక్కలు, లాభనష్టాలు మరియు మార్కెట్ ప్రకటనల కోసం రూపొందించబడింది.
+                      </p>
+                      <p>
+                        మీరు నమోదు చేసే బ్యాచ్ వివరాలు మరియు మార్కెట్ ప్రకటనలు నిజమైనవిగా ఉండాలి. తప్పు లేదా మోసపూరిత సమాచారాన్ని తొలగించే హక్కు యాప్ నిర్వాహకులకు ఉంటుంది.
+                      </p>
+                      <p>
+                        ఆరోగ్య సూచనలు కేవలం ప్రాథమిక మార్గదర్శకం కోసం మాత్రమే. తీవ్రమైన కోళ్ల వ్యాధుల కోసం దగ్గరి పశువైద్యుని సంప్రదించండి.
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="font-bold text-[#0B4D2E]">
+                        Welcome to KodiMitra Terms of Service.
+                      </p>
+                      <p>
+                        KodiMitra helps poultry farmers manage flocks, vaccination schedules, egg records, farm finances, and marketplace listings.
+                      </p>
+                      <p>
+                        All farm details and marketplace listings you post must be accurate and lawful. We reserve the right to remove misleading or abusive content.
+                      </p>
+                      <p>
+                        Health guidance in the app is informational only. Please consult a qualified veterinarian for serious poultry health concerns.
+                      </p>
+                    </>
+                  )
+                ) : te ? (
+                  <>
+                    <p className="font-bold text-[#0B4D2E]">
+                      మీ గోప్యత మాకు చాలా ముఖ్యం.
+                    </p>
+                    <p>
+                      మీ మొబైల్ నంబర్ మీ ఖాతా ధృవీకరణ మరియు సురక్షిత లాగిన్ కోసం మాత్రమే ఉపయోగించబడుతుంది. మీ అనుమతి లేకుండా ఇతర రైతులకు మీ నంబర్ కనిపించదు.
+                    </p>
+                    <p>
+                      మీ ఫామ్ బ్యాచ్ వివరాలు, గుడ్లు, మేత మరియు ఖర్చుల రికార్డులు సురక్షితంగా నిల్వ చేయబడతాయి.
+                    </p>
+                    <p>
+                      మీరు ఎప్పుడైనా సెట్టింగ్‌లలో మీ ఖాతాను మరియు డేటాను తొలగించుకోవచ్చు.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-bold text-[#0B4D2E]">
+                      Your privacy matters to KodiMitra.
+                    </p>
+                    <p>
+                      Your mobile number is used strictly for secure account verification and sign-in. It is never displayed publicly to other farmers without your action.
+                    </p>
+                    <p>
+                      Your flock batches, egg counts, feed records, and farm expenses are stored privately for your account.
+                    </p>
+                    <p>
+                      You may request account and data deletion anytime from your app settings.
+                    </p>
+                  </>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setLegalModal('none')}
+                className="mt-4 flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#0B4D2E] text-[15px] font-extrabold text-white"
+              >
+                {te ? 'సరే, అర్థమైంది' : 'Got It'}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const handleOtpSelectLanguage = (target: Language) => {
+    if (target === language) return;
+    if (onSetLanguage) {
+      onSetLanguage(target);
+    } else {
+      onToggleLanguage();
+    }
+    setError('');
+  };
+
+  const handleBackToLogin = () => {
+    setStep('details');
+    setOtpDigits(['', '', '', '', '', '']);
+    setError('');
+  };
+
+  const formattedTimer = `00:${String(resendTimer).padStart(2, '0')}`;
+
+  return (
+    <div
+      className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden overflow-y-auto bg-[#FFFDF0]"
+      style={{
+        paddingTop: 'env(safe-area-inset-top, 0px)',
+        paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+      }}
+    >
+      {/* Invisible reCAPTCHA mount point for Firebase Phone Auth */}
+      <div ref={recaptchaContainerRef} />
+
+      {/* Decorative Top Background Blobs & Leaves */}
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 430 280"
+        className="pointer-events-none absolute top-0 left-1/2 h-[280px] w-full max-w-[430px] -translate-x-1/2"
+      >
+        <ellipse cx="165" cy="142" rx="95" ry="96" fill="#DDEBD2" fillOpacity="0.62" />
+        <ellipse cx="268" cy="158" rx="98" ry="86" fill="#FCEAD4" fillOpacity="0.72" />
+        {[0, 1, 2, 3, 4].map((col) =>
+          [0, 1, 2, 3].map((row) => (
+            <circle
+              key={`od-${col}-${row}`}
+              cx={82 + col * 10}
+              cy={124 + row * 10}
+              r="1.8"
+              fill="#E6B980"
+              fillOpacity="0.5"
+            />
+          ))
+        )}
+        <g transform="translate(294, 78)">
+          <path d="M4 22 C2 8, 11 0, 22 2 C20 14, 14 22, 4 22 Z" fill="#86B948" />
+          <path
+            d="M4 22 C11 14, 16 8, 20 4"
+            fill="none"
+            stroke="#FFFDF0"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+          />
+          <path
+            d="M1 19 C-7 12, -8 2, 0 -3 C7 4, 7 14, 1 19 Z"
+            fill="#6FA336"
+            fillOpacity="0.9"
+          />
+        </g>
+      </svg>
+
+      {/* Top Bar: Back Button (white circle) + Language Selector Pill */}
+      <div className="relative z-20 flex w-full items-center justify-between px-4 pt-3">
+        <button
+          type="button"
+          onClick={handleBackToLogin}
+          aria-label={te ? 'వెనుకకు' : 'Back'}
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-[#DDE5D3] bg-white text-[#0B4D2E] shadow-[0_3px_10px_rgba(11,77,46,0.08)] transition-transform active:scale-95"
+        >
+          <ChevronLeft className="h-5 w-5" strokeWidth={2.5} />
+        </button>
+
+        <div
+          role="group"
+          aria-label={te ? 'భాష ఎంపిక' : 'Language selector'}
+          className="inline-flex items-center rounded-full border border-[#D4DEC9] bg-white/85 p-0.5 shadow-[0_2px_10px_rgba(11,77,46,0.06)] backdrop-blur-xs"
+        >
+          <button
+            type="button"
+            onClick={() => handleOtpSelectLanguage('en')}
+            aria-pressed={!te}
+            className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition-colors ${
+              !te ? 'bg-[#0B4D2E] text-white shadow-xs' : 'text-[#0B4D2E]'
+            }`}
+          >
+            {!te && <Globe className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />}
+            <span>{te ? 'ఆంగ్లం' : 'English'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleOtpSelectLanguage('te')}
+            aria-pressed={te}
+            className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition-colors ${
+              te ? 'bg-[#0B4D2E] text-white shadow-xs' : 'text-[#0B4D2E]'
+            }`}
+          >
+            {te && <Globe className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />}
+            <span>{te ? 'తెలుగు' : 'Telugu'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Center Rooster Emblem & OTP Card */}
+      <div className="relative z-10 flex w-full flex-col items-center px-5 pt-4 pb-6">
+        {/* Circular KodiMitra Rooster Logo */}
+        <div className="relative flex h-[132px] w-[132px] items-center justify-center rounded-full bg-[#FFFDF0] shadow-[0_8px_24px_rgba(11,77,46,0.09)]">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 132 132"
+            className="pointer-events-none absolute inset-0 h-full w-full"
+          >
+            <defs>
+              <linearGradient id="kmOtpRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#65A30D" />
+                <stop offset="55%" stopColor="#15803D" />
+                <stop offset="100%" stopColor="#F97316" />
+              </linearGradient>
+            </defs>
+            <circle
+              cx="66"
+              cy="66"
+              r="62"
+              fill="#FFFDF6"
+              stroke="url(#kmOtpRingGrad)"
+              strokeWidth="2.3"
+            />
+            <circle
+              cx="66"
+              cy="66"
+              r="58"
+              fill="none"
+              stroke="#F97316"
+              strokeOpacity="0.4"
+              strokeWidth="1.2"
+              strokeDasharray="105 80"
+              strokeDashoffset="28"
+            />
+          </svg>
+          <div className="relative z-10 flex h-[86%] w-[86%] items-center justify-center overflow-hidden rounded-full bg-white p-2.5">
+            <img
+              src={ASSETS.logoEmblem}
+              alt="KodiMitra"
+              className="h-full w-full object-contain"
+            />
+          </div>
+          {/* Small ground leaf accents */}
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 120 20"
+            className="pointer-events-none absolute -bottom-1 left-1/2 h-5 w-[116px] -translate-x-1/2"
+          >
+            <path
+              d="M10 15 C38 9, 82 9, 110 15"
+              fill="none"
+              stroke="#0B4D2E"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeOpacity="0.6"
+            />
+            <path d="M32 12 C28 6, 30 2, 35 3 C37 7, 36 11, 32 12 Z" fill="#65A30D" />
+            <path d="M88 12 C85 7, 86 3, 91 4 C93 8, 91 11, 88 12 Z" fill="#65A30D" />
+          </svg>
+        </div>
+
+        {/* White Rounded OTP Card */}
+        <div className="mt-7 w-full max-w-[372px] rounded-[28px] border border-[#EFEADA] bg-white/95 px-5 py-7 shadow-[0_14px_40px_rgba(11,77,46,0.09)] backdrop-blur-xs">
+          {verifiedSuccess ? (
             <div className="flex flex-col items-center py-6 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#DCFCE7] text-[#15803D]">
+              <div className="flex h-16 w-16 items-center justify-center rounded-full bg-[#DCFCE7] text-[#0B4D2E]">
                 <CheckCircle2 className="h-10 w-10" />
               </div>
-              <p className="mt-3 text-lg font-extrabold text-[#14532D]">
-                {t(language, 'namaste')}, {name.trim()}!
+              <p className="mt-3 text-[20px] font-extrabold text-[#0B4D2E]">
+                {t(language, 'namaste')}
+                {name.trim() ? `, ${name.trim()}` : ''}!
               </p>
-              <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
-                {t(language, 'loading')}
+              <p className="mt-1 text-[13px] font-semibold text-[#4B5C50]">
+                {te ? 'లోడ్ అవుతోంది...' : 'Loading...'}
               </p>
             </div>
           ) : (
-            <form onSubmit={handleVerifyOtp} className="space-y-4">
-              <div className="flex items-center justify-between text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStep('details');
-                    setError('');
-                  }}
-                  className="inline-flex items-center gap-1 font-extrabold text-[#14532D]"
-                >
-                  <ArrowLeft className="h-4 w-4" />
-                  <span>{t(language, 'changeNumber')}</span>
-                </button>
-                <span className="font-bold text-[#6B7280] tabular-nums">
-                  +91 {formatMobileDisplay(mobile)}
-                </span>
-              </div>
+            <form onSubmit={handleVerifyOtp} noValidate className="flex flex-col items-center">
+              <h1 className="text-center text-[30px] font-extrabold leading-tight tracking-tight text-[#0B4D2E]">
+                {te ? 'ఓటిపి ధృవీకరించండి' : 'Verify OTP'}
+              </h1>
+              <p className="mt-2 text-center text-[14.5px] font-medium text-[#526056]">
+                {te
+                  ? 'పంపిన 6 అంకెల కోడ్ నమోదు చేయండి'
+                  : 'Enter the 6 digit code sent to'}
+              </p>
+              <p className="mt-1 text-center text-[18px] font-extrabold tracking-wide text-[#0B4D2E] tabular-nums">
+                +91 {formatMobileDisplay(mobile)}
+              </p>
 
-              <div>
-                <p className="mb-2 text-center text-xs font-bold text-[#4B5C50]">
-                  {t(language, 'enterOtp')}
-                </p>
-                <div className="grid grid-cols-6 gap-2">
-                  {otpDigits.map((digit, idx) => (
-                    <input
-                      key={idx}
-                      ref={(el) => {
-                        otpRefs.current[idx] = el;
-                      }}
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      aria-label={`OTP digit ${idx + 1}`}
-                      value={digit}
-                      onChange={(e) => handleOtpChange(idx, e.target.value)}
-                      onKeyDown={(e) => handleOtpKeyDown(idx, e)}
-                      className="h-13 w-full rounded-xl border-2 border-[#DDD5BC] bg-[#FFFDF7] text-center text-[22px] font-extrabold text-[#14532D] tabular-nums focus:border-[#FF7A00] focus:bg-white focus:outline-none"
-                    />
-                  ))}
-                </div>
+              <button
+                type="button"
+                onClick={handleBackToLogin}
+                className="mt-2.5 text-[14px] font-bold text-[#F97316] underline underline-offset-4 decoration-[#F97316]/80 transition-opacity active:opacity-75"
+              >
+                {te ? 'నంబర్ మార్చండి' : 'Change Number'}
+              </button>
+
+              {/* 6 Separate OTP Boxes in One Row */}
+              <div className="mt-6 grid w-full grid-cols-6 gap-2 sm:gap-2.5">
+                {otpDigits.map((digit, idx) => (
+                  <input
+                    key={idx}
+                    ref={(el) => {
+                      otpRefs.current[idx] = el;
+                    }}
+                    type="tel"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+                    autoFocus={idx === 0}
+                    maxLength={6}
+                    aria-label={te ? `ఓటిపి అంకె ${idx + 1}` : `OTP digit ${idx + 1}`}
+                    value={digit}
+                    onChange={(e) => handleOtpChange(idx, e.target.value)}
+                    onKeyDown={(e) => handleOtpKeyDown(idx, e)}
+                    onPaste={handleOtpPaste}
+                    onFocus={(e) => e.currentTarget.select()}
+                    className={`h-[52px] w-full rounded-[14px] border-[1.8px] bg-[#FFFDF8] text-center text-[22px] font-extrabold text-[#0B4D2E] tabular-nums caret-[#F97316] transition-all focus:border-[#F97316] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#F97316]/20 sm:h-[58px] ${
+                      digit
+                        ? 'border-[#0B4D2E]/50 bg-white'
+                        : idx === 0
+                          ? 'border-[#F97316]'
+                          : 'border-[#CFD9C8]'
+                    }`}
+                  />
+                ))}
               </div>
 
               {error && (
-                <p className="rounded-xl border border-[#FCA5A5] bg-[#FEE2E2] px-3 py-2 text-xs font-bold text-[#B91C1C]">
+                <p
+                  role="alert"
+                  className="mt-4 w-full rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-center text-[12.5px] font-bold text-[#B91C1C]"
+                >
                   {error}
                 </p>
               )}
 
+              {/* Resend OTP Section with 00:30 Orange Countdown */}
+              <div className="mt-5 text-center text-[13.5px] font-medium text-[#526056]">
+                <p>{te ? 'కోడ్ రాలేదా?' : "Didn't receive the code?"}</p>
+                {resendTimer > 0 ? (
+                  <p className="mt-1 font-semibold text-[#526056]">
+                    {te ? 'మళ్ళీ ఓటిపి పంపడానికి ' : 'Resend OTP in '}
+                    <span className="font-extrabold text-[#F97316] tabular-nums">
+                      {formattedTimer}
+                    </span>
+                  </p>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleResendOtp}
+                    className="mt-1 text-[14px] font-extrabold text-[#F97316] underline underline-offset-4 disabled:opacity-50"
+                  >
+                    {te ? 'ఓటిపి మళ్ళీ పంపండి' : 'Resend OTP'}
+                  </button>
+                )}
+              </div>
+
+              {/* Big Orange Button: Verify and Continue */}
               <button
                 type="submit"
                 disabled={busy}
-                className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[16px] font-extrabold text-white shadow-[0_6px_16px_rgba(20,83,45,0.28)] transition-transform active:scale-[0.99] disabled:opacity-60"
+                className="relative mt-6 flex min-h-[54px] w-full items-center justify-center rounded-2xl bg-[#F97316] px-14 text-[16.5px] font-extrabold text-white shadow-[0_8px_20px_rgba(249,115,22,0.3)] transition-transform active:scale-[0.99] disabled:opacity-70"
               >
-                <ShieldCheck className="h-5 w-5" />
-                <span>{busy ? t(language, 'verifyingOtp') : t(language, 'verifyOtp')}</span>
+                {busy ? (
+                  <span className="inline-flex items-center gap-2">
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                    <span>{te ? 'తనిఖీ చేస్తోంది...' : 'Verifying...'}</span>
+                  </span>
+                ) : (
+                  <span>{te ? 'ధృవీకరించి కొనసాగండి' : 'Verify and Continue'}</span>
+                )}
+                <span className="absolute right-2.5 flex h-9 w-9 items-center justify-center rounded-xl bg-white/20">
+                  <ArrowRight className="h-5 w-5 text-white" strokeWidth={2.4} />
+                </span>
               </button>
 
-              <div className="flex items-center justify-center">
-                <button
-                  type="button"
-                  disabled={resendTimer > 0 || busy}
-                  onClick={handleResendOtp}
-                  className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#14532D] disabled:text-[#9CA3AF]"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>
-                    {resendTimer > 0
-                      ? `${t(language, 'resendOtp')} (${resendTimer}s)`
-                      : t(language, 'resendOtp')}
-                  </span>
-                </button>
+              {/* Safety Badge Row */}
+              <div className="mt-5 flex items-center justify-center gap-2 text-[13px] font-semibold text-[#4B5C50]">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#E6F2E3] text-[#0B4D2E]">
+                  <ShieldCheck className="h-4 w-4" strokeWidth={2.2} />
+                </span>
+                <span>
+                  {te
+                    ? 'మీ నంబర్ మా వద్ద సురక్షితంగా ఉంటుంది'
+                    : 'Your number is safe with us'}
+                </span>
               </div>
             </form>
           )}
         </div>
       </div>
 
-      <p className="text-center text-[11px] font-semibold text-[#6B7280]">
-        {t(language, 'tagline')}
-      </p>
+      {/* Bottom Farm Hills, Leaves & Trust Strip */}
+      <div className="pointer-events-none relative mt-auto w-full shrink-0 overflow-hidden pt-2">
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 70 50"
+          className="absolute right-1 top-0 h-12 w-16 opacity-45"
+        >
+          {[0, 1, 2, 3, 4].map((col) =>
+            [0, 1, 2, 3].map((row) => (
+              <circle
+                key={`ord-${col}-${row}`}
+                cx={8 + col * 11}
+                cy={8 + row * 11}
+                r="1.9"
+                fill="#E6B980"
+              />
+            ))
+          )}
+        </svg>
+
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 430 132"
+          preserveAspectRatio="xMidYMax slice"
+          className="block h-[112px] w-full"
+        >
+          <path
+            d="M0 18 C45 32, 78 78, 130 98 L130 132 L0 132 Z"
+            fill="#DCE9D0"
+            fillOpacity="0.85"
+          />
+          <path
+            d="M430 24 C382 42, 342 82, 286 100 L286 132 L430 132 Z"
+            fill="#D4E5C7"
+            fillOpacity="0.85"
+          />
+          <path
+            d="M0 84 Q115 74, 225 104 T430 90 L430 132 L0 132 Z"
+            fill="#EFE7CE"
+            fillOpacity="0.5"
+          />
+          <path
+            d="M0 96 Q105 84, 210 108 T430 100 L430 132 L0 132 Z"
+            fill="#B9D793"
+            fillOpacity="0.45"
+          />
+          <g stroke="#B8956A" strokeWidth="3" strokeLinecap="round" strokeOpacity="0.65">
+            <line x1="60" y1="96" x2="156" y2="108" />
+            <line x1="60" y1="108" x2="156" y2="119" />
+            <line x1="78" y1="90" x2="78" y2="124" strokeWidth="4" />
+            <line x1="114" y1="95" x2="114" y2="126" strokeWidth="4" />
+            <line x1="148" y1="100" x2="148" y2="128" strokeWidth="4" />
+          </g>
+          <g fill="#7BB03D">
+            <path d="M0 46 C22 50, 34 70, 26 94 C8 84, -4 66, 0 46 Z" />
+            <path d="M0 86 C24 84, 40 100, 34 122 C14 116, -2 102, 0 86 Z" fill="#65A30D" />
+            <path
+              d="M22 114 C46 106, 68 114, 74 132 C50 134, 30 128, 22 114 Z"
+              fill="#84CC16"
+              fillOpacity="0.85"
+            />
+          </g>
+          <g fill="#7BB03D">
+            <path
+              d="M430 58 C406 64, 394 84, 404 106 C422 96, 434 80, 430 58 Z"
+              fillOpacity="0.85"
+            />
+            <path d="M430 92 C404 94, 388 110, 396 130 C416 124, 432 110, 430 92 Z" fill="#65A30D" />
+          </g>
+          <ellipse cx="32" cy="116" rx="8" ry="10.5" fill="#FDE6C4" stroke="#E5B98A" strokeWidth="1" />
+          <ellipse cx="44" cy="118" rx="7.5" ry="9.5" fill="#FFF7EB" stroke="#E5B98A" strokeWidth="1" />
+          <g
+            transform="translate(346, 68)"
+            fill="none"
+            stroke="#65A30D"
+            strokeOpacity="0.4"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 22 C8 14, 10 8, 16 12 C22 8, 30 12, 34 22 C40 24, 44 30, 40 38 C35 46, 20 46, 14 38 C10 34, 8 28, 12 22 Z" />
+            <circle cx="15" cy="16" r="1" fill="#65A30D" fillOpacity="0.4" />
+            <path d="M8 17 L4 18 L8 20" />
+            <path d="M22 44 L22 50 M30 44 L30 50" />
+          </g>
+        </svg>
+
+        <img
+          src="/assets/splash/hen-walk.png"
+          alt=""
+          aria-hidden="true"
+          className="absolute bottom-8 left-3 h-14 w-14 object-contain drop-shadow-sm"
+        />
+
+        <div className="relative z-10 flex items-center justify-center gap-3 border-t border-[#E6E0CC]/60 bg-[#F4F2E2]/90 px-3 py-2.5 text-[10.5px] font-bold text-[#0B4D2E] backdrop-blur-xs">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#0B4D2E]" strokeWidth={2.2} />
+            {te ? 'నమ్మకమైన ఫామ్' : 'Trusted Farm'}
+          </span>
+          <span className="h-3 w-[1px] bg-[#0B4D2E]/20" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <Leaf className="h-3.5 w-3.5 shrink-0 text-[#0B4D2E]" strokeWidth={2.2} />
+            {te ? 'సహజం మరియు ఆరోగ్యం' : 'Natural & Healthy'}
+          </span>
+          <span className="h-3 w-[1px] bg-[#0B4D2E]/20" aria-hidden="true" />
+          <span className="inline-flex items-center gap-1 whitespace-nowrap">
+            <Egg className="h-3.5 w-3.5 shrink-0 text-[#F97316]" strokeWidth={2.2} />
+            {te ? 'తాజా ఫామ్ గుడ్లు' : 'Farm Fresh Eggs'}
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

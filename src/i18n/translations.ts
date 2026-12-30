@@ -1,6 +1,6 @@
 import type { Language } from '../types';
 
-export const DEFAULT_LANGUAGE: Language = 'te';
+export const DEFAULT_LANGUAGE: Language = 'en';
 
 export const TRANSLATIONS = {
   // Brand & Global

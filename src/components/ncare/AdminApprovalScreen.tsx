@@ -43,6 +43,7 @@ import {
   setupAdminPin,
 } from '../../utils/ownerListingsApi';
 import { LocationPinPicker } from './LocationPinPicker';
+import { AdminPartnersTab } from './AdminPartnersTab';
 
 interface AdminApprovalScreenProps {
   language: Language;
@@ -80,6 +81,7 @@ export function AdminApprovalScreen({
   const [authBusy, setAuthBusy] = useState(false);
 
   // Dashboard state
+  const [adminSection, setAdminSection] = useState<'owners' | 'partners'>('owners');
   const [listings, setListings] = useState<OwnerListing[]>([]);
   const [stats, setStats] = useState<AdminDashboardStats>(EMPTY_STATS);
   const [filter, setFilter] = useState<AdminFilter>('pending');
@@ -339,7 +341,34 @@ export function AdminApprovalScreen({
           </div>
         </div>
 
-        <div className="mx-auto mt-10 max-w-[380px] rounded-3xl border border-[#14532D]/20 bg-white p-5 shadow-md">
+        {/* Section Switcher: Farm Owners | Partners */}
+        <div className="mx-auto mt-4 grid max-w-[380px] grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-white p-1 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setAdminSection('owners')}
+            className={`min-h-[38px] rounded-xl text-xs font-extrabold ${
+              adminSection === 'owners' ? 'bg-[#0B4D2E] text-white' : 'text-[#4B5C50]'
+            }`}
+          >
+            {te ? 'ఫామ్ యజమానులు' : 'Farm Owners'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminSection('partners')}
+            className={`min-h-[38px] rounded-xl text-xs font-extrabold ${
+              adminSection === 'partners' ? 'bg-[#F97316] text-white' : 'text-[#4B5C50]'
+            }`}
+          >
+            {te ? 'భాగస్వాములు' : 'Partners'}
+          </button>
+        </div>
+
+        {adminSection === 'partners' ? (
+          <div className="mx-auto mt-3 max-w-[430px]">
+            <AdminPartnersTab language={language} />
+          </div>
+        ) : (
+        <div className="mx-auto mt-6 max-w-[380px] rounded-3xl border border-[#14532D]/20 bg-white p-5 shadow-md">
           <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#14532D] text-[#FFFDF0]">
             <Lock className="h-7 w-7" />
           </div>
@@ -426,6 +455,7 @@ export function AdminApprovalScreen({
             </form>
           )}
         </div>
+        )}
       </div>
     );
   }
@@ -529,6 +559,32 @@ export function AdminApprovalScreen({
       </header>
 
       <div className="space-y-3 px-3.5 pt-3">
+        {/* Section Switcher: Farm Owners | Partners */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-white p-1 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setAdminSection('owners')}
+            className={`min-h-[38px] rounded-xl text-xs font-extrabold ${
+              adminSection === 'owners' ? 'bg-[#0B4D2E] text-white' : 'text-[#4B5C50]'
+            }`}
+          >
+            {te ? 'ఫామ్ యజమానులు' : 'Farm Owners'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminSection('partners')}
+            className={`min-h-[38px] rounded-xl text-xs font-extrabold ${
+              adminSection === 'partners' ? 'bg-[#F97316] text-white' : 'text-[#4B5C50]'
+            }`}
+          >
+            {te ? 'భాగస్వాములు' : 'Partners'}
+          </button>
+        </div>
+
+        {adminSection === 'partners' ? (
+          <AdminPartnersTab language={language} />
+        ) : (
+        <>
         {toast && (
           <div className="rounded-xl border border-[#16A34A]/40 bg-[#14532D] px-3 py-2 text-center text-[12px] font-bold text-[#FFFDF0] shadow-xs">
             {toast}
@@ -713,6 +769,8 @@ export function AdminApprovalScreen({
               </article>
             ))}
           </div>
+        )}
+        </>
         )}
       </div>
 

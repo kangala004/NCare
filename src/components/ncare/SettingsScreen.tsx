@@ -14,6 +14,7 @@ import {
   PhoneCall,
   Settings,
   ShieldCheck,
+  Store,
   Trash2,
   User,
   X,
@@ -457,6 +458,21 @@ export function SettingsScreen({
                 </button>
               );
             })()}
+
+            {/* Row 0a: My Partner Profile */}
+            <button
+              type="button"
+              onClick={() => onNavigate('my-partner-profile')}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+            >
+              <div className="flex items-center gap-3.5">
+                <Store className="h-5 w-5 shrink-0 text-[#0B4D2E]" strokeWidth={2} />
+                <p className="text-[15px] font-bold text-[#0B4D2E]">
+                  {te ? 'నా భాగస్వామి ప్రొఫైల్' : 'My Partner Profile'}
+                </p>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
+            </button>
 
             {/* Row 0: My Profile (phone number shown ONLY here) */}
             <button
@@ -1002,6 +1018,7 @@ export function SettingsScreen({
                     { id: 'mortality' as ScreenId, label: te ? '💀 మరణాల రికార్డు' : '💀 Mortality' },
                     { id: 'weight' as ScreenId, label: te ? '⚖️ బరువు ట్రాకింగ్' : '⚖️ Weight' },
                     { id: 'vet-locator' as ScreenId, label: te ? '🏥 వెట్/హ్యాచరీ' : '🏥 Vet/Hatch' },
+                    { id: 'upgrade-plan' as ScreenId, label: te ? '👑 ప్లాన్ అప్‌గ్రేడ్' : '👑 Upgrade Plan' },
                     { id: 'plans-shop' as ScreenId, label: te ? '🛒 పార్ట్‌నర్ షాప్' : '🛒 Partner Shop' },
                   ].map((item) => (
                     <button

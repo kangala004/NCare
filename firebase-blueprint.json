@@ -390,6 +390,82 @@
         "migratedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["version", "migratedCount", "migratedKeys", "migratedAt"]
+    },
+    "Partner": {
+      "title": "Partner",
+      "description": "Registered Partner Shop directory entry (Medical Store, Vet Doctor, Feed Shop, or Hatchery). Only APPROVED & isComplete=true partners are visible to buyers.",
+      "type": "object",
+      "properties": {
+        "applicationId": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "partnerType": { "type": "string", "enum": ["medical_store", "vet_doctor", "feed_shop", "hatchery"] },
+        "status": { "type": "string", "enum": ["INCOMPLETE", "PENDING_APPROVAL", "APPROVED", "REJECTED", "SUSPENDED"] },
+        "isComplete": { "type": "boolean" },
+        "isManuallyClosed": { "type": "boolean" },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "mobile": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[6-9][0-9]{9}$" },
+        "whatsapp": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[6-9][0-9]{9}$" },
+        "profilePhoto": { "type": "string", "maxLength": 160000 },
+        "shopPhoto": { "type": "string", "maxLength": 160000 },
+        "state": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "mandal": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "village": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fullAddress": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "pincode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[0-9]{6}$" },
+        "gpsLat": { "type": "number" },
+        "gpsLng": { "type": "number" },
+        "openingTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "closingTime": { "type": "string", "minLength": 4, "maxLength": 10 },
+        "weeklyHoliday": { "type": "string", "enum": ["none", "sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] },
+        "homeServiceAvailable": { "type": "boolean" },
+        "ratingAvg": { "type": "number" },
+        "ratingCount": { "type": "number" },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "createdAtDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "updatedAtDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "applicationId", "ownerUid", "partnerType", "status", "isComplete",
+        "isManuallyClosed", "ownerName", "shopName", "mobile", "whatsapp",
+        "profilePhoto", "shopPhoto", "state", "district", "mandal", "village",
+        "fullAddress", "pincode", "gpsLat", "gpsLng", "openingTime", "closingTime",
+        "weeklyHoliday", "homeServiceAvailable", "createdAtDate", "createdAt"
+      ]
+    },
+    "PartnerPrivate": {
+      "title": "PartnerPrivate",
+      "description": "Owner and Admin only private verification documents (drug license photo, vet certificate photo, GST/registration numbers).",
+      "type": "object",
+      "properties": {
+        "partnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "partnerType": { "type": "string", "enum": ["medical_store", "vet_doctor", "feed_shop", "hatchery"] },
+        "licensePhoto": { "type": "string", "maxLength": 160000 },
+        "certificatePhoto": { "type": "string", "maxLength": 160000 },
+        "drugLicenseNumber": { "type": "string", "maxLength": 60 },
+        "vetRegistrationNumber": { "type": "string", "maxLength": 60 },
+        "gstNumber": { "type": "string", "maxLength": 30 },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["partnerId", "ownerUid", "partnerType", "updatedAt"]
+    },
+    "PartnerDedup": {
+      "title": "PartnerDedup",
+      "description": "Atomic duplicate-prevention lock keyed by mobile_partnerType so the same mobile and partner type cannot register twice.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "partnerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "partnerType": { "type": "string", "enum": ["medical_store", "vet_doctor", "feed_shop", "hatchery"] },
+        "mobile": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[6-9][0-9]{9}$" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "partnerId", "partnerType", "mobile", "createdAt"]
     }
   },
   "firestore": {
@@ -468,6 +544,21 @@
     },
     "/chatReports/{reportId}": {
       "description": "Write-only moderation report queue for flagged community chat messages (zero PII)."
+    },
+    "/partners/{partnerId}": {
+      "schema": { "$ref": "#/entities/Partner" },
+      "description": "Partner Shop directory records (Medical Store, Vet Doctor, Feed Shop, Hatchery). Only APPROVED & isComplete=true records are readable by buyers."
+    },
+    "/partnerPrivate/{partnerId}": {
+      "schema": { "$ref": "#/entities/PartnerPrivate" },
+      "description": "Owner-only and Admin-only verification documents (drug license photo, vet registration certificate photo, GST number)."
+    },
+    "/partnerDedup/{dedupKey}": {
+      "schema": { "$ref": "#/entities/PartnerDedup" },
+      "description": "Atomic duplicate-prevention lock preventing duplicate mobile+partnerType registrations."
+    },
+    "/admins/{adminUid}": {
+      "description": "Trusted admin UID registry used by Firestore rules isAdmin() check (read own doc only; write denied)."
     }
   }
 }
