@@ -544,6 +544,8 @@ export function UpgradePlanScreen({
         orderId?: string;
         amount?: number;
         currency?: string;
+        error?: string;
+        detail?: string;
       };
 
       try {
@@ -557,10 +559,24 @@ export function UpgradePlanScreen({
             mobile: cleanMobile,
           }),
         });
-        if (!orderRes.ok) {
-          throw new Error('CREATE_ORDER_FAILED');
+        const rawText = await orderRes.text();
+        try {
+          orderJson = JSON.parse(rawText) as typeof orderJson;
+        } catch {
+          throw new Error('NON_JSON_RESPONSE');
         }
-        orderJson = (await orderRes.json()) as typeof orderJson;
+        if (!orderRes.ok || !orderJson.ok) {
+          const serverMsg = [orderJson.error, orderJson.detail].filter(Boolean).join(': ');
+          setPaymentError(
+            serverMsg ||
+              (te
+                ? 'చెల్లింపు ఆర్డర్ సృష్టించడం విఫలమైంది, మళ్లీ ప్రయత్నించండి.'
+                : 'Unable to create payment order, try again.')
+          );
+          payingRef.current = false;
+          setIsPaying(false);
+          return;
+        }
       } catch {
         setPaymentError(
           te
@@ -573,7 +589,6 @@ export function UpgradePlanScreen({
       }
 
       if (
-        !orderJson.ok ||
         !orderJson.keyId ||
         !orderJson.orderId ||
         typeof orderJson.amount !== 'number' ||
@@ -581,8 +596,8 @@ export function UpgradePlanScreen({
       ) {
         setPaymentError(
           te
-            ? 'చెల్లింపు సర్వర్ అందుబాటులో లేదు, మళ్లీ ప్రయత్నించండి.'
-            : 'Payment server not reachable, try again.'
+            ? 'చెల్లింపు ఆర్డర్ వివరాలు తప్పుగా ఉన్నాయి, మళ్లీ ప్రయత్నించండి.'
+            : 'Invalid payment order response, try again.'
         );
         payingRef.current = false;
         setIsPaying(false);
