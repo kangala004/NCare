@@ -141,6 +141,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [splashDone, setSplashDone] = useState(false);
   const [screen, setScreen] = useState<ScreenId>('home');
+  const [upgradeBackScreen, setUpgradeBackScreen] = useState<ScreenId>('settings');
   const [showAlerts, setShowAlerts] = useState(false);
   const [showVoice, setShowVoice] = useState(false);
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
@@ -494,6 +495,9 @@ export default function App() {
 
   const navigate = (next: ScreenId) => {
     setShowAlerts(false);
+    if (next === 'upgrade-plan' && screen !== 'upgrade-plan') {
+      setUpgradeBackScreen(screen);
+    }
     setScreen(next);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -2137,11 +2141,8 @@ export default function App() {
           {screen === 'plans-shop' && (
             <PlansAndShopScreen
               language={language}
-              isPremium={Boolean(store.isPremium)}
-              scansUsedThisMonth={scansUsedThisMonth}
               shopOrders={store.shopOrders || []}
               onBack={() => navigate('home')}
-              onTogglePremium={handleTogglePremium}
               onAddShopOrder={handleAddShopOrder}
               onDeleteShopOrder={handleDeleteShopOrder}
             />
@@ -2151,7 +2152,7 @@ export default function App() {
             <UpgradePlanScreen
               language={language}
               farmerProfile={store.farmerProfile}
-              onBack={() => navigate('settings')}
+              onBack={() => navigate(upgradeBackScreen)}
             />
           )}
 
@@ -2251,7 +2252,7 @@ export default function App() {
               language={language}
               onBack={() => navigate('ai-doctor')}
               onOfflineCheck={() => navigate('offline-check')}
-              onOpenPlans={() => navigate('plans-shop')}
+              onOpenPlans={() => navigate('upgrade-plan')}
               onScanComplete={(photoDataUrl, result, meta) => {
                 const scanDate = getTodayISO();
                 const autoRecord: ScanHistoryRecord = {

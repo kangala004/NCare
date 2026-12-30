@@ -1002,7 +1002,7 @@ export function SettingsScreen({
                     { id: 'mortality' as ScreenId, label: te ? '💀 మరణాల రికార్డు' : '💀 Mortality' },
                     { id: 'weight' as ScreenId, label: te ? '⚖️ బరువు ట్రాకింగ్' : '⚖️ Weight' },
                     { id: 'vet-locator' as ScreenId, label: te ? '🏥 వెట్/హ్యాచరీ' : '🏥 Vet/Hatch' },
-                    { id: 'plans-shop' as ScreenId, label: te ? '⭐ ₹99 & షాప్' : '⭐ Plans/Shop' },
+                    { id: 'plans-shop' as ScreenId, label: te ? '🛒 పార్ట్‌నర్ షాప్' : '🛒 Partner Shop' },
                   ].map((item) => (
                     <button
                       key={item.id}

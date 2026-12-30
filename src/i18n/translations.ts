@@ -118,7 +118,7 @@ export const TRANSLATIONS = {
   community: { te: 'రైతుల చాట్', en: 'Farmer Chat' },
   voiceHelper: { te: 'తెలుగు వాయిస్', en: 'Telugu Voice' },
   liveRates: { te: 'మార్కెట్ ధరలు', en: 'Market Prices' },
-  shopPlans: { te: 'ప్లాన్స్ & షాప్', en: 'Plans & Shop' },
+  shopPlans: { te: 'పార్ట్‌నర్ షాప్', en: 'Partner Shop' },
   upcomingVaccine: { te: 'తదుపరి టీకా', en: 'Next Vaccine' },
   noUpcomingVaccine: { te: 'పెండింగ్ టీకాలు లేవు', en: 'No pending vaccines' },
   batchSummary: { te: 'నా బ్యాచ్‌లు', en: 'My Batches' },

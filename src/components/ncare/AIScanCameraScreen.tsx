@@ -497,17 +497,17 @@ export function AIScanCameraScreen({
             </p>
             <p className="text-xs font-semibold text-[#4B5C50]">
               {te
-                ? 'అపరిమిత AI స్కాన్‌లు, వాయిస్ & PDF రిపోర్ట్‌ల కోసం ప్రీమియం ₹99/నెల తీసుకోండి.'
-                : 'Upgrade to Premium ₹99/mo for unlimited AI scans, voice & reports.'}
+                ? 'అపరిమిత AI స్కాన్‌లు, వాయిస్ మరియు రిపోర్ట్‌ల కోసం ప్లాన్ అప్‌గ్రేడ్ చేయండి.'
+                : 'Upgrade your plan for unlimited AI scans, voice and reports.'}
             </p>
             <div className="grid grid-cols-2 gap-2">
               {onOpenPlans && (
                 <button
                   type="button"
                   onClick={onOpenPlans}
-                  className="min-h-[44px] rounded-xl bg-[#FF7A00] text-xs font-extrabold text-white"
+                  className="min-h-[44px] rounded-xl bg-[#F97316] text-xs font-extrabold text-white"
                 >
-                  {te ? '⭐ ₹99 ప్రీమియం' : '⭐ Upgrade ₹99'}
+                  {te ? 'ప్లాన్ అప్‌గ్రేడ్' : 'Upgrade Plan'}
                 </button>
               )}
               <button

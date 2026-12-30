@@ -704,7 +704,7 @@ export function HomeDashboard({
         <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
       </button>
 
-      {/* Plans (Free / ₹99/mo) & Partner Shop Card */}
+      {/* Partner Shop Card */}
       <button
         type="button"
         onClick={() => onNavigate('plans-shop')}
@@ -712,16 +712,16 @@ export function HomeDashboard({
       >
         <div className="flex min-w-0 items-center gap-2.5">
           <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FF7A00] text-xl text-white shadow-xs">
-            <span aria-hidden="true">⭐</span>
+            <span aria-hidden="true">🛒</span>
           </div>
           <div className="min-w-0">
             <p className="text-[13.5px] font-extrabold text-[#14532D]">
-              {te ? 'ప్రీమియం ₹99/నెల · దాణా షాప్' : 'Premium ₹99/mo · Partner Shop'}
+              {te ? 'పార్ట్‌నర్ షాప్' : 'Partner Shop'}
             </p>
             <p className="text-[11px] font-semibold text-[#92400E]">
               {te
-                ? 'Unlimited AI స్కాన్ · వాయిస్ · మందుల కమిషన్ షాప్'
-                : 'Unlimited AI Scan · Voice · Feed & Meds'}
+                ? 'దాణా, మందులు & కోళ్ల పరికరాలు'
+                : 'Feed, medicines & poultry equipment'}
             </p>
           </div>
         </div>
