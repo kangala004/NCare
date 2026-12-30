@@ -7,15 +7,14 @@ import {
   CheckCircle2,
   Crown,
   Layers,
-  Loader2,
   Lock,
   Megaphone,
   MessageCircle,
   Phone,
+  PhoneCall,
   ShieldCheck,
   Star,
   X,
-  XCircle,
 } from 'lucide-react';
 import type { FarmerProfile, Language } from '../../types';
 
@@ -24,60 +23,20 @@ const KODIMITRA_LOGO =
 
 export const USER_PLAN_STORAGE_KEY = 'kodimitra_user_plan_v1';
 export const USER_TYPE_STORAGE_KEY = 'kodimitra_user_type_v1';
-const PAYMENT_BACKEND_URL = 'https://kodimitra-payment.mr-kangala004.workers.dev';
-const FEATURED_7_PRICE = 99;
-const FEATURED_15_PRICE = 199;
+const FEATURED_PRICE = 99;
 const DEFAULT_TRIAL_DAYS = 90;
 
 export type UserRoleType = 'owner' | 'vet' | 'shop' | 'buyer';
 export type ShopTier = 'village' | 'town' | 'district';
 export type PlanChoice = 'monthly' | 'yearly';
-export type FeaturedAddonId = '' | 'featured_7' | 'featured_15';
-
-interface RazorpaySuccessResponse {
-  razorpay_order_id: string;
-  razorpay_payment_id: string;
-  razorpay_signature: string;
-}
-
-interface RazorpayInstance {
-  open: () => void;
-  on: (event: string, cb: (resp: { error?: { description?: string } }) => void) => void;
-}
-
-interface CreateOrderResponse {
-  ok?: boolean;
-  keyId?: string;
-  orderId?: string;
-  amount?: number;
-  currency?: string;
-  error?: string;
-}
-
-interface VerifyPaymentResponse {
-  ok?: boolean;
-  error?: string;
-}
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => RazorpayInstance;
-  }
-}
 
 export interface SavedUserPlan {
   planKey: 'free-trial' | 'monthly' | 'yearly';
-  planId?: string;
   planLabel: string;
-  paymentId?: string;
-  orderId?: string;
-  featured?: FeaturedAddonId;
-  amountPaid?: number;
   startDateISO: string;
   expiryDateISO: string;
   totalDays: number;
   activatedByAdmin?: boolean;
-  activatedByPayment?: boolean;
   userType?: UserRoleType;
   shopTier?: ShopTier;
 }
@@ -311,19 +270,6 @@ export function getPricingForUser(userType: UserRoleType, shopTier: ShopTier): P
   };
 }
 
-export function resolveBackendPlanId(
-  userType: UserRoleType,
-  selectedPlan: PlanChoice,
-  shopTier: ShopTier
-): string {
-  if (userType === 'vet') {
-    return selectedPlan === 'yearly' ? 'vet_yearly' : 'vet_monthly';
-  }
-  if (userType === 'shop') {
-    return `shop_${shopTier}`;
-  }
-  return selectedPlan === 'yearly' ? 'owner_yearly' : 'owner_monthly';
-}
 
 interface UpgradePlanScreenProps {
   language: Language;
@@ -345,26 +291,13 @@ export function UpgradePlanScreen({
     [userTypeProp]
   );
   const [shopTier, setShopTier] = useState<ShopTier>(() => getSavedShopTier());
-  const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshot>(() => getLocalPlanSnapshot());
+  const [planSnapshot] = useState<PlanSnapshot>(() => getLocalPlanSnapshot());
 
   const [selectedPlan, setSelectedPlan] = useState<PlanChoice | null>(null);
-  const [featuredPlan, setFeaturedPlan] = useState<FeaturedAddonId>('');
-  const [featuredDuration, setFeaturedDuration] = useState<'featured_7' | 'featured_15'>('featured_7');
+  const [featuredAdded, setFeaturedAdded] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [showSummaryModal, setShowSummaryModal] = useState(false);
-  const [paymentStage, setPaymentStage] = useState<'idle' | 'creating' | 'verifying'>('idle');
-  const [paymentError, setPaymentError] = useState('');
-  const [paymentCancelled, setPaymentCancelled] = useState(false);
-  const [successInfo, setSuccessInfo] = useState<{
-    planName: string;
-    paymentId: string;
-    startDateISO: string;
-    expiryDateISO: string;
-    amountPaid: number;
-  } | null>(null);
-
-  const featuredAdded = featuredPlan !== '';
-  const isBusy = paymentStage !== 'idle';
+  const [showComingSoon, setShowComingSoon] = useState(false);
 
   const pricing = useMemo(
     () => getPricingForUser(resolvedUserType, shopTier),
@@ -377,12 +310,7 @@ export function UpgradePlanScreen({
       : selectedPlan === 'monthly'
         ? pricing.monthly
         : 0;
-  const addonPrice =
-    featuredPlan === 'featured_15'
-      ? FEATURED_15_PRICE
-      : featuredPlan === 'featured_7'
-        ? FEATURED_7_PRICE
-        : 0;
+  const addonPrice = featuredAdded ? FEATURED_PRICE : 0;
   const totalAmount = selectedPlanPrice + addonPrice;
 
   const userTypeLabel = useMemo(() => {
@@ -453,9 +381,7 @@ export function UpgradePlanScreen({
       return;
     }
     setErrorMsg('');
-    setPaymentError('');
-    setPaymentCancelled(false);
-    setPaymentStage('idle');
+    setShowComingSoon(false);
     setShowSummaryModal(true);
   };
 
@@ -470,202 +396,12 @@ export function UpgradePlanScreen({
           : 'Monthly Plan'
         : '';
 
-  const featuredLabel =
-    featuredPlan === 'featured_15'
-      ? te
-        ? 'ఫీచర్డ్ ప్రకటన (15 రోజులు)'
-        : 'Featured Ad (15 days)'
-      : te
-        ? 'ఫీచర్డ్ ప్రకటన (7 రోజులు)'
-        : 'Featured Ad (7 days)';
+  const featuredLabel = te ? 'ఫీచర్డ్ ప్రకటన (7 రోజులు)' : 'Featured Ad (7 days)';
 
-  const handlePayNow = async () => {
-    if (!selectedPlan || isBusy) return;
-
-    const planId = resolveBackendPlanId(resolvedUserType, selectedPlan, shopTier);
-    const featured = featuredPlan || '';
-    const userName = (farmerProfile?.name || '').trim();
-    const userMobile = (farmerProfile?.mobile || '').replace(/\D/g, '');
-
-    setPaymentError('');
-    setPaymentCancelled(false);
-    setPaymentStage('creating');
-
-    let orderData: CreateOrderResponse;
-    try {
-      const res = await fetch(`${PAYMENT_BACKEND_URL}/create-order`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          plan: planId,
-          featured,
-          name: userName,
-          mobile: userMobile,
-        }),
-      });
-      if (!res.ok) {
-        setPaymentStage('idle');
-        setPaymentError(
-          te
-            ? 'చెల్లింపు ఆర్డర్ సృష్టించలేకపోయాము. దయచేసి మళ్ళీ ప్రయత్నించండి.'
-            : 'Could not create payment order. Please try again.'
-        );
-        return;
-      }
-      orderData = (await res.json()) as CreateOrderResponse;
-    } catch {
-      setPaymentStage('idle');
-      setPaymentError(
-        te
-          ? 'చెల్లింపు సర్వర్ అందుబాటులో లేదు. మీ ఇంటర్నెట్‌ను తనిఖీ చేసి మళ్ళీ ప్రయత్నించండి.'
-          : 'Payment server is not reachable. Please check your internet and try again.'
-      );
-      return;
-    }
-
-    if (
-      !orderData?.ok ||
-      !orderData?.keyId ||
-      !orderData?.orderId ||
-      !orderData?.amount ||
-      Number(orderData.amount) <= 0
-    ) {
-      setPaymentStage('idle');
-      setPaymentError(
-        te
-          ? 'చెల్లింపు వివరాలు సరైనవి కావు. దయచేసి మళ్ళీ ప్రయత్నించండి.'
-          : 'Invalid payment order response. Please try again.'
-      );
-      return;
-    }
-
-    if (typeof window === 'undefined' || !window.Razorpay) {
-      setPaymentStage('idle');
-      setPaymentError(
-        te
-          ? 'చెల్లింపు విండో లోడ్ కాలేదు. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి పేజీని రీలోడ్ చేయండి.'
-          : 'Razorpay checkout failed to load. Please check your connection and try again.'
-      );
-      return;
-    }
-
-    const amountPaise = Math.round(Number(orderData.amount) * 100);
-    const verifiedRupees = Number(orderData.amount);
-
-    const rzp = new window.Razorpay({
-      key: orderData.keyId,
-      order_id: orderData.orderId,
-      amount: amountPaise,
-      currency: orderData.currency || 'INR',
-      name: 'KodiMitra',
-      description: selectedPlanName,
-      prefill: {
-        name: userName,
-        contact: userMobile,
-      },
-      theme: {
-        color: '#0B4D2E',
-      },
-      modal: {
-        ondismiss: () => {
-          setPaymentStage('idle');
-          setPaymentCancelled(true);
-        },
-      },
-      handler: async (response: RazorpaySuccessResponse) => {
-        setPaymentStage('verifying');
-        setPaymentError('');
-        setPaymentCancelled(false);
-        try {
-          const verifyRes = await fetch(`${PAYMENT_BACKEND_URL}/verify`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            }),
-          });
-          if (!verifyRes.ok) {
-            setPaymentStage('idle');
-            setPaymentError(
-              te ? 'చెల్లింపు ధృవీకరణ విఫలమైంది' : 'Payment verification failed'
-            );
-            return;
-          }
-          const verifyData = (await verifyRes.json()) as VerifyPaymentResponse;
-          if (verifyData?.ok !== true) {
-            setPaymentStage('idle');
-            setPaymentError(
-              te ? 'చెల్లింపు ధృవీకరణ విఫలమైంది' : 'Payment verification failed'
-            );
-            return;
-          }
-
-          // Activate plan ONLY after backend verify returns ok: true
-          const startDateISO = getTodayISO();
-          const totalDays = selectedPlan === 'yearly' ? 365 : 30;
-          const expiryDateISO = addDaysISO(startDateISO, totalDays);
-          const activated: SavedUserPlan = {
-            planKey: selectedPlan,
-            planId,
-            planLabel: selectedPlanName,
-            paymentId: response.razorpay_payment_id,
-            orderId: response.razorpay_order_id,
-            featured,
-            amountPaid: verifiedRupees,
-            startDateISO,
-            expiryDateISO,
-            totalDays,
-            activatedByAdmin: false,
-            activatedByPayment: true,
-            userType: resolvedUserType,
-            shopTier: resolvedUserType === 'shop' ? shopTier : undefined,
-          };
-          try {
-            window.localStorage.setItem(USER_PLAN_STORAGE_KEY, JSON.stringify(activated));
-          } catch {
-            // ignore storage quota errors
-          }
-
-          setPlanSnapshot(getLocalPlanSnapshot());
-          setPaymentStage('idle');
-          setShowSummaryModal(false);
-          setSuccessInfo({
-            planName: selectedPlanName,
-            paymentId: response.razorpay_payment_id,
-            startDateISO,
-            expiryDateISO,
-            amountPaid: verifiedRupees,
-          });
-        } catch {
-          setPaymentStage('idle');
-          setPaymentError(
-            te
-              ? 'చెల్లింపు ధృవీకరణ సర్వర్ అందుబాటులో లేదు. మీ ప్లాన్ యాక్టివేట్ కాలేదు.'
-              : 'Payment verification failed. Server could not be reached.'
-          );
-        }
-      },
-    });
-
-    rzp.on('payment.failed', () => {
-      setPaymentStage('idle');
-      setPaymentError(
-        te ? 'చెల్లింపు ధృవీకరణ విఫలమైంది' : 'Payment verification failed'
-      );
-    });
-
-    try {
-      rzp.open();
-    } catch {
-      setPaymentStage('idle');
-      setPaymentError(
-        te
-          ? 'చెల్లింపు విండో తెరవలేకపోయాము. దయచేసి మళ్ళీ ప్రయత్నించండి.'
-          : 'Could not open payment checkout. Please try again.'
-      );
-    }
+  const buildAdminTelUrl = () => {
+    if (!ADMIN_PHONE_RAW) return 'tel:';
+    const digits = ADMIN_PHONE_RAW.length === 10 ? `+91${ADMIN_PHONE_RAW}` : `+${ADMIN_PHONE_RAW}`;
+    return `tel:${digits}`;
   };
 
   const buildAdminWhatsAppUrl = () => {
@@ -1144,45 +880,14 @@ export function UpgradePlanScreen({
               </h3>
             </div>
             <p className="mt-1 text-[10.5px] font-medium text-[#4B5C50]">
-              {featuredDuration === 'featured_15'
-                ? te
-                  ? '15 రోజుల పాటు టాప్ లిస్టింగ్ స్థానం'
-                  : 'Get top listing placement for 15 days'
-                : te
-                  ? '7 రోజుల పాటు టాప్ లిస్టింగ్ స్థానం'
-                  : 'Get top listing placement for 7 days'}
+              {te
+                ? '7 రోజుల పాటు టాప్ లిస్టింగ్ స్థానం'
+                : 'Get top listing placement for 7 days'}
             </p>
-            <div className="mt-1.5 flex items-center gap-1.5">
-              {(
-                [
-                  { id: 'featured_7' as const, en: '7 days ₹99', te: '7 రోజులు ₹99' },
-                  { id: 'featured_15' as const, en: '15 days ₹199', te: '15 రోజులు ₹199' },
-                ] as const
-              ).map((opt) => {
-                const active = featuredDuration === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setFeaturedDuration(opt.id);
-                      if (featuredAdded) setFeaturedPlan(opt.id);
-                    }}
-                    className={`rounded-md px-2 py-0.5 text-[9.5px] font-extrabold transition-colors tabular-nums ${
-                      active
-                        ? 'bg-[#0B4D2E] text-white'
-                        : 'border border-[#E6DEC8] bg-[#FFFDF0] text-[#4B5C50]'
-                    }`}
-                  >
-                    {te ? opt.te : opt.en}
-                  </button>
-                );
-              })}
-            </div>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-semibold text-[#1F2937]">
               {(te
-                ? ['టాప్ లిస్టింగ్', 'ఎక్కువ కొనుగోలుదారులు']
-                : ['Top listing', 'More buyers']
+                ? ['టాప్ లిస్టింగ్', 'ఎక్కువ కొనుగోలుదారులు', '7 రోజుల చెల్లుబాటు']
+                : ['Top listing', 'More buyers', '7 days validity']
               ).map((pt) => (
                 <span key={pt} className="inline-flex items-center gap-1">
                   <span className="flex h-3.5 w-3.5 items-center justify-center rounded-full bg-[#16A34A] text-white">
@@ -1197,25 +902,15 @@ export function UpgradePlanScreen({
           <div className="flex shrink-0 flex-col items-end justify-center gap-1.5">
             <div className="text-right leading-none tabular-nums">
               <p className="text-[18px] font-extrabold text-[#0B4D2E]">
-                {formatINR(
-                  featuredDuration === 'featured_15' ? FEATURED_15_PRICE : FEATURED_7_PRICE
-                )}
+                {formatINR(FEATURED_PRICE)}
               </p>
               <p className="mt-0.5 text-[9.5px] font-semibold text-[#6B7280]">
-                {featuredDuration === 'featured_15'
-                  ? te
-                    ? '/ 15 రోజులు'
-                    : '/ 15 days'
-                  : te
-                    ? '/ 7 రోజులు'
-                    : '/ 7 days'}
+                {te ? '/ 7 రోజులు' : '/ 7 days'}
               </p>
             </div>
             <button
               type="button"
-              onClick={() =>
-                setFeaturedPlan((prev) => (prev ? '' : featuredDuration))
-              }
+              onClick={() => setFeaturedAdded((prev) => !prev)}
               className={`inline-flex min-h-[30px] min-w-[66px] items-center justify-center gap-1 rounded-lg px-2.5 text-[11px] font-extrabold transition-colors ${
                 featuredAdded
                   ? 'bg-[#16A34A] text-white'
@@ -1336,9 +1031,7 @@ export function UpgradePlanScreen({
       {showSummaryModal && selectedPlan && (
         <div
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center"
-          onClick={() => {
-            if (!isBusy) setShowSummaryModal(false);
-          }}
+          onClick={() => setShowSummaryModal(false)}
         >
           <div
             className="w-full max-w-[390px] rounded-[24px] border border-[#EAE0C8] bg-[#FFFDF0] p-4 shadow-2xl"
@@ -1350,10 +1043,9 @@ export function UpgradePlanScreen({
               </h2>
               <button
                 type="button"
-                disabled={isBusy}
                 onClick={() => setShowSummaryModal(false)}
                 aria-label={te ? 'మూసివేయి' : 'Close'}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#4B5C50] shadow-xs disabled:opacity-50"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#4B5C50] shadow-xs"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -1399,125 +1091,49 @@ export function UpgradePlanScreen({
               </div>
             </div>
 
-            {paymentCancelled && (
-              <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#FDBA74] bg-[#FFF7ED] px-3 py-2 text-[12px] font-bold text-[#9A3412]">
-                <XCircle className="h-4 w-4 shrink-0 text-[#EA580C]" />
-                <span>
-                  {te ? 'చెల్లింపు రద్దు చేయబడింది' : 'Payment cancelled'}
-                </span>
+            {!showComingSoon ? (
+              <button
+                type="button"
+                onClick={() => setShowComingSoon(true)}
+                className="mt-3.5 flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#F97316] text-[15px] font-extrabold text-white shadow-md active:scale-[0.98]"
+              >
+                {te ? 'ఇప్పుడే చెల్లించండి' : 'Pay Now'}
+              </button>
+            ) : (
+              <div className="mt-3.5 space-y-2.5">
+                <div className="rounded-2xl border border-[#FDBA74] bg-[#FFF7ED] p-3 text-center">
+                  <p className="text-[13px] font-extrabold text-[#9A3412]">
+                    {te
+                      ? 'చెల్లింపు త్వరలో అందుబాటులోకి వస్తుంది. దయచేసి అడ్మిన్‌ను సంప్రదించండి.'
+                      : 'Payment coming soon. Please contact Admin.'}
+                  </p>
+                  <p className="mt-1 text-[11px] font-medium text-[#7C2D12]">
+                    {te
+                      ? 'అడ్మిన్ ధృవీకరించిన తర్వాత మాత్రమే మీ ప్లాన్ యాక్టివేట్ అవుతుంది.'
+                      : 'Your plan activates only after Admin confirms payment.'}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <a
+                    href={buildAdminWhatsAppUrl()}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] px-3 text-[12px] font-extrabold text-white shadow-xs active:scale-[0.98]"
+                  >
+                    <MessageCircle className="h-4 w-4 shrink-0" />
+                    <span>{te ? 'WhatsApp అడ్మిన్' : 'WhatsApp Admin'}</span>
+                  </a>
+                  <a
+                    href={buildAdminTelUrl()}
+                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#0B4D2E] px-3 text-[12px] font-extrabold text-white shadow-xs active:scale-[0.98]"
+                  >
+                    <PhoneCall className="h-4 w-4 shrink-0" />
+                    <span>{te ? 'అడ్మిన్‌కు కాల్' : 'Call Admin'}</span>
+                  </a>
+                </div>
               </div>
             )}
-
-            {paymentError && (
-              <div className="mt-3 flex items-center gap-2 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 py-2 text-[12px] font-bold text-[#B91C1C]">
-                <XCircle className="h-4 w-4 shrink-0 text-[#DC2626]" />
-                <span>{paymentError}</span>
-              </div>
-            )}
-
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => void handlePayNow()}
-              className="mt-3.5 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-[15px] font-extrabold text-white shadow-md active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70"
-            >
-              {isBusy && <Loader2 className="h-4.5 w-4.5 animate-spin" />}
-              <span>
-                {paymentStage === 'creating'
-                  ? te
-                    ? 'ఆర్డర్ సిద్ధం అవుతోంది...'
-                    : 'Creating order...'
-                  : paymentStage === 'verifying'
-                    ? te
-                      ? 'చెల్లింపు ధృవీకరిస్తోంది...'
-                      : 'Verifying payment...'
-                    : te
-                      ? 'ఇప్పుడే చెల్లించండి'
-                      : 'Pay Now'}
-              </span>
-            </button>
-
-            <a
-              href={buildAdminWhatsAppUrl()}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="mt-2 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#16A34A]/35 bg-white text-[12px] font-bold text-[#15803D]"
-            >
-              <MessageCircle className="h-4 w-4 shrink-0" />
-              <span>
-                {te ? 'సహాయం కోసం WhatsApp' : 'Need help? WhatsApp Support'}
-              </span>
-            </a>
-          </div>
-        </div>
-      )}
-
-      {/* Payment Successful Screen Overlay */}
-      {successInfo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#FFFDF0] p-5">
-          <div className="w-full max-w-[380px] rounded-[24px] border border-[#16A34A]/30 bg-white p-6 text-center shadow-[0_8px_30px_rgba(11,77,46,0.12)]">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#DCFCE7] text-[#15803D]">
-              <CheckCircle2 className="h-10 w-10" strokeWidth={2.3} />
-            </div>
-            <h2 className="mt-4 text-[22px] font-extrabold text-[#0B4D2E]">
-              {te ? 'చెల్లింపు విజయవంతమైంది' : 'Payment Successful'}
-            </h2>
-            <p className="mt-1 text-[13px] font-medium text-[#4B5C50]">
-              {te
-                ? 'మీ KodiMitra ప్లాన్ ఇప్పుడు యాక్టివ్‌గా ఉంది.'
-                : 'Your KodiMitra plan is now active.'}
-            </p>
-
-            <div className="mt-4 space-y-2 rounded-2xl border border-[#EAE0C8] bg-[#FFFDF0] p-3.5 text-left text-[12.5px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#4B5C50]">
-                  {te ? 'ప్లాన్' : 'Plan'}
-                </span>
-                <span className="font-extrabold text-[#0B4D2E]">
-                  {successInfo.planName}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#4B5C50]">
-                  {te ? 'చెల్లింపు మొత్తం' : 'Amount Paid'}
-                </span>
-                <span className="font-extrabold text-[#EA580C] tabular-nums">
-                  {formatINR(successInfo.amountPaid)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#4B5C50]">
-                  {te ? 'చెల్లింపు ఐడి' : 'Payment ID'}
-                </span>
-                <span className="max-w-[170px] truncate font-bold text-[#0B4D2E] tabular-nums">
-                  {successInfo.paymentId}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#4B5C50]">
-                  {te ? 'ప్రారంభ తేదీ' : 'Start Date'}
-                </span>
-                <span className="font-bold text-[#0B4D2E]">
-                  {formatExpiryDate(successInfo.startDateISO, language)}
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-[#4B5C50]">
-                  {te ? 'గడువు తేదీ' : 'Expiry Date'}
-                </span>
-                <span className="font-bold text-[#15803D]">
-                  {formatExpiryDate(successInfo.expiryDateISO, language)}
-                </span>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setSuccessInfo(null)}
-              className="mt-5 flex min-h-[48px] w-full items-center justify-center rounded-2xl bg-[#F97316] text-[15px] font-extrabold text-white shadow-md active:scale-[0.98]"
-            >
-              {te ? 'పూర్తయింది' : 'Done'}
-            </button>
           </div>
         </div>
       )}
