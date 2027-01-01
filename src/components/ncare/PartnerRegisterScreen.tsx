@@ -15,11 +15,13 @@ import {
 } from 'lucide-react';
 import {
   compressPartnerImage,
-  formatRegionName,
+  getDistrictDisplayName,
   getDistrictsForState,
+  getMandalDisplayName,
   getMandalsForDistrict,
   getPartnerTypeDesc,
   getPartnerTypeLabel,
+  getStateDisplayName,
   getVillagesForMandal,
   getWeekDayLabel,
   PARTNER_STATES,
@@ -183,6 +185,16 @@ export function PartnerRegisterScreen({
     () => (state && district && mandal ? getVillagesForMandal(state, district, mandal) : []),
     [state, district, mandal]
   );
+  const [customDistrictMode, setCustomDistrictMode] = useState(false);
+  const [customMandalMode, setCustomMandalMode] = useState(false);
+  const showDistrictInput =
+    districtOptions.length === 0 ||
+    customDistrictMode ||
+    (Boolean(district) && !districtOptions.some((d) => d.toLowerCase() === district.toLowerCase()));
+  const showMandalInput =
+    mandalOptions.length === 0 ||
+    customMandalMode ||
+    (Boolean(mandal) && !mandalOptions.some((m) => m.toLowerCase() === mandal.toLowerCase()));
 
   const handleImagePick = async (
     e: ChangeEvent<HTMLInputElement>,
@@ -360,9 +372,9 @@ export function PartnerRegisterScreen({
           whatsapp: cleanMobile10(whatsapp),
           profilePhoto,
           shopPhoto,
-          state,
-          district,
-          mandal,
+          state: state.trim(),
+          district: district.trim(),
+          mandal: mandal.trim(),
           village: village.trim(),
           fullAddress: fullAddress.trim(),
           pincode: pincode.trim(),
@@ -744,12 +756,14 @@ export function PartnerRegisterScreen({
                     setDistrict('');
                     setMandal('');
                     setVillage('');
+                    setCustomDistrictMode(false);
+                    setCustomMandalMode(false);
                   }}
                   className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF0] px-2.5 text-xs font-bold text-[#1A1F1C]"
                 >
                   {PARTNER_STATES.map((st) => (
                     <option key={st} value={st}>
-                      {st}
+                      {getStateDisplayName(st, language)}
                     </option>
                   ))}
                 </select>
@@ -760,22 +774,64 @@ export function PartnerRegisterScreen({
                 <label className="mb-1 block text-xs font-bold text-[#0B4D2E]">
                   {te ? 'జిల్లా *' : 'District *'}
                 </label>
-                <select
-                  value={district}
-                  onChange={(e) => {
-                    setDistrict(e.target.value);
-                    setMandal('');
-                    setVillage('');
-                  }}
-                  className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF0] px-2.5 text-xs font-bold text-[#1A1F1C]"
-                >
-                  <option value="">{te ? 'జిల్లా ఎంచుకోండి' : 'Select District'}</option>
-                  {districtOptions.map((d) => (
-                    <option key={d} value={d}>
-                      {formatRegionName(d)}
+                {showDistrictInput ? (
+                  <div className="space-y-1">
+                    <input
+                      type="text"
+                      value={district}
+                      onChange={(e) => {
+                        setDistrict(e.target.value);
+                        if (mandalOptions.length === 0) {
+                          setCustomMandalMode(true);
+                        }
+                      }}
+                      placeholder={te ? 'జిల్లా పేరు నమోదు చేయండి' : 'Enter district name'}
+                      className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF0] px-3 text-xs font-bold text-[#1A1F1C]"
+                    />
+                    {districtOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomDistrictMode(false);
+                          setDistrict('');
+                          setMandal('');
+                          setCustomMandalMode(false);
+                        }}
+                        className="text-[10.5px] font-bold text-[#0B4D2E] underline"
+                      >
+                        {te ? 'జాబితా నుండి ఎంచుకోండి' : 'Choose from list'}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <select
+                    value={district}
+                    onChange={(e) => {
+                      if (e.target.value === '__other__') {
+                        setCustomDistrictMode(true);
+                        setDistrict('');
+                        setMandal('');
+                        setCustomMandalMode(true);
+                        return;
+                      }
+                      setDistrict(e.target.value);
+                      setMandal('');
+                      setVillage('');
+                      setCustomMandalMode(false);
+                    }}
+                    className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF0] px-2.5 text-xs font-bold text-[#1A1F1C]"
+                  >
+                    <option value="">{te ? 'జిల్లా ఎంచుకోండి' : 'Select District'}</option>
+                    {districtOptions.map((d) => (
+                      <option key={d} value={d}>
+                        {getDistrictDisplayName(d, language)}
+                      </option>
+                    ))}
+                    <option value="__other__">
+                      {te ? 'ఇతర జిల్లా (టైప్ చేయండి)' : 'Other (Type manually)'}
                     </option>
-                  ))}
-                </select>
+                  </select>
+                )}
                 {errors.district && <p className="mt-1 text-[10.5px] font-bold text-[#DC2626]">{errors.district}</p>}
               </div>
             </div>
@@ -783,24 +839,57 @@ export function PartnerRegisterScreen({
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="mb-1 block text-xs font-bold text-[#0B4D2E]">
-                  {te ? 'మండలం *' : 'Mandal *'}
+                  {te ? 'మండలం *' : 'Mandal / Taluk *'}
                 </label>
-                <select
-                  value={mandal}
-                  disabled={!district}
-                  onChange={(e) => {
-                    setMandal(e.target.value);
-                    setVillage('');
-                  }}
-                  className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF0] px-2.5 text-xs font-bold text-[#1A1F1C] disabled:opacity-50"
-                >
-                  <option value="">{te ? 'మండలం ఎంచుకోండి' : 'Select Mandal'}</option>
-                  {mandalOptions.map((m) => (
-                    <option key={m} value={m}>
-                      {formatRegionName(m)}
+                {showMandalInput ? (
+                  <div className="space-y-1">
+                    <input
+                      type="text"
+                      value={mandal}
+                      disabled={!district.trim()}
+                      onChange={(e) => setMandal(e.target.value)}
+                      placeholder={te ? 'మండలం / తాలూకా పేరు' : 'Enter mandal or taluk'}
+                      className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF0] px-3 text-xs font-bold text-[#1A1F1C] disabled:opacity-50"
+                    />
+                    {mandalOptions.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomMandalMode(false);
+                          setMandal('');
+                        }}
+                        className="text-[10.5px] font-bold text-[#0B4D2E] underline"
+                      >
+                        {te ? 'జాబితా నుండి ఎంచుకోండి' : 'Choose from list'}
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <select
+                    value={mandal}
+                    disabled={!district}
+                    onChange={(e) => {
+                      if (e.target.value === '__other__') {
+                        setCustomMandalMode(true);
+                        setMandal('');
+                        return;
+                      }
+                      setMandal(e.target.value);
+                      setVillage('');
+                    }}
+                    className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF0] px-2.5 text-xs font-bold text-[#1A1F1C] disabled:opacity-50"
+                  >
+                    <option value="">{te ? 'మండలం ఎంచుకోండి' : 'Select Mandal'}</option>
+                    {mandalOptions.map((m) => (
+                      <option key={m} value={m}>
+                        {getMandalDisplayName(m, language)}
+                      </option>
+                    ))}
+                    <option value="__other__">
+                      {te ? 'ఇతర మండలం (టైప్ చేయండి)' : 'Other (Type manually)'}
                     </option>
-                  ))}
-                </select>
+                  </select>
+                )}
                 {errors.mandal && <p className="mt-1 text-[10.5px] font-bold text-[#DC2626]">{errors.mandal}</p>}
               </div>
 

@@ -18,6 +18,8 @@ import {
 } from 'lucide-react';
 import { ApprovedFarmsBuyNearMe } from './ApprovedFarmsBuyNearMe';
 import { BuyRequestsPanel } from './BuyRequestsPanel';
+import { LiveMarketRateCard } from './LiveMarketRateCard';
+import { LiveMarketSheet, type LiveMarketSnapshot } from './LiveMarketSheet';
 import { MarketAdsMap } from './MarketAdsMap';
 import { RoosterLogo } from './RoosterLogo';
 import {
@@ -126,6 +128,8 @@ export function MarketScreen({
   const [rateError, setRateError] = useState('');
   const [gpsLoading, setGpsLoading] = useState(false);
   const [gpsMessage, setGpsMessage] = useState('');
+  const [liveSheetOpen, setLiveSheetOpen] = useState(false);
+  const [liveSnapshot, setLiveSnapshot] = useState<LiveMarketSnapshot | null>(null);
 
   const myAdsCount = useMemo(() => ads.filter((a) => a.isMine).length, [ads]);
 
@@ -611,6 +615,14 @@ export function MarketScreen({
             )}
           </div>
         </div>
+
+        {/* Live TS & AP Poultry, Egg & Feed Market Prices */}
+        <LiveMarketRateCard
+          language={language}
+          externalSnapshot={liveSnapshot}
+          onSnapshotUpdated={setLiveSnapshot}
+          onOpenFullTable={() => setLiveSheetOpen(true)}
+        />
 
         {/* Today's Average Market Rates Strip + Submit Price */}
         <section className="ncare-card p-3">
@@ -1379,6 +1391,15 @@ export function MarketScreen({
           <Plus className="h-4 w-4" strokeWidth={3} />
           <span>{t(language, 'postAdBtn')}</span>
         </button>
+      )}
+
+      {liveSheetOpen && (
+        <LiveMarketSheet
+          language={language}
+          initialTab="table"
+          onClose={() => setLiveSheetOpen(false)}
+          onRatesUpdated={(snap) => setLiveSnapshot(snap)}
+        />
       )}
     </div>
   );

@@ -33,6 +33,7 @@ import {
   saveUserMoneyEntry,
   saveUserProfile,
   saveUserSubDoc,
+  subscribeUserPlan,
   subscribeUserStore,
 } from './utils/userStoreSync';
 import {
@@ -85,7 +86,10 @@ import { RoosterLogo } from './components/ncare/RoosterLogo';
 import { SettingsScreen } from './components/ncare/SettingsScreen';
 import { SplashLoginScreen } from './components/ncare/SplashLoginScreen';
 import { TeluguVoiceModal } from './components/ncare/TeluguVoiceModal';
-import { UpgradePlanScreen } from './components/ncare/UpgradePlanScreen';
+import {
+  getPlanStorageKey,
+  UpgradePlanScreen,
+} from './components/ncare/UpgradePlanScreen';
 import { VaccinationScreen } from './components/ncare/VaccinationScreen';
 import { VetLocatorScreen } from './components/ncare/VetLocatorScreen';
 import { WeightTrackingScreen } from './components/ncare/WeightTrackingScreen';
@@ -520,6 +524,29 @@ export default function App() {
 
     return unsub;
   }, [farmerSignedIn, cloudUser, te]);
+
+  useEffect(() => {
+    if (!farmerSignedIn || !cloudUser) return;
+    const unsub = subscribeUserPlan(cloudUser.uid, (cloudPlan) => {
+      if (!cloudPlan) return;
+      try {
+        window.localStorage.setItem(
+          getPlanStorageKey(cloudUser.uid),
+          JSON.stringify(cloudPlan)
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+      const isPaid =
+        cloudPlan.planKey === 'monthly' || cloudPlan.planKey === 'yearly';
+      const todayISO = getTodayISO();
+      const notExpired = cloudPlan.expiryDateISO >= todayISO;
+      if (isPaid && notExpired && !storeRef.current.isPremium) {
+        setStore((prev) => ({ ...prev, isPremium: true }));
+      }
+    });
+    return () => unsub();
+  }, [farmerSignedIn, cloudUser]);
 
   useEffect(() => {
     if (!farmerSignedIn) {
@@ -2323,6 +2350,21 @@ export default function App() {
                 window.setTimeout(() => setVoiceToast(''), 3200);
                 setAuthStage('login');
               }}
+              onPlanActivated={() => {
+                setStore((prev) => ({ ...prev, isPremium: true }));
+                const uid = auth.currentUser?.uid || cloudUser?.uid;
+                if (uid) {
+                  void saveUserProfile(
+                    uid,
+                    storeRef.current.farmerProfile,
+                    storeRef.current.settings,
+                    {
+                      bookingWhatsAppNumber: storeRef.current.bookingWhatsAppNumber,
+                      isPremium: true,
+                    }
+                  );
+                }
+              }}
               onBack={() => navigate(upgradeBackScreen)}
             />
           )}
@@ -2682,6 +2724,7 @@ export default function App() {
               store={store}
               settings={store.settings}
               farmerProfile={store.farmerProfile}
+              userId={cloudUser?.uid}
               onChangeSettings={handleUpdateSettings}
               onUpdateProfile={handleUpdateProfile}
               onRestoreStore={(next) => {

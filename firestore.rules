@@ -82,6 +82,28 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidUserPlan(data) {
+      return data.keys().hasAll(['planKey', 'planLabel', 'startDateISO', 'expiryDateISO', 'totalDays', 'updatedAt'])
+        && data.keys().hasOnly([
+          'planKey', 'planLabel', 'startDateISO', 'expiryDateISO', 'totalDays',
+          'activatedByAdmin', 'userType', 'shopTier',
+          'paymentId', 'orderId', 'amountPaid', 'featuredAdded', 'updatedAt'
+        ])
+        && data.planKey in ['free-trial', 'monthly', 'yearly']
+        && data.planLabel is string && data.planLabel.size() >= 1 && data.planLabel.size() <= 80
+        && data.startDateISO is string && data.startDateISO.size() == 10 && data.startDateISO.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.expiryDateISO is string && data.expiryDateISO.size() == 10 && data.expiryDateISO.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.totalDays is number && data.totalDays >= 1 && data.totalDays <= 1000
+        && (!('activatedByAdmin' in data) || data.activatedByAdmin is bool)
+        && (!('userType' in data) || data.userType in ['owner', 'vet', 'shop', 'buyer'])
+        && (!('shopTier' in data) || data.shopTier in ['village', 'town', 'district'])
+        && (!('paymentId' in data) || (data.paymentId is string && data.paymentId.size() <= 80))
+        && (!('orderId' in data) || (data.orderId is string && data.orderId.size() <= 80))
+        && (!('amountPaid' in data) || (data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= 1000000))
+        && (!('featuredAdded' in data) || data.featuredAdded is bool)
+        && data.updatedAt is timestamp;
+    }
+
     function isValidUserAppState(data) {
       return data.keys().hasOnly([
           'dailyTasks', 'eggRecords', 'eggBreakdowns', 'feedStock',
@@ -472,6 +494,16 @@ service cloud.firestore {
       allow list: if false;
       allow create, update: if isOwner(uid)
         && isValidUserProfile(incoming())
+        && incoming().updatedAt == request.time;
+      allow delete: if isOwner(uid);
+    }
+
+    // Strict owner-only active subscription plan synced across devices
+    match /users/{uid}/private/plan {
+      allow get: if isOwner(uid);
+      allow list: if false;
+      allow create, update: if isOwner(uid)
+        && isValidUserPlan(incoming())
         && incoming().updatedAt == request.time;
       allow delete: if isOwner(uid);
     }

@@ -35,6 +35,7 @@ interface SettingsScreenProps {
   store: NCareStore;
   settings: NCareSettings;
   farmerProfile?: FarmerProfile;
+  userId?: string;
   onChangeSettings: (next: NCareSettings) => void;
   onUpdateProfile?: (next: FarmerProfile) => void;
   onRestoreStore: (next: NCareStore) => void;
@@ -113,6 +114,7 @@ export function SettingsScreen({
   store,
   settings,
   farmerProfile,
+  userId,
   onChangeSettings,
   onUpdateProfile,
   onRestoreStore,
@@ -379,7 +381,7 @@ export function SettingsScreen({
 
         {/* Plan Expired Banner (click opens Upgrade Plan) */}
         {(() => {
-          const planSnap = getLocalPlanSnapshot();
+          const planSnap = getLocalPlanSnapshot(userId);
           if (!planSnap.expired) return null;
           return (
             <button
@@ -410,7 +412,7 @@ export function SettingsScreen({
           <div className="divide-y divide-[#EFECE4]">
             {/* My Plan Card Row (opens Upgrade Plan screen) */}
             {(() => {
-              const planSnap = getLocalPlanSnapshot();
+              const planSnap = getLocalPlanSnapshot(userId);
               const planTitle = planSnap.expired
                 ? te
                   ? 'గడువు ముగిసింది'

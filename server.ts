@@ -119,20 +119,61 @@ app.get('/api/health', (_req, res) => {
 
 app.use('/api', createOwnerListingsRouter());
 
+interface LiveMarketCacheEntry {
+  expiresAt: number;
+  payload: Record<string, unknown>;
+}
+
+const LIVE_MARKET_CACHE_TTL_MS = 30 * 60 * 1000;
+const liveMarketCache = new Map<string, LiveMarketCacheEntry>();
+
+function extractJsonObject(raw: string): Record<string, unknown> | null {
+  const cleaned = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        const parsed = JSON.parse(cleaned.slice(start, end + 1));
+        return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+
+function normalizePriceNumber(val: unknown): number {
+  const n = typeof val === 'number' ? val : Number(String(val ?? '').replace(/[^0-9.]/g, ''));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+function normalizeDelta(val: unknown): string {
+  if (typeof val !== 'string') return '';
+  return val.trim().slice(0, 16);
+}
+
 const LIVE_MARKET_SCHEMA = {
   type: 'object',
   properties: {
     summaryTe: {
       type: 'string',
-      description: '1 short Telugu sentence explaining typical regional poultry market rates in Telangana/AP.',
+      description: '1 short pure Telugu sentence noting these are regional indicative poultry market benchmarks.',
     },
     summaryEn: {
       type: 'string',
-      description: '1 short English sentence explaining typical regional poultry market rates in Telangana/AP.',
+      description: '1 short pure English sentence noting these are regional indicative poultry market benchmarks.',
     },
     markets: {
       type: 'array',
-      description: 'List of 5 to 6 Telangana and Andhra Pradesh poultry market benchmark rows.',
+      description: 'List of 5 to 6 Telangana and Andhra Pradesh poultry market rows.',
       items: {
         type: 'object',
         properties: {
@@ -171,95 +212,139 @@ const LIVE_MARKET_SCHEMA = {
 
 app.get('/api/live-market', async (req, res) => {
   try {
+    const regionRaw = typeof req.query.region === 'string' ? req.query.region.toLowerCase() : 'all';
+    const regionParam: 'all' | 'ts' | 'ap' =
+      regionRaw === 'ts' || regionRaw === 'ap' ? regionRaw : 'all';
+    const forceRefresh = req.query.force === '1' || req.query.force === 'true';
+
+    const cached = liveMarketCache.get(regionParam);
+    if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
+
     if (!process.env.GEMINI_API_KEY) {
       res.status(503).json({
-        error: 'AI మార్కెట్ సేవకు API కీ అందుబాటులో లేదు. Settings > Secrets తనిఖీ చేయండి.',
+        error: 'Live market service key is not configured. Check Settings > Secrets.',
       });
       return;
     }
 
-    const regionParam = typeof req.query.region === 'string' ? req.query.region : 'all';
     const regionLabel =
       regionParam === 'ts'
-        ? 'Telangana (Warangal, Hyderabad, Karimnagar, Khammam, Nizamabad)'
+        ? 'Telangana (Hyderabad, Warangal, Karimnagar, Khammam, Nizamabad)'
         : regionParam === 'ap'
           ? 'Andhra Pradesh (Vijayawada, Guntur, Visakhapatnam, Kurnool, Nellore)'
-          : 'Telangana & Andhra Pradesh (Warangal, Hyderabad, Karimnagar, Khammam, Vijayawada, Guntur)';
+          : 'Telangana & Andhra Pradesh (Hyderabad, Warangal, Karimnagar, Vijayawada, Guntur, Visakhapatnam)';
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: `Provide typical regional benchmark poultry market rates (in INR) for ${regionLabel}.
+    const prompt = `Provide typical indicative regional benchmark poultry market rates (in INR) for ${regionLabel}.
 Include for each city:
-- cityTe (Telugu name) and cityEn (English name)
+- cityTe (pure Telugu city name) and cityEn (English city name)
 - state ("TS" or "AP")
-- eggPer100 (typical NECC wholesale rate per 100 eggs)
-- eggTray12 (typical retail/local pack of 12 eggs, around ₹85–₹105)
-- naatuKodiPerKg (typical live native country chicken / నాటు కోడి rate per kg, around ₹290–₹360)
-- broilerPerKg (typical broiler chicken per kg, around ₹180–₹240)
-- feedPerKg (typical poultry feed per kg, around ₹34–₹44)
-- eggDelta, chickenDelta, feedDelta (short strings like "+₹6", "+₹20", "-₹2")
+- eggPer100 (typical wholesale NECC rate per 100 eggs in INR, realistic range 500–620)
+- eggTray12 (typical pack of 12 eggs, around 70–95)
+- naatuKodiPerKg (typical live native country chicken rate per kg in INR, range 290–380)
+- broilerPerKg (typical live broiler chicken rate per kg in INR, range 170–240)
+- feedPerKg (typical poultry feed rate per kg in INR, range 34–44)
+- eggDelta, chickenDelta, feedDelta (short change string like "+₹5", "-₹3", or "—")
 - trend ("up" or "down")
-Clearly note in summaryTe and summaryEn that these are indicative regional benchmarks, not live exchange quotes.`,
-      generation_config: { thinking_level: 'low' },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: LIVE_MARKET_SCHEMA,
-      },
-      store: false,
-    });
+Clearly state in summaryTe (pure Telugu only) and summaryEn (pure English only) that these are indicative regional benchmark rates, not live exchange quotes.`;
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
+    let interaction;
+    try {
+      interaction = await ai.interactions.create(
+        {
+          model: 'gemini-3.5-flash-lite',
+          input: prompt,
+          generation_config: { thinking_level: 'minimal' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: LIVE_MARKET_SCHEMA,
+          },
+          store: false,
+        },
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const rawText = interaction.output_text?.trim() || '';
     if (!rawText) {
-      throw new Error('Empty response received from market benchmark service');
+      throw new Error('Empty response received from market service');
     }
 
-    const parsed = JSON.parse(rawText) as {
-      summaryTe?: string;
-      summaryEn?: string;
-      markets?: Array<Record<string, unknown>>;
-    };
+    const parsed = extractJsonObject(rawText);
+    if (!parsed) {
+      throw new Error('Could not parse market JSON response');
+    }
 
     const markets = Array.isArray(parsed.markets)
       ? parsed.markets
           .filter((m): m is Record<string, unknown> => Boolean(m && typeof m === 'object'))
-          .map((m) => ({
-            cityTe: typeof m.cityTe === 'string' ? m.cityTe : String(m.cityEn ?? 'మార్కెట్'),
-            cityEn: typeof m.cityEn === 'string' ? m.cityEn : String(m.cityTe ?? 'Market'),
-            state: m.state === 'AP' ? 'AP' : 'TS',
-            eggPer100: Number(m.eggPer100) || 0,
-            eggTray12: Number(m.eggTray12) || 0,
-            naatuKodiPerKg: Number(m.naatuKodiPerKg) || 0,
-            broilerPerKg: Number(m.broilerPerKg) || 0,
-            feedPerKg: Number(m.feedPerKg) || 0,
-            eggDelta: typeof m.eggDelta === 'string' ? m.eggDelta : '',
-            chickenDelta: typeof m.chickenDelta === 'string' ? m.chickenDelta : '',
-            feedDelta: typeof m.feedDelta === 'string' ? m.feedDelta : '',
-            trend: m.trend === 'down' ? 'down' : 'up',
-          }))
+          .map((m) => {
+            const eggPer100 = normalizePriceNumber(m.eggPer100);
+            const rawTray = normalizePriceNumber(m.eggTray12);
+            const eggTray12 = rawTray > 0 ? rawTray : eggPer100 > 0 ? Math.round((eggPer100 / 100) * 12) : 0;
+            return {
+              cityTe: typeof m.cityTe === 'string' && m.cityTe.trim() ? m.cityTe.trim() : String(m.cityEn ?? 'మార్కెట్'),
+              cityEn: typeof m.cityEn === 'string' && m.cityEn.trim() ? m.cityEn.trim() : String(m.cityTe ?? 'Market'),
+              state: m.state === 'AP' ? 'AP' : 'TS',
+              eggPer100,
+              eggTray12,
+              naatuKodiPerKg: normalizePriceNumber(m.naatuKodiPerKg),
+              broilerPerKg: normalizePriceNumber(m.broilerPerKg),
+              feedPerKg: normalizePriceNumber(m.feedPerKg),
+              eggDelta: normalizeDelta(m.eggDelta),
+              chickenDelta: normalizeDelta(m.chickenDelta),
+              feedDelta: normalizeDelta(m.feedDelta),
+              trend: m.trend === 'down' ? 'down' : 'up',
+            };
+          })
+          .filter((m) => m.eggPer100 > 0 || m.naatuKodiPerKg > 0 || m.broilerPerKg > 0 || m.feedPerKg > 0)
       : [];
 
-    res.json({
+    if (markets.length === 0) {
+      throw new Error('No market rate rows returned');
+    }
+
+    const payload = {
       updatedAt: new Date().toISOString(),
       region: regionParam,
       isEstimate: true,
-      summaryTe: typeof parsed.summaryTe === 'string' ? parsed.summaryTe : '',
-      summaryEn: typeof parsed.summaryEn === 'string' ? parsed.summaryEn : '',
+      summaryTe: typeof parsed.summaryTe === 'string' ? parsed.summaryTe.trim() : '',
+      summaryEn: typeof parsed.summaryEn === 'string' ? parsed.summaryEn.trim() : '',
       markets,
       sources: [],
+    };
+
+    liveMarketCache.set(regionParam, {
+      expiresAt: Date.now() + LIVE_MARKET_CACHE_TTL_MS,
+      payload,
     });
+
+    res.json(payload);
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
+    const isAbort =
+      (err instanceof Error && err.name === 'AbortError') ||
+      message.toLowerCase().includes('abort');
     console.error('Live market fetch error:', message);
     const isRateLimit = message.includes('429') || message.includes('RESOURCE_EXHAUSTED');
     const isAuthError = message.includes('401') || message.includes('403') || message.includes('API_KEY_INVALID');
 
-    res.status(isRateLimit ? 429 : isAuthError ? 403 : 500).json({
-      error: isRateLimit
-        ? 'ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. కొద్దిసేపు ఆగి మళ్లీ ప్రయత్నించండి.'
-        : isAuthError
-          ? 'API కీ సమస్య ఉంది. Settings > Secrets లో API కీని తనిఖీ చేయండి.'
-          : 'మార్కెట్ ధరలు పొందలేకపోయాము. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.',
+    res.status(isAbort ? 504 : isRateLimit ? 429 : isAuthError ? 403 : 500).json({
+      error: isAbort
+        ? 'మార్కెట్ ధరల లోడ్ సమయం ముగిసింది. మళ్లీ ప్రయత్నించండి.'
+        : isRateLimit
+          ? 'ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. కొద్దిసేపు ఆగి మళ్లీ ప్రయత్నించండి.'
+          : isAuthError
+            ? 'API కీ సమస్య ఉంది. Settings > Secrets లో API కీని తనిఖీ చేయండి.'
+            : 'మార్కెట్ ధరలు పొందలేకపోయాము. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.',
       details: message,
     });
   }

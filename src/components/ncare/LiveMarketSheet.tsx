@@ -61,11 +61,18 @@ export function LiveMarketSheet({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const fetchLiveRates = async (targetRegion: 'all' | 'ts' | 'ap', signal?: AbortSignal) => {
+  const STALE_CACHE_MS = 6 * 60 * 60 * 1000;
+
+  const fetchLiveRates = async (
+    targetRegion: 'all' | 'ts' | 'ap',
+    signal?: AbortSignal,
+    force = false
+  ) => {
     setLoading(true);
     setError('');
     try {
-      const res = await fetch(`/api/live-market?region=${targetRegion}`, { signal });
+      const qs = force ? `region=${targetRegion}&force=1` : `region=${targetRegion}`;
+      const res = await fetch(`/api/live-market?${qs}`, { signal });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(
@@ -105,9 +112,14 @@ export function LiveMarketSheet({
   };
 
   useEffect(() => {
-    if (tab !== 'table' || snapshot) return;
+    if (tab !== 'table') return;
+    const isStale =
+      !snapshot ||
+      !snapshot.markets?.length ||
+      Date.now() - new Date(snapshot.updatedAt).getTime() > STALE_CACHE_MS;
+    if (!isStale) return;
     const controller = new AbortController();
-    fetchLiveRates(region, controller.signal);
+    fetchLiveRates(region, controller.signal, false);
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
@@ -152,7 +164,7 @@ export function LiveMarketSheet({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close"
+            aria-label={te ? 'మూసివేయండి' : 'Close'}
             className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F3F4F6] text-[#374151]"
           >
             <X className="h-4.5 w-4.5" />
@@ -218,7 +230,7 @@ export function LiveMarketSheet({
 
                 <button
                   type="button"
-                  onClick={() => fetchLiveRates(region)}
+                  onClick={() => fetchLiveRates(region, undefined, true)}
                   disabled={loading}
                   className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#DCFCE7] px-3.5 text-xs font-bold text-[#14532D] disabled:opacity-60"
                 >
@@ -236,9 +248,18 @@ export function LiveMarketSheet({
               </div>
 
               {error && (
-                <div className="flex items-start gap-2 rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs font-semibold text-[#B91C1C]">
-                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{error}</span>
+                <div className="flex items-start justify-between gap-2 rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs font-semibold text-[#B91C1C]">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => fetchLiveRates(region, undefined, true)}
+                    className="shrink-0 rounded-lg bg-[#B91C1C] px-2.5 py-1 text-[11px] font-bold text-white"
+                  >
+                    {te ? 'మళ్లీ ప్రయత్నించండి' : 'Retry'}
+                  </button>
                 </div>
               )}
 
@@ -270,7 +291,7 @@ export function LiveMarketSheet({
                         {te ? 'మార్కెట్' : 'Market'}
                       </th>
                       <th className="px-2.5 py-2.5 text-right">
-                        {te ? 'గుడ్డు ట్రే' : 'Eggs (12)'}
+                        {te ? 'గుడ్లు (100)' : 'Eggs (100)'}
                       </th>
                       <th className="px-2.5 py-2.5 text-right">
                         {te ? 'నాటు కోడి/కిలో' : 'Naatu /kg'}
@@ -313,14 +334,29 @@ export function LiveMarketSheet({
                               <span>{te ? row.cityTe : row.cityEn}</span>
                             </p>
                             <p className="pl-4.5 text-[10px] font-medium text-[#6B7280]">
-                              {row.cityEn} · {row.state}
+                              {te
+                                ? row.state === 'TS'
+                                  ? 'తెలంగాణ'
+                                  : 'ఆంధ్రప్రదేశ్'
+                                : row.state === 'TS'
+                                  ? 'Telangana'
+                                  : 'Andhra Pradesh'}
                             </p>
                           </td>
                           <td className="px-2.5 py-3 text-right">
                             <p className="font-extrabold text-[#111827]">
-                              {row.eggTray12 > 0 ? `₹${row.eggTray12}` : '—'}
+                              {row.eggPer100 > 0
+                                ? `₹${row.eggPer100}`
+                                : row.eggTray12 > 0
+                                  ? `₹${row.eggTray12}`
+                                  : '—'}
                             </p>
-                            {row.eggDelta && (
+                            {row.eggTray12 > 0 && row.eggPer100 > 0 && (
+                              <p className="text-[9.5px] font-semibold text-[#6B7280]">
+                                {te ? `12: ₹${row.eggTray12}` : `12: ₹${row.eggTray12}`}
+                              </p>
+                            )}
+                            {row.eggDelta && row.eggDelta !== '—' && row.eggDelta !== '0' && (
                               <p
                                 className={`text-[10px] font-bold ${
                                   row.eggDelta.startsWith('-') ? 'text-[#DC2626]' : 'text-[#16A34A]'

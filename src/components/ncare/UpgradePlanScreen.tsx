@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -17,9 +17,10 @@ import {
   X,
 } from 'lucide-react';
 import type { FarmerProfile, Language } from '../../types';
+import { saveUserPlan, subscribeUserPlan } from '../../utils/userStoreSync';
 
 const KODIMITRA_LOGO =
-  '/assets/aistudio/Meta_AI_kodimitra_logo_darkgreen_20261228_203804_d2b15129.png';
+  '/assets/aistudio/kodimitra_emblem_notext.png';
 
 const PAYMENT_BACKEND_URL = 'https://kodimitra-payment.mr-kangala004.workers.dev';
 const RAZORPAY_SCRIPT_SRC = 'https://checkout.razorpay.com/v1/checkout.js';
@@ -383,6 +384,7 @@ interface UpgradePlanScreenProps {
   userId?: string;
   isGuest?: boolean;
   onRequireLogin?: () => void;
+  onPlanActivated?: (plan: SavedUserPlan) => void;
   onBack: () => void;
 }
 
@@ -393,6 +395,7 @@ export function UpgradePlanScreen({
   userId,
   isGuest = false,
   onRequireLogin,
+  onPlanActivated,
   onBack,
 }: UpgradePlanScreenProps) {
   const te = language === 'te';
@@ -405,6 +408,24 @@ export function UpgradePlanScreen({
   const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshot>(() =>
     getLocalPlanSnapshot(userId)
   );
+
+  useEffect(() => {
+    setPlanSnapshot(getLocalPlanSnapshot(userId));
+    if (!userId || isGuest) return;
+    const unsub = subscribeUserPlan(userId, (cloudPlan) => {
+      if (!cloudPlan) return;
+      try {
+        window.localStorage.setItem(
+          getPlanStorageKey(userId),
+          JSON.stringify(cloudPlan)
+        );
+      } catch {
+        // ignore storage quota errors
+      }
+      setPlanSnapshot(getLocalPlanSnapshot(userId));
+    });
+    return () => unsub();
+  }, [userId, isGuest]);
 
   const [selectedPlan, setSelectedPlan] = useState<PlanChoice | null>(null);
   const [featuredAdded, setFeaturedAdded] = useState(false);
@@ -692,6 +713,12 @@ export function UpgradePlanScreen({
               } catch {
                 // ignore storage quota errors
               }
+              if (userId) {
+                void saveUserPlan(userId, savedPlan).catch((err) => {
+                  console.error('[Cloud Plan Save Error]', err);
+                });
+              }
+              onPlanActivated?.(savedPlan);
               setPlanSnapshot(getLocalPlanSnapshot(userId));
               setPaymentError('');
               setPaymentSuccess({

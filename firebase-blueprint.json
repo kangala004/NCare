@@ -337,6 +337,27 @@
       },
       "required": ["name", "language", "updatedAt"]
     },
+    "UserPlan": {
+      "title": "UserPlan",
+      "description": "Owner-only active subscription plan details saved after verified Razorpay payment under users/{uid}/private/plan so plans persist across devices and browsers.",
+      "type": "object",
+      "properties": {
+        "planKey": { "type": "string", "enum": ["free-trial", "monthly", "yearly"] },
+        "planLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "startDateISO": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "expiryDateISO": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "totalDays": { "type": "number" },
+        "activatedByAdmin": { "type": "boolean" },
+        "userType": { "type": "string", "enum": ["owner", "vet", "shop", "buyer"] },
+        "shopTier": { "type": "string", "enum": ["village", "town", "district"] },
+        "paymentId": { "type": "string", "maxLength": 80 },
+        "orderId": { "type": "string", "maxLength": 80 },
+        "amountPaid": { "type": "number" },
+        "featuredAdded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["planKey", "planLabel", "startDateISO", "expiryDateISO", "totalDays", "updatedAt"]
+    },
     "UserAppState": {
       "title": "UserAppState",
       "description": "Owner-only farm state (daily tasks, egg records, feed stock, equipment tracking, biosecurity checklist, predator loss logs, saved/reported ad IDs) stored under users/{uid}/state/app.",
@@ -473,6 +494,10 @@
     "/users/{uid}/private/profile": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Owner-only private farmer profile and preferences (phone number stored exclusively here)."
+    },
+    "/users/{uid}/private/plan": {
+      "schema": { "$ref": "#/entities/UserPlan" },
+      "description": "Owner-only verified subscription plan (plan key, label, start/expiry dates, payment ID, amount paid) synced across devices."
     },
     "/users/{uid}/state/app": {
       "schema": { "$ref": "#/entities/UserAppState" },

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -26,6 +26,8 @@ import {
   getVaccineStatusMeta,
 } from '../../utils/vaccineSchedule';
 import { getFeedStockSummary } from './FeedStockTrackerPanel';
+import { LiveMarketRateCard } from './LiveMarketRateCard';
+import { LiveMarketSheet, type LiveMarketSnapshot } from './LiveMarketSheet';
 import { PoultryHealthBanner } from './PoultryHealthBanner';
 import { WeatherAlertCard } from './WeatherAlertCard';
 
@@ -55,9 +57,102 @@ export function HomeDashboard({
   onToggleTask,
 }: HomeDashboardProps) {
   const te = language === 'te';
-  const [heroErr, setHeroErr] = useState(false);
+  const [heroErrs, setHeroErrs] = useState<Record<string, boolean>>({});
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [slidePaused, setSlidePaused] = useState(false);
+  const touchStartXRef = useRef<number | null>(null);
   const [openingAmazon, setOpeningAmazon] = useState(false);
   const [amazonError, setAmazonError] = useState('');
+  const [liveSheetOpen, setLiveSheetOpen] = useState(false);
+  const [liveSnapshot, setLiveSnapshot] = useState<LiveMarketSnapshot | null>(null);
+
+  const bannerSlides: Array<{
+    id: string;
+    image: string;
+    alt: string;
+    title: string;
+    chip: string;
+    target: ScreenId;
+  }> = [
+    {
+      id: 'farm',
+      image: ASSETS.bannerFarmHd,
+      alt: te ? 'నాటుకోళ్ల ఫామ్' : 'Native country chicken farm',
+      title: te
+        ? 'మీ నాటు కోళ్లు ఆరోగ్యంగా, లాభదాయకంగా!'
+        : 'Healthy Flock, Better Farm Profit!',
+      chip: te
+        ? 'ఈ రోజు సూచన: నీరు శుభ్రంగా ఉంచండి'
+        : "Today's Tip: Keep drinking water clean",
+      target: 'batches',
+    },
+    {
+      id: 'health',
+      image: ASSETS.bannerHealthHd,
+      alt: te ? 'కోళ్ల ఆరోగ్య పరీక్ష' : 'Bird health check',
+      title: te
+        ? 'కోళ్ల ఆరోగ్య పరీక్ష & చికిత్స'
+        : 'Quick Bird Health Check',
+      chip: te
+        ? 'లక్షణాలు చూసి తక్షణ సూచనలు పొందండి'
+        : 'Check symptoms and care anytime',
+      target: 'ai-doctor',
+    },
+    {
+      id: 'market',
+      image: ASSETS.bannerMarketHd,
+      alt: te ? 'నాటు కోళ్ల గుడ్ల మార్కెట్' : 'Native eggs market',
+      title: te
+        ? 'నాటు కోళ్లు & గుడ్ల మార్కెట్'
+        : 'Native Birds & Eggs Market',
+      chip: te
+        ? 'మీ ప్రాంతం కొనుగోలుదారులతో నేరుగా'
+        : 'Connect with nearby buyers directly',
+      target: 'market',
+    },
+    {
+      id: 'partners',
+      image: ASSETS.bannerPartnersHd,
+      alt: te ? 'పార్ట్‌నర్ షాప్ సేవలు' : 'Partner shop services',
+      title: te
+        ? 'మెడికల్, ఫీడ్ & హ్యాచరీలు మీ సమీపంలో'
+        : 'Medical, Feed & Hatchery Near You',
+      chip: te
+        ? 'ధృవీకరించబడిన భాగస్వాములను చూడండి'
+        : 'Explore verified partners in your state',
+      target: 'plans-shop',
+    },
+  ];
+
+  useEffect(() => {
+    if (slidePaused) return;
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % bannerSlides.length);
+    }, 4500);
+    return () => window.clearInterval(timer);
+  }, [slidePaused, bannerSlides.length]);
+
+  const handleBannerTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    setSlidePaused(true);
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleBannerTouchEnd = (e: React.TouchEvent<HTMLElement>) => {
+    const startX = touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (startX !== null) {
+      const endX = e.changedTouches[0]?.clientX ?? startX;
+      const diff = startX - endX;
+      if (Math.abs(diff) > 36) {
+        if (diff > 0) {
+          setActiveSlide((prev) => (prev + 1) % bannerSlides.length);
+        } else {
+          setActiveSlide((prev) => (prev - 1 + bannerSlides.length) % bannerSlides.length);
+        }
+      }
+    }
+    window.setTimeout(() => setSlidePaused(false), 1800);
+  };
 
   const handleOpenAmazon = () => {
     if (openingAmazon) return;
@@ -251,37 +346,83 @@ export function HomeDashboard({
         </div>
       </div>
 
-      {/* Green Farm Hero Banner matching left reference phone */}
-      <section className="relative overflow-hidden rounded-[18px] bg-[#14532D] shadow-[0_4px_14px_rgba(20,83,45,0.16)]">
-        <div className="relative h-[132px] w-full">
-          {!heroErr ? (
-            <img
-              src={ASSETS.hero}
-              alt="Native country chicken farm"
-              referrerPolicy="no-referrer"
-              onError={() => setHeroErr(true)}
-              className="h-full w-full object-cover object-center"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-end bg-[#14532D] pr-6">
-              <Bird className="h-14 w-14 text-white/40" />
-            </div>
-          )}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#14532D] via-[#14532D]/82 to-[#14532D]/15" />
+      {/* Green Farm Header Slides Banner */}
+      <section
+        aria-label={te ? 'ప్రధాన బ్యానర్ స్లైడ్‌లు' : 'Featured banner slides'}
+        onTouchStart={handleBannerTouchStart}
+        onTouchEnd={handleBannerTouchEnd}
+        onMouseEnter={() => setSlidePaused(true)}
+        onMouseLeave={() => setSlidePaused(false)}
+        className="relative overflow-hidden rounded-[18px] bg-[#14532D] shadow-[0_4px_14px_rgba(20,83,45,0.16)]"
+      >
+        <div
+          className="flex transition-transform duration-500 ease-out"
+          style={{ transform: `translateX(-${activeSlide * 100}%)` }}
+        >
+          {bannerSlides.map((slide) => (
+            <button
+              key={slide.id}
+              type="button"
+              onClick={() => onNavigate(slide.target)}
+              className="relative h-[154px] w-full shrink-0 text-left focus:outline-none"
+            >
+              {!heroErrs[slide.id] ? (
+                <img
+                  src={slide.image}
+                  alt={slide.alt}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setHeroErrs((prev) => ({ ...prev, [slide.id]: true }))
+                  }
+                  className="h-full w-full object-cover object-right"
+                />
+              ) : (
+                <div className="flex h-full w-full items-center justify-end bg-[#14532D] pr-6">
+                  <Bird className="h-14 w-14 text-white/40" />
+                </div>
+              )}
+              <div className="absolute inset-0 bg-gradient-to-r from-[#0B4D2E]/88 via-[#0B4D2E]/48 to-transparent" />
 
-          <div className="absolute inset-0 flex flex-col justify-between p-3.5">
-            <h2 className="max-w-[70%] text-[16.5px] font-bold leading-snug text-white drop-shadow-sm">
-              {te
-                ? 'మీ నాటు కోళ్లు ఆరోగ్యంగా, లాభదాయకంగా!'
-                : 'Healthy Flock, Better Farm Profit!'}
-            </h2>
+              <div className="absolute inset-0 flex flex-col justify-between p-3.5 pb-6">
+                <h2 className="max-w-[58%] text-[16px] font-extrabold leading-snug text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)]">
+                  {slide.title}
+                </h2>
 
-            <div className="inline-flex w-fit max-w-full items-center rounded-lg bg-[#FFF8E1]/95 px-2.5 py-1 text-[10px] font-bold text-[#14532D] shadow-xs">
-              {te
-                ? 'ఈ రోజు సూచన: నీరు శుభ్రంగా ఉంచండి'
-                : "Today's Tip: Keep drinking water clean"}
-            </div>
-          </div>
+                <div className="inline-flex w-fit max-w-[85%] items-center rounded-lg bg-[#FFF8E1]/95 px-2.5 py-1 text-[10px] font-bold text-[#0B4D2E] shadow-xs">
+                  <span className="truncate">{slide.chip}</span>
+                </div>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {/* Slide Indicator Dots */}
+        <div
+          className="absolute right-3 bottom-2 z-10 flex items-center gap-1.5"
+          role="tablist"
+          aria-label={te ? 'బ్యానర్ స్లైడ్‌లు' : 'Banner slides'}
+        >
+          {bannerSlides.map((slide, idx) => {
+            const active = idx === activeSlide;
+            return (
+              <button
+                key={slide.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                aria-label={`${te ? 'స్లైడ్' : 'Slide'} ${idx + 1}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setActiveSlide(idx);
+                }}
+                className={`h-1.5 rounded-full transition-all ${
+                  active
+                    ? 'w-5 bg-[#F97316]'
+                    : 'w-1.5 bg-white/55 hover:bg-white/80'
+                }`}
+              />
+            );
+          })}
         </div>
       </section>
 
@@ -482,6 +623,15 @@ export function HomeDashboard({
           <ArrowRight className="h-4 w-4" strokeWidth={2.8} />
         </div>
       </button>
+
+      {/* Live TS & AP Market Prices Strip */}
+      <LiveMarketRateCard
+        language={language}
+        compact
+        externalSnapshot={liveSnapshot}
+        onSnapshotUpdated={setLiveSnapshot}
+        onOpenFullTable={() => setLiveSheetOpen(true)}
+      />
 
       {/* Compact Interactive Feed Calculator Widget matching left reference phone */}
       <section className="ncare-card p-3">
@@ -980,6 +1130,15 @@ export function HomeDashboard({
           As an Amazon Associate, KodiMitra earns from qualifying purchases.
         </p>
       </section>
+
+      {liveSheetOpen && (
+        <LiveMarketSheet
+          language={language}
+          initialTab="table"
+          onClose={() => setLiveSheetOpen(false)}
+          onRatesUpdated={(snap) => setLiveSnapshot(snap)}
+        />
+      )}
     </div>
   );
 }

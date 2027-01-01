@@ -5,6 +5,7 @@ import {
   LocateFixed,
   MapPin,
   MessageCircle,
+  Navigation,
   Phone,
   ShoppingBag,
   Star,
@@ -13,13 +14,18 @@ import {
   UserPlus,
 } from 'lucide-react';
 import {
+  buildGoogleMapsDirectionsUrl,
   buildPartnerTelUrl,
   buildPartnerWhatsAppUrl,
   calcDistanceKm,
   formatRegionName,
+  getDistrictDisplayName,
   getDistrictsForState,
+  getMandalDisplayName,
   getMandalsForDistrict,
   getPartnerTypeLabel,
+  getStateDisplayName,
+  getVillageDisplayName,
   getVillagesForMandal,
   isPartnerOpenNow,
   PARTNER_STATES,
@@ -31,6 +37,10 @@ import { formatShortDate, getTodayISO } from '../../utils/storage';
 
 type ShopFilter = 'all' | 'feed' | 'medicine' | 'equipment';
 type PartnerCategoryFilter = 'all' | PartnerType;
+
+// Keep Farm Supply Catalog & Commission Tracker logic preserved in code,
+// hidden from the Partner Shop user screen.
+const SHOW_CATALOG_SECTION = false;
 
 interface CatalogProduct {
   id: string;
@@ -171,21 +181,74 @@ export function PlansAndShopScreen({
     return () => unsub();
   }, []);
 
-  const districtOptions = useMemo(
-    () => (selectedState ? getDistrictsForState(selectedState) : []),
-    [selectedState]
-  );
-  const mandalOptions = useMemo(
-    () => (selectedState && selectedDistrict ? getMandalsForDistrict(selectedState, selectedDistrict) : []),
-    [selectedState, selectedDistrict]
-  );
-  const villageOptions = useMemo(
-    () =>
-      selectedState && selectedDistrict && selectedMandal
-        ? getVillagesForMandal(selectedState, selectedDistrict, selectedMandal)
-        : [],
-    [selectedState, selectedDistrict, selectedMandal]
-  );
+  const districtOptions = useMemo(() => {
+    if (!selectedState) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const add = (val: string) => {
+      const clean = String(val || '').trim();
+      if (!clean) return;
+      const key = formatRegionName(clean).toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(clean);
+    };
+    getDistrictsForState(selectedState).forEach(add);
+    partners
+      .filter((p) => p.state.toLowerCase() === selectedState.toLowerCase())
+      .forEach((p) => add(p.district));
+    return out;
+  }, [selectedState, partners]);
+
+  const mandalOptions = useMemo(() => {
+    if (!selectedState || !selectedDistrict) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const add = (val: string) => {
+      const clean = String(val || '').trim();
+      if (!clean) return;
+      const key = formatRegionName(clean).toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(clean);
+    };
+    getMandalsForDistrict(selectedState, selectedDistrict).forEach(add);
+    partners
+      .filter(
+        (p) =>
+          p.state.toLowerCase() === selectedState.toLowerCase() &&
+          formatRegionName(p.district).toLowerCase() ===
+            formatRegionName(selectedDistrict).toLowerCase()
+      )
+      .forEach((p) => add(p.mandal));
+    return out;
+  }, [selectedState, selectedDistrict, partners]);
+
+  const villageOptions = useMemo(() => {
+    if (!selectedState || !selectedDistrict || !selectedMandal) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    const add = (val: string) => {
+      const clean = String(val || '').trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(clean);
+    };
+    getVillagesForMandal(selectedState, selectedDistrict, selectedMandal).forEach(add);
+    partners
+      .filter(
+        (p) =>
+          p.state.toLowerCase() === selectedState.toLowerCase() &&
+          formatRegionName(p.district).toLowerCase() ===
+            formatRegionName(selectedDistrict).toLowerCase() &&
+          formatRegionName(p.mandal).toLowerCase() ===
+            formatRegionName(selectedMandal).toLowerCase()
+      )
+      .forEach((p) => add(p.village));
+    return out;
+  }, [selectedState, selectedDistrict, selectedMandal, partners]);
 
   const handleNearMe = () => {
     setNearMeError('');
@@ -352,7 +415,7 @@ export function PlansAndShopScreen({
               {nearMeBusy
                 ? te ? 'వెతుకుతున్నాము...' : 'Locating...'
                 : nearMeCoords
-                  ? te ? 'సమీపంలో ఆన్' : 'Near Me On'
+                  ? te ? 'సమీప ఫలితాలు' : 'Near Me On'
                   : te ? 'నా సమీపంలో' : 'Near Me'}
             </span>
           </button>
@@ -372,7 +435,7 @@ export function PlansAndShopScreen({
             <option value="">{te ? 'అన్ని రాష్ట్రాలు' : 'All States'}</option>
             {PARTNER_STATES.map((st) => (
               <option key={st} value={st}>
-                {st}
+                {getStateDisplayName(st, language)}
               </option>
             ))}
           </select>
@@ -390,7 +453,7 @@ export function PlansAndShopScreen({
             <option value="">{te ? 'అన్ని జిల్లాలు' : 'All Districts'}</option>
             {districtOptions.map((d) => (
               <option key={d} value={d}>
-                {formatRegionName(d)}
+                {getDistrictDisplayName(d, language)}
               </option>
             ))}
           </select>
@@ -407,7 +470,7 @@ export function PlansAndShopScreen({
             <option value="">{te ? 'అన్ని మండలాలు' : 'All Mandals'}</option>
             {mandalOptions.map((m) => (
               <option key={m} value={m}>
-                {formatRegionName(m)}
+                {getMandalDisplayName(m, language)}
               </option>
             ))}
           </select>
@@ -421,7 +484,7 @@ export function PlansAndShopScreen({
             <option value="">{te ? 'అన్ని గ్రామాలు' : 'All Villages'}</option>
             {villageOptions.map((v) => (
               <option key={v} value={v}>
-                {v}
+                {getVillageDisplayName(v, language)}
               </option>
             ))}
           </select>
@@ -482,7 +545,7 @@ export function PlansAndShopScreen({
             </p>
             <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
               {te
-                ? 'మీ దుకాణం లేదా క్లినిక్ ను ఇప్పుడే నమోదు చేయండి.'
+                ? 'మీ ప్రాంతంలో మొదటి ధృవీకరించబడిన భాగస్వామి అవ్వండి.'
                 : 'Be the first verified partner in your area.'}
             </p>
             {onOpenPartnerRegister && (
@@ -502,6 +565,22 @@ export function PlansAndShopScreen({
             const waMsg = te
               ? `నమస్కారం ${partner.shopName}, నేను KodiMitra యాప్ ద్వారా సంప్రదిస్తున్నాను.`
               : `Hello ${partner.shopName}, I found your listing on KodiMitra.`;
+            const directionsUrl =
+              typeof partner.gpsLat === 'number' &&
+              typeof partner.gpsLng === 'number' &&
+              (partner.gpsLat !== 0 || partner.gpsLng !== 0)
+                ? buildGoogleMapsDirectionsUrl(partner.gpsLat, partner.gpsLng)
+                : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                    [
+                      partner.shopName,
+                      partner.village,
+                      formatRegionName(partner.mandal),
+                      formatRegionName(partner.district),
+                      partner.state,
+                    ]
+                      .filter(Boolean)
+                      .join(', ')
+                  )}`;
 
             return (
               <article
@@ -549,8 +628,9 @@ export function PlansAndShopScreen({
                     <p className="flex items-center gap-1 truncate text-[11.5px] font-semibold text-[#4B5C50]">
                       <MapPin className="h-3 w-3 shrink-0 text-[#F97316]" />
                       <span>
-                        {partner.village}, {formatRegionName(partner.mandal)},{' '}
-                        {formatRegionName(partner.district)}
+                        {getVillageDisplayName(partner.village, language)},{' '}
+                        {getMandalDisplayName(partner.mandal, language)},{' '}
+                        {getDistrictDisplayName(partner.district, language)}
                       </span>
                     </p>
 
@@ -570,22 +650,31 @@ export function PlansAndShopScreen({
                   </div>
                 </button>
 
-                <div className="mt-3 grid grid-cols-2 gap-2 border-t border-[#F2E9D2] pt-2.5">
+                <div className="mt-3 grid grid-cols-3 gap-2 border-t border-[#F2E9D2] pt-2.5">
                   <a
                     href={buildPartnerTelUrl(partner.mobile)}
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#0B4D2E] text-xs font-extrabold text-white"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#0B4D2E] px-2 text-[11.5px] font-extrabold text-white"
                   >
-                    <Phone className="h-3.5 w-3.5" />
+                    <Phone className="h-3.5 w-3.5 shrink-0" />
                     <span>{te ? 'కాల్' : 'Call'}</span>
                   </a>
                   <a
                     href={buildPartnerWhatsAppUrl(partner.whatsapp, waMsg)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#16A34A] text-xs font-extrabold text-white"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#16A34A] px-2 text-[11.5px] font-extrabold text-white"
                   >
-                    <MessageCircle className="h-3.5 w-3.5" />
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
                     <span>{te ? 'వాట్సాప్' : 'WhatsApp'}</span>
+                  </a>
+                  <a
+                    href={directionsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl border border-[#0B4D2E]/25 bg-[#FFFDF0] px-2 text-[11.5px] font-extrabold text-[#0B4D2E]"
+                  >
+                    <Navigation className="h-3.5 w-3.5 shrink-0 text-[#F97316]" />
+                    <span>{te ? 'దిశలు' : 'Directions'}</span>
                   </a>
                 </div>
               </article>
@@ -594,7 +683,8 @@ export function PlansAndShopScreen({
         )}
       </section>
 
-      {/* Preserved Existing Farm Supply Catalog & Commission Tracker */}
+      {/* Preserved Existing Farm Supply Catalog & Commission Tracker (hidden from normal user view) */}
+      {SHOW_CATALOG_SECTION && (
       <div className="border-t border-[#EAE0C8] pt-4">
         <div className="mb-3 flex items-center gap-2">
           <ShoppingBag className="h-4.5 w-4.5 text-[#0B4D2E]" />
@@ -794,7 +884,7 @@ export function PlansAndShopScreen({
                       <button
                         type="button"
                         onClick={() => onDeleteShopOrder(order.id)}
-                        aria-label="Delete order"
+                        aria-label={te ? 'ఆర్డర్ తొలగించు' : 'Delete order'}
                         className="flex h-7 w-7 items-center justify-center rounded-lg border border-[#EAE0C8] text-[#6B7280] hover:text-[#DC2626]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -807,6 +897,7 @@ export function PlansAndShopScreen({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

@@ -135,6 +135,121 @@ export async function saveUserProfile(
   }
 }
 
+export interface CloudUserPlanRecord {
+  planKey: 'free-trial' | 'monthly' | 'yearly';
+  planLabel: string;
+  startDateISO: string;
+  expiryDateISO: string;
+  totalDays: number;
+  activatedByAdmin?: boolean;
+  userType?: 'owner' | 'vet' | 'shop' | 'buyer';
+  shopTier?: 'village' | 'town' | 'district';
+  paymentId?: string;
+  orderId?: string;
+  amountPaid?: number;
+  featuredAdded?: boolean;
+}
+
+export async function saveUserPlan(uid: string, plan: CloudUserPlanRecord): Promise<void> {
+  const path = `users/${uid}/private/plan`;
+  try {
+    const payload: Record<string, unknown> = {
+      planKey:
+        plan.planKey === 'monthly' || plan.planKey === 'yearly'
+          ? plan.planKey
+          : 'free-trial',
+      planLabel: String(plan.planLabel || 'Free Trial').trim().slice(0, 80) || 'Free Trial',
+      startDateISO: /^\d{4}-\d{2}-\d{2}$/.test(plan.startDateISO)
+        ? plan.startDateISO
+        : getTodayISO(),
+      expiryDateISO: /^\d{4}-\d{2}-\d{2}$/.test(plan.expiryDateISO)
+        ? plan.expiryDateISO
+        : getTodayISO(),
+      totalDays: Math.max(1, Math.min(1000, Math.round(Number(plan.totalDays) || 30))),
+      activatedByAdmin: Boolean(plan.activatedByAdmin),
+      featuredAdded: Boolean(plan.featuredAdded),
+      updatedAt: serverTimestamp(),
+    };
+    if (
+      plan.userType === 'owner' ||
+      plan.userType === 'vet' ||
+      plan.userType === 'shop' ||
+      plan.userType === 'buyer'
+    ) {
+      payload.userType = plan.userType;
+    }
+    if (
+      plan.shopTier === 'village' ||
+      plan.shopTier === 'town' ||
+      plan.shopTier === 'district'
+    ) {
+      payload.shopTier = plan.shopTier;
+    }
+    const cleanPaymentId = String(plan.paymentId || '').trim().slice(0, 80);
+    if (cleanPaymentId) payload.paymentId = cleanPaymentId;
+    const cleanOrderId = String(plan.orderId || '').trim().slice(0, 80);
+    if (cleanOrderId) payload.orderId = cleanOrderId;
+    if (typeof plan.amountPaid === 'number' && Number.isFinite(plan.amountPaid)) {
+      payload.amountPaid = Math.max(0, Math.min(1000000, Math.round(plan.amountPaid)));
+    }
+    await setDoc(doc(db, 'users', uid, 'private', 'plan'), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeUserPlan(
+  uid: string,
+  onPlan: (plan: CloudUserPlanRecord | null) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const path = `users/${uid}/private/plan`;
+  const ref = doc(db, 'users', uid, 'private', 'plan');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onPlan(null);
+        return;
+      }
+      const data = snap.data() as Partial<CloudUserPlanRecord>;
+      const planKey: 'free-trial' | 'monthly' | 'yearly' =
+        data.planKey === 'monthly' || data.planKey === 'yearly'
+          ? data.planKey
+          : 'free-trial';
+      onPlan({
+        planKey,
+        planLabel: String(data.planLabel || 'Free Trial'),
+        startDateISO: String(data.startDateISO || getTodayISO()),
+        expiryDateISO: String(data.expiryDateISO || getTodayISO()),
+        totalDays: Math.max(1, Number(data.totalDays) || (planKey === 'yearly' ? 365 : 30)),
+        activatedByAdmin: Boolean(data.activatedByAdmin),
+        userType:
+          data.userType === 'owner' ||
+          data.userType === 'vet' ||
+          data.userType === 'shop' ||
+          data.userType === 'buyer'
+            ? data.userType
+            : undefined,
+        shopTier:
+          data.shopTier === 'village' ||
+          data.shopTier === 'town' ||
+          data.shopTier === 'district'
+            ? data.shopTier
+            : undefined,
+        paymentId: typeof data.paymentId === 'string' ? data.paymentId : undefined,
+        orderId: typeof data.orderId === 'string' ? data.orderId : undefined,
+        amountPaid: typeof data.amountPaid === 'number' ? data.amountPaid : undefined,
+        featuredAdded: Boolean(data.featuredAdded),
+      });
+    },
+    (err) => {
+      console.error('subscribeUserPlan error:', path, err);
+      onError?.(err);
+    }
+  );
+}
+
 export async function saveUserAppState(
   uid: string,
   state: {
