@@ -349,13 +349,16 @@ export default function App() {
     const unsub = subscribeUserStore(uid, {
       onProfile: (data) => {
         if (!data) {
-          if (cloudUser.phoneNumber) {
-            const digits = cloudUser.phoneNumber.replace(/\D/g, '').slice(-10);
+          if (cloudUser.phoneNumber || cloudUser.email) {
+            const digits = cloudUser.phoneNumber
+              ? cloudUser.phoneNumber.replace(/\D/g, '').slice(-10)
+              : '';
             setStore((prev) => ({
               ...prev,
               farmerProfile: prev.farmerProfile || {
                 name: cloudUser.displayName || 'Farmer',
                 mobile: digits,
+                email: cloudUser.email || undefined,
                 village: '',
                 verifiedAt: getTodayISO(),
               },
@@ -366,11 +369,12 @@ export default function App() {
         setStore((prev) => ({
           ...prev,
           farmerProfile: {
-            name: String(data.name || prev.farmerProfile?.name || 'Farmer'),
+            name: String(data.name || prev.farmerProfile?.name || cloudUser.displayName || 'Farmer'),
             mobile: String(
               data.mobile ||
                 (cloudUser.phoneNumber ? cloudUser.phoneNumber.replace(/\D/g, '').slice(-10) : '')
             ),
+            email: String(data.email || cloudUser.email || prev.farmerProfile?.email || ''),
             village: String(data.village || ''),
             verifiedAt: String(data.verifiedAt || getTodayISO()),
           },
@@ -537,6 +541,22 @@ export default function App() {
 
   const navigate = (next: ScreenId) => {
     setShowAlerts(false);
+    const activeUser = auth.currentUser || cloudUser;
+    const signedIn = isSignedInFarmer(activeUser);
+    if (!signedIn && (next === 'ad-post' || next === 'partner-register')) {
+      setVoiceToast(
+        next === 'ad-post'
+          ? te
+            ? 'ప్రకటన వేయడానికి దయచేసి లాగిన్ చేయండి.'
+            : 'Please login to post an ad.'
+          : te
+            ? 'భాగస్వామి నమోదుకు దయచేసి లాగిన్ చేయండి.'
+            : 'Please login for Partner Registration.'
+      );
+      window.setTimeout(() => setVoiceToast(''), 3200);
+      setAuthStage('login');
+      return;
+    }
     if (next === 'upgrade-plan' && screen !== 'upgrade-plan') {
       setUpgradeBackScreen(screen);
     }
@@ -567,8 +587,8 @@ export default function App() {
     if (user && isVerifiedOrPhoneAuthUser(user)) return true;
     setVoiceToast(
       te
-        ? 'డేటా సేవ్ చేయడానికి Phone OTP తో లాగిన్ చేయండి.'
-        : 'Please login with Phone OTP to save data.'
+        ? 'డేటా సేవ్ చేయడానికి దయచేసి లాగిన్ చేయండి.'
+        : 'Please login to save data.'
     );
     window.setTimeout(() => setVoiceToast(''), 3200);
     return false;
@@ -2292,6 +2312,17 @@ export default function App() {
             <UpgradePlanScreen
               language={language}
               farmerProfile={store.farmerProfile}
+              userId={cloudUser?.uid}
+              isGuest={!farmerSignedIn}
+              onRequireLogin={() => {
+                setVoiceToast(
+                  te
+                    ? 'చెల్లింపు చేయడానికి దయచేసి లాగిన్ చేయండి.'
+                    : 'Please login to continue payment.'
+                );
+                window.setTimeout(() => setVoiceToast(''), 3200);
+                setAuthStage('login');
+              }}
               onBack={() => navigate(upgradeBackScreen)}
             />
           )}

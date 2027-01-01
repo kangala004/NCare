@@ -125,6 +125,10 @@ export async function saveUserProfile(
       eveningRemindTime: String(settings.eveningRemindTime || '18:00').trim().slice(0, 10),
       updatedAt: serverTimestamp(),
     };
+    const emailClean = String(profile?.email || '').trim().slice(0, 120);
+    if (emailClean) {
+      payload.email = emailClean;
+    }
     await setDoc(doc(db, 'users', uid, 'private', 'profile'), payload, { merge: true });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);

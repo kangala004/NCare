@@ -87,7 +87,11 @@ export function isVerifiedOrPhoneAuthUser(user: User | null): boolean {
   if (!user) return false;
   if (user.emailVerified) return true;
   if (user.phoneNumber) return true;
-  return Boolean(user.providerData?.some((p) => p.providerId === 'phone'));
+  return Boolean(
+    user.providerData?.some(
+      (p) => p.providerId === 'phone' || p.providerId === 'password'
+    )
+  );
 }
 
 function stripUndefined<T>(value: T): T {

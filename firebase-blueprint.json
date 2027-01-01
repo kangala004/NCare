@@ -320,6 +320,7 @@
       "properties": {
         "name": { "type": "string", "minLength": 1, "maxLength": 80 },
         "mobile": { "type": "string", "maxLength": 15 },
+        "email": { "type": "string", "maxLength": 120 },
         "village": { "type": "string", "maxLength": 100 },
         "language": { "type": "string", "enum": ["te", "en"] },
         "feedPricePerKg": { "type": "number" },

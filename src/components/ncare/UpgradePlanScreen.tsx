@@ -271,12 +271,19 @@ function getSavedShopTier(): ShopTier {
   return 'village';
 }
 
-export function getLocalPlanSnapshot(): PlanSnapshot {
+export function getPlanStorageKey(uid?: string): string {
+  return uid ? `${USER_PLAN_STORAGE_KEY}_${uid}` : USER_PLAN_STORAGE_KEY;
+}
+
+export function getLocalPlanSnapshot(uid?: string): PlanSnapshot {
   const today = getTodayISO();
   let saved: Partial<SavedUserPlan> | null = null;
+  const scopedKey = getPlanStorageKey(uid);
 
   if (typeof window !== 'undefined') {
-    const keys = [USER_PLAN_STORAGE_KEY, 'svfarms_user_plan_v1', 'kodimitra_plan'];
+    const keys = uid
+      ? [scopedKey]
+      : [USER_PLAN_STORAGE_KEY, 'svfarms_user_plan_v1', 'kodimitra_plan'];
     for (const k of keys) {
       try {
         const raw = window.localStorage.getItem(k);
@@ -303,7 +310,7 @@ export function getLocalPlanSnapshot(): PlanSnapshot {
         activatedByAdmin: false,
       };
       try {
-        window.localStorage.setItem(USER_PLAN_STORAGE_KEY, JSON.stringify(initial));
+        window.localStorage.setItem(scopedKey, JSON.stringify(initial));
       } catch {
         // ignore storage quota
       }
@@ -373,6 +380,9 @@ interface UpgradePlanScreenProps {
   language: Language;
   farmerProfile?: FarmerProfile;
   userType?: UserRoleType;
+  userId?: string;
+  isGuest?: boolean;
+  onRequireLogin?: () => void;
   onBack: () => void;
 }
 
@@ -380,6 +390,9 @@ export function UpgradePlanScreen({
   language,
   farmerProfile,
   userType: userTypeProp,
+  userId,
+  isGuest = false,
+  onRequireLogin,
   onBack,
 }: UpgradePlanScreenProps) {
   const te = language === 'te';
@@ -389,7 +402,9 @@ export function UpgradePlanScreen({
     [userTypeProp]
   );
   const [shopTier, setShopTier] = useState<ShopTier>(() => getSavedShopTier());
-  const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshot>(() => getLocalPlanSnapshot());
+  const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshot>(() =>
+    getLocalPlanSnapshot(userId)
+  );
 
   const [selectedPlan, setSelectedPlan] = useState<PlanChoice | null>(null);
   const [featuredAdded, setFeaturedAdded] = useState(false);
@@ -483,6 +498,10 @@ export function UpgradePlanScreen({
   };
 
   const handleUpgradeNow = () => {
+    if (isGuest && onRequireLogin) {
+      onRequireLogin();
+      return;
+    }
     if (!selectedPlan) {
       setErrorMsg(te ? 'దయచేసి ఒక ప్లాన్ ఎంచుకోండి' : 'Please select a plan');
       return;
@@ -514,6 +533,10 @@ export function UpgradePlanScreen({
   };
 
   const handlePayNow = async () => {
+    if (isGuest && onRequireLogin) {
+      onRequireLogin();
+      return;
+    }
     if (!selectedPlan || payingRef.current || isPaying) return;
 
     payingRef.current = true;
@@ -662,11 +685,14 @@ export function UpgradePlanScreen({
                 featuredAdded,
               };
               try {
-                window.localStorage.setItem(USER_PLAN_STORAGE_KEY, JSON.stringify(savedPlan));
+                window.localStorage.setItem(
+                  getPlanStorageKey(userId),
+                  JSON.stringify(savedPlan)
+                );
               } catch {
                 // ignore storage quota errors
               }
-              setPlanSnapshot(getLocalPlanSnapshot());
+              setPlanSnapshot(getLocalPlanSnapshot(userId));
               setPaymentError('');
               setPaymentSuccess({
                 planName: selectedPlanName,

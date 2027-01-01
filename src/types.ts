@@ -224,6 +224,7 @@ export interface ShopOrderRecord {
 export interface FarmerProfile {
   name: string;
   mobile: string; // 10-digit Indian mobile number
+  email?: string;
   village?: string;
   verifiedAt: string; // YYYY-MM-DD
 }

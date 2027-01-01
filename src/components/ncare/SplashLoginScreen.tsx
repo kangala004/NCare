@@ -4,18 +4,28 @@ import {
   CheckCircle2,
   ChevronLeft,
   Egg,
+  Eye,
+  EyeOff,
   Globe,
   Leaf,
   Loader2,
+  Lock,
+  Mail,
   Phone,
   ShieldCheck,
   User,
   X,
 } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
 import {
   auth,
+  createUserWithEmailAndPassword,
+  db,
   RecaptchaVerifier,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPhoneNumber,
+  updateProfile,
   type ConfirmationResult,
 } from '../../firebase';
 import { ASSETS } from '../../data/ncareData';
@@ -34,7 +44,7 @@ interface SplashLoginScreenProps {
   onSkip?: () => void;
 }
 
-type LoginStep = 'details' | 'otp';
+type LoginStep = 'details' | 'otp' | 'email-login' | 'email-register' | 'forgot-password';
 
 function formatMobileDisplay(digits: string): string {
   const clean = digits.replace(/\D/g, '').slice(0, 10);
@@ -43,36 +53,123 @@ function formatMobileDisplay(digits: string): string {
 }
 
 function mapPhoneAuthError(err: unknown, language: Language): string {
-  const code = String((err as { code?: string })?.code || '');
+  const errObj = err as { code?: string; message?: string } | null;
+  const code = String(errObj?.code || 'unknown-error').trim();
+  const rawMessage = String(errObj?.message || (err instanceof Error ? err.message : String(err || ''))).trim();
   const te = language === 'te';
+
   if (code === 'auth/operation-not-allowed') {
     return te
-      ? 'ఫోన్ లాగిన్ ఇంకా ప్రారంభించబడలేదు.'
-      : 'Phone sign-in is not enabled yet.';
+      ? `${code} - ఫోన్ లాగిన్ ఇంకా ప్రారంభించబడలేదు.`
+      : `${code} - Phone sign-in is not enabled`;
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return te
+      ? `${code} - ఈ డొమైన్ అనుమతించబడలేదు.`
+      : `${code} - This domain is not authorized`;
+  }
+  if (code === 'auth/captcha-check-failed') {
+    return te
+      ? `${code} - భద్రతా తనిఖీ విఫలమైంది.`
+      : `${code} - reCAPTCHA failed`;
+  }
+  if (code === 'auth/invalid-app-credential') {
+    return te
+      ? `${code} - యాప్ ధృవీకరణ విఫలమైంది.`
+      : `${code} - App credential verification failed`;
+  }
+  if (code === 'auth/billing-not-enabled') {
+    return te
+      ? `${code} - ఫోన్ లాగిన్ కోసం బిల్లింగ్ ప్రారంభించబడలేదు.`
+      : `${code} - Billing is not enabled for Phone Auth`;
   }
   if (code === 'auth/too-many-requests' || code === 'auth/quota-exceeded') {
     return te
-      ? 'చాలాసార్లు ప్రయత్నించారు. కొంచెం సేపట్లో మళ్ళీ చూడండి.'
-      : 'Too many attempts. Please try again shortly.';
+      ? `${code} - చాలాసార్లు ప్రయత్నించారు. కొంచెం సేపట్లో మళ్ళీ చూడండి.`
+      : `${code} - Too many attempts. Please try again shortly.`;
   }
   if (code === 'auth/invalid-verification-code' || code === 'auth/code-expired') {
     return te
-      ? 'ఓటిపి తప్పు, మళ్ళీ ప్రయత్నించండి'
-      : 'Wrong OTP, try again';
-  }
-  if (code === 'auth/captcha-check-failed' || code === 'auth/invalid-app-credential') {
-    return te
-      ? 'భద్రతా తనిఖీ విఫలమైంది. మళ్ళీ ప్రయత్నించండి.'
-      : 'Verification check failed. Please try again.';
+      ? `${code} - ఓటిపి తప్పు లేదా గడువు ముగిసింది.`
+      : `${code} - Wrong or expired OTP`;
   }
   if (code === 'auth/invalid-phone-number') {
     return te
-      ? 'సరైన 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి'
-      : 'Enter valid 10 digit mobile number';
+      ? `${code} - సరైన 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి.`
+      : `${code} - Enter valid 10 digit mobile number`;
+  }
+  if (code === 'auth/network-request-failed') {
+    return te
+      ? `${code} - ఇంటర్నెట్ కనెక్షన్ విఫలమైంది.`
+      : `${code} - Network request failed`;
+  }
+  if (code === 'auth/internal-error') {
+    return te
+      ? `${code} - సర్వర్ లోపం జరిగింది.`
+      : `${code} - Firebase internal error`;
+  }
+  if (code === 'auth/missing-client-identifier') {
+    return te
+      ? `${code} - భద్రతా తనిఖీ గుర్తింపు అందలేదు.`
+      : `${code} - Missing client identifier`;
+  }
+
+  return rawMessage
+    ? `${code} - ${rawMessage}`
+    : te
+      ? `${code} - ఓటిపి పంపలేకపోయాము.`
+      : `${code} - Could not send OTP`;
+}
+
+function mapEmailAuthError(err: unknown, language: Language): string {
+  const errObj = err as { code?: string; message?: string } | null;
+  const code = String(errObj?.code || '').trim();
+  const te = language === 'te';
+
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return te ? 'తప్పు ఇమెయిల్ లేదా పాస్‌వర్డ్.' : 'Wrong email or password.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return te
+      ? 'ఈ ఇమెయిల్ ఇప్పటికే నమోదై ఉంది. దయచేసి లాగిన్ చేయండి.'
+      : 'Email already registered. Please login.';
+  }
+  if (code === 'auth/invalid-email') {
+    return te
+      ? 'సరైన ఇమెయిల్ చిరునామా నమోదు చేయండి.'
+      : 'Enter a valid email address.';
+  }
+  if (code === 'auth/weak-password') {
+    return te
+      ? 'పాస్‌వర్డ్ కనీసం 6 అక్షరాలు ఉండాలి.'
+      : 'Password must be at least 6 characters.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return te
+      ? 'ఇమెయిల్ లాగిన్ ఇంకా ప్రారంభించబడలేదు.'
+      : 'Email sign-in is not enabled yet.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return te
+      ? 'చాలాసార్లు ప్రయత్నించారు. కొంచెం సేపట్లో మళ్ళీ ప్రయత్నించండి.'
+      : 'Too many attempts. Please try again shortly.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return te
+      ? 'ఇంటర్నెట్ కనెక్షన్ విఫలమైంది. మళ్ళీ ప్రయత్నించండి.'
+      : 'Network error. Check internet and try again.';
   }
   return te
-    ? 'లాగిన్ కాలేదు. ఇంటర్నెట్ చూసి మళ్ళీ ప్రయత్నించండి.'
-    : 'Could not send OTP. Check internet and try again.';
+    ? 'లాగిన్ కాలేదు. దయచేసి మళ్ళీ ప్రయత్నించండి.'
+    : 'Authentication failed. Please try again.';
+}
+
+function isValidEmailFormat(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
 export function SplashLoginScreen({
@@ -94,6 +191,16 @@ export function SplashLoginScreen({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [legalModal, setLegalModal] = useState<'none' | 'terms' | 'privacy'>('none');
+
+  // Email & Password Auth state (password kept strictly in memory, never persisted)
+  const [fullName, setFullName] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [regMobile, setRegMobile] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [resetSuccessMsg, setResetSuccessMsg] = useState('');
 
   // Real Firebase Phone Auth 6-digit OTP state
   const [otpDigits, setOtpDigits] = useState<string[]>(['', '', '', '', '', '']);
@@ -143,39 +250,46 @@ export function SplashLoginScreen({
     };
   }, []);
 
-  const ensureVerifier = (): RecaptchaVerifier => {
-    if (recaptchaVerifierRef.current) {
-      return recaptchaVerifierRef.current;
-    }
-    const container = recaptchaContainerRef.current;
-    if (!container) {
-      throw new Error('Missing recaptcha container');
-    }
-    const verifier = new RecaptchaVerifier(auth, container, {
-      size: 'invisible',
-    });
-    recaptchaVerifierRef.current = verifier;
-    return verifier;
-  };
-
   const resetVerifier = () => {
     if (recaptchaVerifierRef.current) {
       try {
         recaptchaVerifierRef.current.clear();
       } catch {
-        // ignore
+        // ignore cleanup errors
       }
       recaptchaVerifierRef.current = null;
     }
+    if (recaptchaContainerRef.current) {
+      recaptchaContainerRef.current.innerHTML = '';
+    }
+  };
+
+  const createFreshVerifier = async (): Promise<RecaptchaVerifier> => {
+    resetVerifier();
+    const container = recaptchaContainerRef.current;
+    if (!container) {
+      throw Object.assign(new Error('Missing recaptcha container'), {
+        code: 'auth/captcha-check-failed',
+      });
+    }
+    const mountNode = document.createElement('div');
+    container.appendChild(mountNode);
+    const verifier = new RecaptchaVerifier(auth, mountNode, {
+      size: 'invisible',
+    });
+    recaptchaVerifierRef.current = verifier;
+    await verifier.render();
+    return verifier;
   };
 
   const sendSmsOtp = async () => {
-    const cleanMobile = mobile.replace(/\D/g, '');
+    const cleanMobile = mobile.replace(/\D/g, '').slice(-10);
+    const e164Phone = `+91${cleanMobile}`.replace(/\s+/g, '');
     setBusy(true);
     setError('');
     try {
-      const verifier = ensureVerifier();
-      const confirmation = await signInWithPhoneNumber(auth, `+91${cleanMobile}`, verifier);
+      const verifier = await createFreshVerifier();
+      const confirmation = await signInWithPhoneNumber(auth, e164Phone, verifier);
       confirmationRef.current = confirmation;
       setOtpDigits(['', '', '', '', '', '']);
       setResendTimer(30);
@@ -184,6 +298,13 @@ export function SplashLoginScreen({
         otpRefs.current[0]?.focus();
       }, 150);
     } catch (err) {
+      const errObj = err as { code?: string; message?: string } | null;
+      console.error('[Firebase Phone Auth - sendOTP Error]', {
+        code: errObj?.code || 'unknown-error',
+        message: errObj?.message || String(err),
+        phone: e164Phone,
+        error: err,
+      });
       resetVerifier();
       setError(mapPhoneAuthError(err, language));
     } finally {
@@ -336,14 +457,171 @@ export function SplashLoginScreen({
         });
       }, 450);
     } catch (err) {
-      const code = String((err as { code?: string })?.code || '');
+      const errObj = err as { code?: string; message?: string } | null;
+      const code = String(errObj?.code || 'unknown-error');
+      console.error('[Firebase Phone Auth - verifyOTP Error]', {
+        code,
+        message: errObj?.message || String(err),
+        error: err,
+      });
+      setError(mapPhoneAuthError(err, language));
       if (code === 'auth/invalid-verification-code' || code === 'auth/code-expired') {
-        setError(te ? 'ఓటిపి తప్పు, మళ్ళీ ప్రయత్నించండి' : 'Wrong OTP, try again');
         setOtpDigits(['', '', '', '', '', '']);
         window.setTimeout(() => otpRefs.current[0]?.focus(), 20);
-      } else {
-        setError(mapPhoneAuthError(err, language));
       }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearEmailSensitiveFields = () => {
+    setPasswordInput('');
+    setConfirmPasswordInput('');
+    setShowPassword(false);
+    setShowConfirmPassword(false);
+  };
+
+  const switchEmailStep = (next: LoginStep) => {
+    resetVerifier();
+    clearEmailSensitiveFields();
+    setError('');
+    setResetSuccessMsg('');
+    setStep(next);
+  };
+
+  const handleEmailLogin = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (busy) return;
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!isValidEmailFormat(cleanEmail)) {
+      setError(te ? 'సరైన ఇమెయిల్ చిరునామా నమోదు చేయండి.' : 'Enter a valid email address.');
+      return;
+    }
+    if (passwordInput.length < 6) {
+      setError(te ? 'పాస్‌వర్డ్ కనీసం 6 అక్షరాలు ఉండాలి.' : 'Password must be at least 6 characters.');
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    try {
+      const cred = await signInWithEmailAndPassword(auth, cleanEmail, passwordInput);
+      clearEmailSensitiveFields();
+      let savedName = cred.user.displayName || (te ? 'రైతు' : 'Farmer');
+      let savedMobile = '';
+      let savedVillage = '';
+      try {
+        const snap = await getDoc(doc(db, 'users', cred.user.uid, 'private', 'profile'));
+        if (snap.exists()) {
+          const data = snap.data();
+          if (typeof data.name === 'string' && data.name.trim()) savedName = data.name.trim();
+          if (typeof data.mobile === 'string' && data.mobile.trim()) savedMobile = data.mobile.trim();
+          if (typeof data.village === 'string' && data.village.trim()) savedVillage = data.village.trim();
+        }
+      } catch {
+        // profile will also hydrate from live listener once Home mounts
+      }
+      onComplete({
+        name: savedName,
+        email: cred.user.email || cleanEmail,
+        mobile: savedMobile,
+        village: savedVillage,
+        verifiedAt: getTodayISO(),
+      });
+    } catch (err) {
+      console.error('[Firebase Email Login Error]', err);
+      setError(mapEmailAuthError(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleEmailRegister = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (busy) return;
+    const cleanName = fullName.trim();
+    const cleanEmail = emailInput.trim().toLowerCase();
+    const cleanMobile = regMobile.replace(/\D/g, '').slice(0, 10);
+
+    if (cleanName.length < 2) {
+      setError(te ? 'దయచేసి మీ పూర్తి పేరు నమోదు చేయండి.' : 'Please enter your full name.');
+      return;
+    }
+    if (!isValidEmailFormat(cleanEmail)) {
+      setError(te ? 'సరైన ఇమెయిల్ చిరునామా నమోదు చేయండి.' : 'Enter a valid email address.');
+      return;
+    }
+    if (!/^[6-9]\d{9}$/.test(cleanMobile)) {
+      setError(
+        te
+          ? 'సరైన 10 అంకెల మొబైల్ నంబర్ నమోదు చేయండి.'
+          : 'Enter a valid 10 digit mobile number.'
+      );
+      return;
+    }
+    if (passwordInput.length < 6) {
+      setError(
+        te
+          ? 'పాస్‌వర్డ్ కనీసం 6 అక్షరాలు ఉండాలి.'
+          : 'Password must be at least 6 characters.'
+      );
+      return;
+    }
+    if (passwordInput !== confirmPasswordInput) {
+      setError(
+        te
+          ? 'పాస్‌వర్డ్ మరియు నిర్ధారణ పాస్‌వర్డ్ ఒకేలా లేవు.'
+          : 'Passwords do not match.'
+      );
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, passwordInput);
+      clearEmailSensitiveFields();
+      try {
+        await updateProfile(cred.user, { displayName: cleanName });
+      } catch {
+        // non-fatal; Firestore profile stores the name
+      }
+      onComplete({
+        name: cleanName,
+        email: cleanEmail,
+        mobile: cleanMobile,
+        verifiedAt: getTodayISO(),
+      });
+    } catch (err) {
+      console.error('[Firebase Email Register Error]', err);
+      setError(mapEmailAuthError(err, language));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgotPassword = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (busy) return;
+    const cleanEmail = emailInput.trim().toLowerCase();
+    if (!isValidEmailFormat(cleanEmail)) {
+      setError(te ? 'సరైన ఇమెయిల్ చిరునామా నమోదు చేయండి.' : 'Enter a valid email address.');
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    setResetSuccessMsg('');
+    try {
+      await sendPasswordResetEmail(auth, cleanEmail);
+      setResetSuccessMsg(
+        te
+          ? 'పాస్‌వర్డ్ రీసెట్ లింక్ మీ ఇమెయిల్‌కు పంపబడింది.'
+          : 'Password reset link sent to your email.'
+      );
+    } catch (err) {
+      console.error('[Firebase Password Reset Error]', err);
+      setError(mapEmailAuthError(err, language));
     } finally {
       setBusy(false);
     }
@@ -914,6 +1192,16 @@ export function SplashLoginScreen({
               <span className="h-[1px] flex-1 bg-[#E7E2D2]" />
             </div>
 
+            {/* White Outline Button: Login with Email */}
+            <button
+              type="button"
+              onClick={() => switchEmailStep('email-login')}
+              className="mb-3 flex min-h-[52px] w-full items-center justify-center gap-2.5 rounded-2xl border-[1.5px] border-[#0B4D2E] bg-white px-4 text-[16px] font-extrabold text-[#0B4D2E] transition-colors active:bg-[#F3F8F1]"
+            >
+              <Mail className="h-5 w-5 text-[#0B4D2E]" strokeWidth={2} />
+              <span>{te ? 'ఇమెయిల్‌తో లాగిన్' : 'Login with Email'}</span>
+            </button>
+
             {/* White Outline Button: Continue as Guest */}
             <button
               type="button"
@@ -1211,6 +1499,591 @@ export function SplashLoginScreen({
     );
   }
 
+  if (step === 'email-login' || step === 'email-register' || step === 'forgot-password') {
+    const handleEmailViewLanguage = (target: Language) => {
+      if (target === language) return;
+      if (onSetLanguage) {
+        onSetLanguage(target);
+      } else {
+        onToggleLanguage();
+      }
+      setError('');
+      setResetSuccessMsg('');
+    };
+
+    const handleEmailBack = () => {
+      if (step === 'email-login') {
+        switchEmailStep('details');
+      } else {
+        switchEmailStep('email-login');
+      }
+    };
+
+    return (
+      <div
+        className="relative flex min-h-[100dvh] w-full flex-col overflow-x-hidden overflow-y-auto bg-[#FFFDF0]"
+        style={{
+          paddingTop: 'env(safe-area-inset-top, 0px)',
+          paddingBottom: 'env(safe-area-inset-bottom, 0px)',
+        }}
+      >
+        {/* Decorative Top Background Blobs & Leaves */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 430 280"
+          className="pointer-events-none absolute top-0 left-1/2 h-[280px] w-full max-w-[430px] -translate-x-1/2"
+        >
+          <ellipse cx="165" cy="142" rx="95" ry="96" fill="#DDEBD2" fillOpacity="0.62" />
+          <ellipse cx="268" cy="158" rx="98" ry="86" fill="#FCEAD4" fillOpacity="0.72" />
+          {[0, 1, 2, 3, 4].map((col) =>
+            [0, 1, 2, 3].map((row) => (
+              <circle
+                key={`emd-${col}-${row}`}
+                cx={82 + col * 10}
+                cy={124 + row * 10}
+                r="1.8"
+                fill="#E6B980"
+                fillOpacity="0.5"
+              />
+            ))
+          )}
+          <g transform="translate(294, 78)">
+            <path d="M4 22 C2 8, 11 0, 22 2 C20 14, 14 22, 4 22 Z" fill="#86B948" />
+            <path
+              d="M4 22 C11 14, 16 8, 20 4"
+              fill="none"
+              stroke="#FFFDF0"
+              strokeWidth="1.1"
+              strokeLinecap="round"
+            />
+            <path
+              d="M1 19 C-7 12, -8 2, 0 -3 C7 4, 7 14, 1 19 Z"
+              fill="#6FA336"
+              fillOpacity="0.9"
+            />
+          </g>
+        </svg>
+
+        {/* Top Bar: Back Button + Language Selector Pill */}
+        <div className="relative z-20 flex w-full items-center justify-between px-4 pt-3">
+          <button
+            type="button"
+            onClick={handleEmailBack}
+            aria-label={te ? 'వెనుకకు వెళ్ళండి' : 'Go back'}
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#D4DEC9] bg-white/90 text-[#0B4D2E] shadow-[0_2px_10px_rgba(11,77,46,0.06)] active:scale-95"
+          >
+            <ChevronLeft className="h-5 w-5" strokeWidth={2.4} />
+          </button>
+
+          <div
+            role="group"
+            aria-label={te ? 'భాష ఎంపిక' : 'Language selector'}
+            className="inline-flex items-center rounded-full border border-[#D4DEC9] bg-white/85 p-0.5 shadow-[0_2px_10px_rgba(11,77,46,0.06)] backdrop-blur-xs"
+          >
+            <button
+              type="button"
+              onClick={() => handleEmailViewLanguage('en')}
+              aria-pressed={!te}
+              className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition-colors ${
+                !te ? 'bg-[#0B4D2E] text-white shadow-xs' : 'text-[#0B4D2E]'
+              }`}
+            >
+              {!te && <Globe className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />}
+              <span>{te ? 'ఆంగ్లం' : 'English'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleEmailViewLanguage('te')}
+              aria-pressed={te}
+              className={`inline-flex min-h-[30px] items-center gap-1.5 rounded-full px-3 text-[12px] font-bold transition-colors ${
+                te ? 'bg-[#0B4D2E] text-white shadow-xs' : 'text-[#0B4D2E]'
+              }`}
+            >
+              {te && <Globe className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />}
+              <span>{te ? 'తెలుగు' : 'Telugu'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Center Branding & Form Card */}
+        <div className="relative z-10 flex w-full flex-col items-center px-5 pt-2 pb-10">
+          {/* Circular Rooster Logo */}
+          <div className="relative flex h-[96px] w-[96px] items-center justify-center rounded-full bg-[#FFFDF0] shadow-[0_8px_24px_rgba(11,77,46,0.09)]">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 120 120"
+              className="pointer-events-none absolute inset-0 h-full w-full"
+            >
+              <defs>
+                <linearGradient id="kmEmailRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#65A30D" />
+                  <stop offset="55%" stopColor="#15803D" />
+                  <stop offset="100%" stopColor="#F97316" />
+                </linearGradient>
+              </defs>
+              <circle
+                cx="60"
+                cy="60"
+                r="57"
+                fill="#FFFDF6"
+                stroke="url(#kmEmailRingGrad)"
+                strokeWidth="2.2"
+              />
+              <circle
+                cx="60"
+                cy="60"
+                r="53"
+                fill="none"
+                stroke="#F97316"
+                strokeOpacity="0.4"
+                strokeWidth="1.1"
+                strokeDasharray="95 75"
+                strokeDashoffset="24"
+              />
+            </svg>
+            <div className="relative z-10 flex h-[86%] w-[86%] items-center justify-center overflow-hidden rounded-full bg-white p-2">
+              <img
+                src={ASSETS.logoEmblem}
+                alt="KodiMitra"
+                className="h-full w-full object-contain"
+              />
+            </div>
+          </div>
+
+          <p className="mt-2 text-[32px] font-extrabold leading-none tracking-tight">
+            <span className="text-[#0B4D2E]">Kodi</span>
+            <span className="text-[#F97316]">Mitra</span>
+          </p>
+
+          {/* Email Login Card */}
+          {step === 'email-login' && (
+            <form
+              onSubmit={handleEmailLogin}
+              noValidate
+              className="mt-4 w-full max-w-[390px] rounded-[28px] border border-[#EFEADA] bg-white/95 p-5 shadow-[0_14px_40px_rgba(11,77,46,0.09)]"
+            >
+              <h1 className="text-center text-[24px] font-extrabold tracking-tight text-[#0B4D2E]">
+                {te ? 'తిరిగి స్వాగతం' : 'Welcome Back'}
+              </h1>
+              <p className="mt-1 text-center text-[13px] font-medium text-[#556B5E]">
+                {te ? 'మీ ఇమెయిల్‌తో లాగిన్ చేయండి' : 'Login with your email'}
+              </p>
+
+              <div className="mt-5 space-y-3.5">
+                {/* Email */}
+                <div>
+                  <label
+                    htmlFor="km-login-email"
+                    className="mb-1.5 block text-[12px] font-bold text-[#0B4D2E]"
+                  >
+                    {te ? 'ఇమెయిల్' : 'Email'}
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-[#DCE4D5] bg-[#FBFCF9] px-3.5 focus-within:border-[#0B4D2E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0B4D2E]/10">
+                    <Mail className="h-4.5 w-4.5 shrink-0 text-[#556B5E]" strokeWidth={2} />
+                    <input
+                      id="km-login-email"
+                      type="email"
+                      autoComplete="email"
+                      value={emailInput}
+                      onChange={(e) => {
+                        setEmailInput(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder={te ? 'మీ ఇమెయిల్ నమోదు చేయండి' : 'Enter your email'}
+                      className="h-12 w-full bg-transparent text-[15px] font-semibold text-[#0B4D2E] outline-none placeholder:font-normal placeholder:text-[#9AA89F]"
+                    />
+                  </div>
+                </div>
+
+                {/* Password */}
+                <div>
+                  <label
+                    htmlFor="km-login-password"
+                    className="mb-1.5 block text-[12px] font-bold text-[#0B4D2E]"
+                  >
+                    {te ? 'పాస్‌వర్డ్' : 'Password'}
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-[#DCE4D5] bg-[#FBFCF9] px-3.5 focus-within:border-[#0B4D2E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0B4D2E]/10">
+                    <Lock className="h-4.5 w-4.5 shrink-0 text-[#556B5E]" strokeWidth={2} />
+                    <input
+                      id="km-login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="current-password"
+                      value={passwordInput}
+                      onChange={(e) => {
+                        setPasswordInput(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder={te ? 'మీ పాస్‌వర్డ్ నమోదు చేయండి' : 'Enter your password'}
+                      className="h-12 w-full bg-transparent text-[15px] font-semibold text-[#0B4D2E] outline-none placeholder:font-normal placeholder:text-[#9AA89F]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={
+                        showPassword
+                          ? te
+                            ? 'పాస్‌వర్డ్ దాచండి'
+                            : 'Hide password'
+                          : te
+                            ? 'పాస్‌వర్డ్ చూపించండి'
+                            : 'Show password'
+                      }
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#556B5E] active:bg-[#EEF2E9]"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4.5 w-4.5" strokeWidth={2} />
+                      ) : (
+                        <Eye className="h-4.5 w-4.5" strokeWidth={2} />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => switchEmailStep('forgot-password')}
+                  className="text-[13px] font-bold text-[#0B4D2E] underline-offset-2 hover:underline"
+                >
+                  {te ? 'పాస్‌వర్డ్ మర్చిపోయారా?' : 'Forgot Password?'}
+                </button>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-2xl border border-[#F5C2C7] bg-[#FFF5F5] px-3.5 py-2.5 text-[13px] font-semibold leading-snug text-[#B42318]"
+                >
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="mt-4 flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-5 text-[16px] font-extrabold text-white shadow-[0_8px_20px_rgba(249,115,22,0.28)] transition-transform active:scale-[0.985] disabled:opacity-70"
+              >
+                {busy && <Loader2 className="h-5 w-5 animate-spin" />}
+                <span>{te ? 'లాగిన్' : 'Login'}</span>
+              </button>
+
+              <p className="mt-4 text-center text-[13px] font-medium text-[#556B5E]">
+                {te ? 'కొత్త వినియోగదారు?' : 'New user?'}{' '}
+                <button
+                  type="button"
+                  onClick={() => switchEmailStep('email-register')}
+                  className="font-extrabold text-[#0B4D2E] underline-offset-2 hover:underline"
+                >
+                  {te ? 'ఖాతా సృష్టించండి' : 'Create Account'}
+                </button>
+              </p>
+            </form>
+          )}
+
+          {/* Create Account (Register) Card */}
+          {step === 'email-register' && (
+            <form
+              onSubmit={handleEmailRegister}
+              noValidate
+              className="mt-4 w-full max-w-[390px] rounded-[28px] border border-[#EFEADA] bg-white/95 p-5 shadow-[0_14px_40px_rgba(11,77,46,0.09)]"
+            >
+              <h1 className="text-center text-[24px] font-extrabold tracking-tight text-[#0B4D2E]">
+                {te ? 'ఖాతా సృష్టించండి' : 'Create Account'}
+              </h1>
+              <p className="mt-1 text-center text-[13px] font-medium text-[#556B5E]">
+                {te ? 'మీ ఇమెయిల్‌తో నమోదు చేసుకోండి' : 'Register with your email'}
+              </p>
+
+              <div className="mt-4 space-y-3">
+                {/* Full Name */}
+                <div>
+                  <label
+                    htmlFor="km-reg-name"
+                    className="mb-1 block text-[12px] font-bold text-[#0B4D2E]"
+                  >
+                    {te ? 'పూర్తి పేరు' : 'Full Name'}
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-[#DCE4D5] bg-[#FBFCF9] px-3.5 focus-within:border-[#0B4D2E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0B4D2E]/10">
+                    <User className="h-4.5 w-4.5 shrink-0 text-[#556B5E]" strokeWidth={2} />
+                    <input
+                      id="km-reg-name"
+                      type="text"
+                      autoComplete="name"
+                      value={fullName}
+                      onChange={(e) => {
+                        setFullName(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder={te ? 'మీ పూర్తి పేరు నమోదు చేయండి' : 'Enter your full name'}
+                      className="h-11 w-full bg-transparent text-[15px] font-semibold text-[#0B4D2E] outline-none placeholder:font-normal placeholder:text-[#9AA89F]"
+                    />
+                  </div>
+                </div>
+
+                {/* Email */}
+                <div>
+                  <label
+                    htmlFor="km-reg-email"
+                    className="mb-1 block text-[12px] font-bold text-[#0B4D2E]"
+                  >
+                    {te ? 'ఇమెయిల్' : 'Email'}
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-[#DCE4D5] bg-[#FBFCF9] px-3.5 focus-within:border-[#0B4D2E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0B4D2E]/10">
+                    <Mail className="h-4.5 w-4.5 shrink-0 text-[#556B5E]" strokeWidth={2} />
+                    <input
+                      id="km-reg-email"
+                      type="email"
+                      autoComplete="email"
+                      value={emailInput}
+                      onChange={(e) => {
+                        setEmailInput(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder={te ? 'మీ ఇమెయిల్ నమోదు చేయండి' : 'Enter your email'}
+                      className="h-11 w-full bg-transparent text-[15px] font-semibold text-[#0B4D2E] outline-none placeholder:font-normal placeholder:text-[#9AA89F]"
+                    />
+                  </div>
+                </div>
+
+                {/* Mobile Number with +91 fixed prefix */}
+                <div>
+                  <label
+                    htmlFor="km-reg-mobile"
+                    className="mb-1 block text-[12px] font-bold text-[#0B4D2E]"
+                  >
+                    {te ? 'మొబైల్ నంబర్' : 'Mobile Number'}
+                  </label>
+                  <div className="flex items-center gap-2 rounded-2xl border border-[#DCE4D5] bg-[#FBFCF9] px-3.5 focus-within:border-[#0B4D2E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0B4D2E]/10">
+                    <Phone className="h-4.5 w-4.5 shrink-0 text-[#556B5E]" strokeWidth={2} />
+                    <span className="shrink-0 border-r border-[#DCE4D5] pr-2 text-[15px] font-extrabold text-[#0B4D2E]">
+                      +91
+                    </span>
+                    <input
+                      id="km-reg-mobile"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel-national"
+                      maxLength={10}
+                      value={regMobile}
+                      onChange={(e) => {
+                        setRegMobile(e.target.value.replace(/\D/g, '').slice(0, 10));
+                        if (error) setError('');
+                      }}
+                      placeholder={te ? '10 అంకెల మొబైల్ నంబర్' : '10 digit mobile number'}
+                      className="h-11 w-full bg-transparent text-[15px] font-semibold text-[#0B4D2E] outline-none placeholder:font-normal placeholder:text-[#9AA89F]"
+                    />
+                  </div>
+                </div>
+
+                {/* Password */}
+                <div>
+                  <label
+                    htmlFor="km-reg-password"
+                    className="mb-1 block text-[12px] font-bold text-[#0B4D2E]"
+                  >
+                    {te ? 'పాస్‌వర్డ్' : 'Password'}
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-[#DCE4D5] bg-[#FBFCF9] px-3.5 focus-within:border-[#0B4D2E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0B4D2E]/10">
+                    <Lock className="h-4.5 w-4.5 shrink-0 text-[#556B5E]" strokeWidth={2} />
+                    <input
+                      id="km-reg-password"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={passwordInput}
+                      onChange={(e) => {
+                        setPasswordInput(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder={te ? 'కనీసం 6 అక్షరాలు' : 'Minimum 6 characters'}
+                      className="h-11 w-full bg-transparent text-[15px] font-semibold text-[#0B4D2E] outline-none placeholder:font-normal placeholder:text-[#9AA89F]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={
+                        showPassword
+                          ? te
+                            ? 'పాస్‌వర్డ్ దాచండి'
+                            : 'Hide password'
+                          : te
+                            ? 'పాస్‌వర్డ్ చూపించండి'
+                            : 'Show password'
+                      }
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#556B5E] active:bg-[#EEF2E9]"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4.5 w-4.5" strokeWidth={2} />
+                      ) : (
+                        <Eye className="h-4.5 w-4.5" strokeWidth={2} />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Confirm Password */}
+                <div>
+                  <label
+                    htmlFor="km-reg-confirm-password"
+                    className="mb-1 block text-[12px] font-bold text-[#0B4D2E]"
+                  >
+                    {te ? 'పాస్‌వర్డ్ నిర్ధారించండి' : 'Confirm Password'}
+                  </label>
+                  <div className="flex items-center gap-2.5 rounded-2xl border border-[#DCE4D5] bg-[#FBFCF9] px-3.5 focus-within:border-[#0B4D2E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0B4D2E]/10">
+                    <Lock className="h-4.5 w-4.5 shrink-0 text-[#556B5E]" strokeWidth={2} />
+                    <input
+                      id="km-reg-confirm-password"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      value={confirmPasswordInput}
+                      onChange={(e) => {
+                        setConfirmPasswordInput(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder={te ? 'పాస్‌వర్డ్ మళ్ళీ నమోదు చేయండి' : 'Re-enter password'}
+                      className="h-11 w-full bg-transparent text-[15px] font-semibold text-[#0B4D2E] outline-none placeholder:font-normal placeholder:text-[#9AA89F]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword((prev) => !prev)}
+                      aria-label={
+                        showConfirmPassword
+                          ? te
+                            ? 'పాస్‌వర్డ్ దాచండి'
+                            : 'Hide password'
+                          : te
+                            ? 'పాస్‌వర్డ్ చూపించండి'
+                            : 'Show password'
+                      }
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#556B5E] active:bg-[#EEF2E9]"
+                    >
+                      {showConfirmPassword ? (
+                        <EyeOff className="h-4.5 w-4.5" strokeWidth={2} />
+                      ) : (
+                        <Eye className="h-4.5 w-4.5" strokeWidth={2} />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-2xl border border-[#F5C2C7] bg-[#FFF5F5] px-3.5 py-2.5 text-[13px] font-semibold leading-snug text-[#B42318]"
+                >
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="mt-4 flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-5 text-[16px] font-extrabold text-white shadow-[0_8px_20px_rgba(249,115,22,0.28)] transition-transform active:scale-[0.985] disabled:opacity-70"
+              >
+                {busy && <Loader2 className="h-5 w-5 animate-spin" />}
+                <span>{te ? 'ఖాతా సృష్టించండి' : 'Create Account'}</span>
+              </button>
+
+              <p className="mt-4 text-center text-[13px] font-medium text-[#556B5E]">
+                {te ? 'ఇప్పటికే ఖాతా ఉందా?' : 'Already have an account?'}{' '}
+                <button
+                  type="button"
+                  onClick={() => switchEmailStep('email-login')}
+                  className="font-extrabold text-[#0B4D2E] underline-offset-2 hover:underline"
+                >
+                  {te ? 'లాగిన్' : 'Login'}
+                </button>
+              </p>
+            </form>
+          )}
+
+          {/* Forgot Password Card */}
+          {step === 'forgot-password' && (
+            <form
+              onSubmit={handleForgotPassword}
+              noValidate
+              className="mt-4 w-full max-w-[390px] rounded-[28px] border border-[#EFEADA] bg-white/95 p-5 shadow-[0_14px_40px_rgba(11,77,46,0.09)]"
+            >
+              <h1 className="text-center text-[24px] font-extrabold tracking-tight text-[#0B4D2E]">
+                {te ? 'పాస్‌వర్డ్ మర్చిపోయారా' : 'Forgot Password'}
+              </h1>
+              <p className="mt-1 text-center text-[13px] font-medium text-[#556B5E]">
+                {te
+                  ? 'రీసెట్ లింక్ కోసం మీ ఇమెయిల్ నమోదు చేయండి'
+                  : 'Enter your email to get a reset link'}
+              </p>
+
+              <div className="mt-5">
+                <label
+                  htmlFor="km-forgot-email"
+                  className="mb-1.5 block text-[12px] font-bold text-[#0B4D2E]"
+                >
+                  {te ? 'ఇమెయిల్' : 'Email'}
+                </label>
+                <div className="flex items-center gap-2.5 rounded-2xl border border-[#DCE4D5] bg-[#FBFCF9] px-3.5 focus-within:border-[#0B4D2E] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#0B4D2E]/10">
+                  <Mail className="h-4.5 w-4.5 shrink-0 text-[#556B5E]" strokeWidth={2} />
+                  <input
+                    id="km-forgot-email"
+                    type="email"
+                    autoComplete="email"
+                    value={emailInput}
+                    onChange={(e) => {
+                      setEmailInput(e.target.value);
+                      if (error) setError('');
+                      if (resetSuccessMsg) setResetSuccessMsg('');
+                    }}
+                    placeholder={te ? 'మీ ఇమెయిల్ నమోదు చేయండి' : 'Enter your email'}
+                    className="h-12 w-full bg-transparent text-[15px] font-semibold text-[#0B4D2E] outline-none placeholder:font-normal placeholder:text-[#9AA89F]"
+                  />
+                </div>
+              </div>
+
+              {error && (
+                <div
+                  role="alert"
+                  className="mt-3 rounded-2xl border border-[#F5C2C7] bg-[#FFF5F5] px-3.5 py-2.5 text-[13px] font-semibold leading-snug text-[#B42318]"
+                >
+                  {error}
+                </div>
+              )}
+
+              {resetSuccessMsg && (
+                <div
+                  role="status"
+                  className="mt-3 flex items-start gap-2 rounded-2xl border border-[#BCE3C5] bg-[#EFFAF1] px-3.5 py-2.5 text-[13px] font-semibold leading-snug text-[#0B4D2E]"
+                >
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#15803D]" strokeWidth={2.3} />
+                  <span>{resetSuccessMsg}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={busy}
+                className="mt-4 flex h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] px-5 text-[16px] font-extrabold text-white shadow-[0_8px_20px_rgba(249,115,22,0.28)] transition-transform active:scale-[0.985] disabled:opacity-70"
+              >
+                {busy && <Loader2 className="h-5 w-5 animate-spin" />}
+                <span>{te ? 'రీసెట్ లింక్ పంపండి' : 'Send Reset Link'}</span>
+              </button>
+
+              <p className="mt-4 text-center text-[13px] font-medium text-[#556B5E]">
+                <button
+                  type="button"
+                  onClick={() => switchEmailStep('email-login')}
+                  className="font-extrabold text-[#0B4D2E] underline-offset-2 hover:underline"
+                >
+                  {te ? 'లాగిన్‌కు తిరిగి వెళ్ళండి' : 'Back to Login'}
+                </button>
+              </p>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const handleOtpSelectLanguage = (target: Language) => {
     if (target === language) return;
     if (onSetLanguage) {
@@ -1222,6 +2095,7 @@ export function SplashLoginScreen({
   };
 
   const handleBackToLogin = () => {
+    resetVerifier();
     setStep('details');
     setOtpDigits(['', '', '', '', '', '']);
     setError('');

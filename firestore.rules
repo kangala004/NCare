@@ -26,7 +26,10 @@ service cloud.firestore {
         || ('phone_number' in request.auth.token && request.auth.token.phone_number != null)
         || (
           'firebase' in request.auth.token
-          && request.auth.token.firebase.sign_in_provider == 'phone'
+          && (
+            request.auth.token.firebase.sign_in_provider == 'phone'
+            || request.auth.token.firebase.sign_in_provider == 'password'
+          )
         )
       );
     }
@@ -53,7 +56,7 @@ service cloud.firestore {
     function isValidUserProfile(data) {
       return data.keys().hasAll(['name', 'language', 'updatedAt'])
         && data.keys().hasOnly([
-          'name', 'mobile', 'village', 'gpsLat', 'gpsLng',
+          'name', 'mobile', 'email', 'village', 'gpsLat', 'gpsLng',
           'language', 'feedPricePerKg', 'eggPriceEach', 'layingHensCount',
           'bookingWhatsAppNumber', 'isPremium', 'verifiedAt',
           'farmName', 'farmLocation', 'morningRemindTime', 'eveningRemindTime',
@@ -61,6 +64,7 @@ service cloud.firestore {
         ])
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && (!('mobile' in data) || (data.mobile is string && data.mobile.size() <= 15))
+        && (!('email' in data) || (data.email is string && data.email.size() <= 120))
         && (!('village' in data) || (data.village is string && data.village.size() <= 100))
         && (!('gpsLat' in data) || (data.gpsLat is number && data.gpsLat >= -90 && data.gpsLat <= 90))
         && (!('gpsLng' in data) || (data.gpsLng is number && data.gpsLng >= -180 && data.gpsLng <= 180))

@@ -1,9 +1,13 @@
 import { initializeApp } from 'firebase/app';
 import {
+  createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
   RecaptchaVerifier,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithPhoneNumber,
+  updateProfile,
   type ConfirmationResult,
 } from 'firebase/auth';
 import {
@@ -27,7 +31,15 @@ export const db = initializeFirestore(
 );
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-export { RecaptchaVerifier, signInWithPhoneNumber, type ConfirmationResult };
+export {
+  createUserWithEmailAndPassword,
+  RecaptchaVerifier,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPhoneNumber,
+  updateProfile,
+  type ConfirmationResult,
+};
 
 export enum OperationType {
   CREATE = 'create',
