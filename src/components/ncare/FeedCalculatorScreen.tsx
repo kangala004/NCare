@@ -103,7 +103,7 @@ export function NCareFeedCalculator({
         <img
           src={ASSETS.feedGrains}
           alt="Poultry feed grains"
-          className="h-12 w-14 shrink-0 rounded-xl border border-[#EAE0C8] object-cover"
+          className="h-12 w-14 shrink-0 rounded-xl border border-[#EAE0C8] object-cover object-bottom"
         />
       </div>
 

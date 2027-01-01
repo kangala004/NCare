@@ -161,6 +161,7 @@ export function PartnerRegisterScreen({
   const [submitting, setSubmitting] = useState(false);
   const [submittedAppId, setSubmittedAppId] = useState('');
   const [photoBusy, setPhotoBusy] = useState<string>('');
+  const [termsAccepted, setTermsAccepted] = useState(isEditing);
 
   // Load existing private license/cert photos when editing
   useEffect(() => {
@@ -330,6 +331,12 @@ export function PartnerRegisterScreen({
       if (!eggCapacity.trim() || Number(eggCapacity) <= 0) {
         next.eggCapacity = te ? 'సరైన గుడ్ల సామర్థ్యం నమోదు చేయండి.' : 'Enter valid egg capacity.';
       }
+    }
+
+    if (!termsAccepted) {
+      next.termsAccepted = te
+        ? 'దయచేసి 10% కమిషన్ నిబంధనలు & షరతులను అంగీకరించండి.'
+        : 'Please accept the Terms & Conditions including the 10% commission.';
     }
 
     setErrors(next);
@@ -1397,6 +1404,74 @@ export function PartnerRegisterScreen({
               ? 'మొదటి 3 నెలలు ఉచితం. ఉచిత ట్రయల్ తర్వాత ప్లాట్‌ఫారమ్ రుసుము వర్తిస్తుంది.'
               : 'First 3 months free. After free trial, platform fee applies.'}
           </div>
+
+          {/* Terms & Conditions — 10% Commission */}
+          <section className="space-y-2.5 rounded-[20px] border border-[#EAE0C8] bg-white p-4 shadow-xs">
+            <h2 className="text-sm font-extrabold text-[#0B4D2E]">
+              {te ? 'నిబంధనలు మరియు షరతులు (10% కమిషన్)' : 'Terms and Conditions (10% Commission)'}
+            </h2>
+            <ul className="list-disc space-y-1.5 pl-4 text-[11.5px] font-semibold leading-snug text-[#4B5C50]">
+              <li>
+                {te
+                  ? 'యాప్ ద్వారా వచ్చే ప్రతి నిర్ధారిత ఆన్‌లైన్ బుకింగ్ లేదా ఆర్డర్‌పై 10% ప్లాట్‌ఫారమ్ కమిషన్ వర్తిస్తుంది (మీకు 90% చెల్లించబడుతుంది).'
+                  : 'A 10% platform commission applies to every confirmed online booking or order through the app (you receive 90%).'}
+              </li>
+              <li>
+                {te
+                  ? 'ఉదాహరణ: ₹250 ఫీజు లేదా ఆర్డర్ అయితే ప్లాట్‌ఫారమ్ కమిషన్ ₹25, మీ ఆదాయం ₹225.'
+                  : 'Example: For a ₹250 fee or order, platform commission is ₹25 and your earnings are ₹225.'}
+              </li>
+              <li>
+                {te
+                  ? 'మీ వాటా మొత్తం అడ్మిన్ పరిశీలన తర్వాత మాన్యువల్‌గా చెల్లించి తేదీతో అప్‌డేట్ చేయబడుతుంది.'
+                  : 'Your share is settled manually by Admin after verification and marked complete with the date.'}
+              </li>
+              <li>
+                {te
+                  ? 'సరైన వివరాలు మరియు చెల్లుబాటు అయ్యే పత్రాలు సమర్పించాలి; అడ్మిన్ ఆమోదం తర్వాతే మీ జాబితా కనిపిస్తుంది.'
+                  : 'Genuine details and valid documents are required; your listing appears only after Admin approval.'}
+              </li>
+              <li>
+                {te
+                  ? 'నిర్ణీత సమయంలో సేవ లేదా సమాధానం ఇవ్వకపోతే రైతుకు రీఫండ్ ప్రక్రియ ప్రారంభించబడుతుంది.'
+                  : 'If a service or reply is not delivered within the promised time, a refund will be processed to the farmer.'}
+              </li>
+            </ul>
+
+            <label
+              className={`mt-2 flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 ${
+                errors.termsAccepted
+                  ? 'border-[#DC2626] bg-[#FEF2F2]'
+                  : termsAccepted
+                    ? 'border-[#16A34A] bg-[#F0FDF4]'
+                    : 'border-[#EAE0C8] bg-[#FFFDF0]'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={termsAccepted}
+                onChange={(e) => {
+                  setTermsAccepted(e.target.checked);
+                  if (e.target.checked && errors.termsAccepted) {
+                    setErrors((prev) => {
+                      const copy = { ...prev };
+                      delete copy.termsAccepted;
+                      return copy;
+                    });
+                  }
+                }}
+                className="mt-0.5 h-4.5 w-4.5 shrink-0 accent-[#0B4D2E]"
+              />
+              <span className="text-[11.5px] font-extrabold leading-snug text-[#0B4D2E]">
+                {te
+                  ? '10% ప్లాట్‌ఫారమ్ కమిషన్ మరియు పై నిబంధనలు, షరతులను నేను చదివి అంగీకరిస్తున్నాను.'
+                  : 'I have read and agree to the Terms and Conditions, including the 10% platform commission.'}
+              </span>
+            </label>
+            {errors.termsAccepted && (
+              <p className="text-[11px] font-bold text-[#DC2626]">{errors.termsAccepted}</p>
+            )}
+          </section>
 
           {submitError && (
             <div className="rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 text-xs font-extrabold text-[#B91C1C]">

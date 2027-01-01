@@ -279,17 +279,12 @@ function createOwnerListingsRouter() {
   });
   router.get("/owner-listings/mine", (req, res) => {
     const ownerKey = cleanText(req.query.ownerKey, 128);
-    const mobile = cleanIndianMobile(req.query.mobile);
-    if (!ownerKey && !isValidIndianMobile(mobile)) {
+    if (!ownerKey || !/^[a-zA-Z0-9_-]{6,128}$/.test(ownerKey)) {
       res.json({ listings: [] });
       return;
     }
     const db = readDb();
-    const mine = db.listings.filter((l) => {
-      if (ownerKey && l.ownerKey === ownerKey) return true;
-      if (isValidIndianMobile(mobile) && l.mobile === mobile) return true;
-      return false;
-    }).sort((a, b) => (b.updatedAt || b.submittedAt).localeCompare(a.updatedAt || a.submittedAt));
+    const mine = db.listings.filter((l) => l.ownerKey === ownerKey).sort((a, b) => (b.updatedAt || b.submittedAt).localeCompare(a.updatedAt || a.submittedAt));
     res.json({ listings: mine });
   });
   router.post("/owner-listings", (req, res) => {
@@ -335,8 +330,7 @@ function createOwnerListingsRouter() {
       return;
     }
     const existing = db.listings[idx];
-    const reqMobile = cleanIndianMobile(body.authMobile || body.mobile);
-    const authorized = ownerKey && existing.ownerKey === ownerKey || isValidIndianMobile(reqMobile) && existing.mobile === reqMobile;
+    const authorized = Boolean(ownerKey && existing.ownerKey === ownerKey);
     if (!authorized) {
       res.status(403).json({ error: "You can only edit your own listing." });
       return;
@@ -667,20 +661,49 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok" });
 });
 app.use("/api", createOwnerListingsRouter());
+var LIVE_MARKET_CACHE_TTL_MS = 30 * 60 * 1e3;
+var liveMarketCache = /* @__PURE__ */ new Map();
+function extractJsonObject(raw) {
+  const cleaned = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      try {
+        const parsed = JSON.parse(cleaned.slice(start, end + 1));
+        return parsed && typeof parsed === "object" ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+}
+function normalizePriceNumber(val) {
+  const n = typeof val === "number" ? val : Number(String(val ?? "").replace(/[^0-9.]/g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+function normalizeDelta(val) {
+  if (typeof val !== "string") return "";
+  return val.trim().slice(0, 16);
+}
 var LIVE_MARKET_SCHEMA = {
   type: "object",
   properties: {
     summaryTe: {
       type: "string",
-      description: "1 short Telugu sentence explaining typical regional poultry market rates in Telangana/AP."
+      description: "1 short pure Telugu sentence noting these are regional indicative poultry market benchmarks."
     },
     summaryEn: {
       type: "string",
-      description: "1 short English sentence explaining typical regional poultry market rates in Telangana/AP."
+      description: "1 short pure English sentence noting these are regional indicative poultry market benchmarks."
     },
     markets: {
       type: "array",
-      description: "List of 5 to 6 Telangana and Andhra Pradesh poultry market benchmark rows.",
+      description: "List of 5 to 6 Telangana and Andhra Pradesh poultry market rows.",
       items: {
         type: "object",
         properties: {
@@ -718,71 +741,106 @@ var LIVE_MARKET_SCHEMA = {
 };
 app.get("/api/live-market", async (req, res) => {
   try {
+    const regionRaw = typeof req.query.region === "string" ? req.query.region.toLowerCase() : "all";
+    const regionParam = regionRaw === "ts" || regionRaw === "ap" ? regionRaw : "all";
+    const forceRefresh = req.query.force === "1" || req.query.force === "true";
+    const cached = liveMarketCache.get(regionParam);
+    if (!forceRefresh && cached && cached.expiresAt > Date.now()) {
+      res.json(cached.payload);
+      return;
+    }
     if (!process.env.GEMINI_API_KEY) {
       res.status(503).json({
-        error: "AI \u0C2E\u0C3E\u0C30\u0C4D\u0C15\u0C46\u0C1F\u0C4D \u0C38\u0C47\u0C35\u0C15\u0C41 API \u0C15\u0C40 \u0C05\u0C02\u0C26\u0C41\u0C2C\u0C3E\u0C1F\u0C41\u0C32\u0C4B \u0C32\u0C47\u0C26\u0C41. Settings > Secrets \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F."
+        error: "Live market service key is not configured. Check Settings > Secrets."
       });
       return;
     }
-    const regionParam = typeof req.query.region === "string" ? req.query.region : "all";
-    const regionLabel = regionParam === "ts" ? "Telangana (Warangal, Hyderabad, Karimnagar, Khammam, Nizamabad)" : regionParam === "ap" ? "Andhra Pradesh (Vijayawada, Guntur, Visakhapatnam, Kurnool, Nellore)" : "Telangana & Andhra Pradesh (Warangal, Hyderabad, Karimnagar, Khammam, Vijayawada, Guntur)";
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      input: `Provide typical regional benchmark poultry market rates (in INR) for ${regionLabel}.
+    const regionLabel = regionParam === "ts" ? "Telangana (Hyderabad, Warangal, Karimnagar, Khammam, Nizamabad)" : regionParam === "ap" ? "Andhra Pradesh (Vijayawada, Guntur, Visakhapatnam, Kurnool, Nellore)" : "Telangana & Andhra Pradesh (Hyderabad, Warangal, Karimnagar, Vijayawada, Guntur, Visakhapatnam)";
+    const prompt = `Provide typical indicative regional benchmark poultry market rates (in INR) for ${regionLabel}.
 Include for each city:
-- cityTe (Telugu name) and cityEn (English name)
+- cityTe (pure Telugu city name) and cityEn (English city name)
 - state ("TS" or "AP")
-- eggPer100 (typical NECC wholesale rate per 100 eggs)
-- eggTray12 (typical retail/local pack of 12 eggs, around \u20B985\u2013\u20B9105)
-- naatuKodiPerKg (typical live native country chicken / \u0C28\u0C3E\u0C1F\u0C41 \u0C15\u0C4B\u0C21\u0C3F rate per kg, around \u20B9290\u2013\u20B9360)
-- broilerPerKg (typical broiler chicken per kg, around \u20B9180\u2013\u20B9240)
-- feedPerKg (typical poultry feed per kg, around \u20B934\u2013\u20B944)
-- eggDelta, chickenDelta, feedDelta (short strings like "+\u20B96", "+\u20B920", "-\u20B92")
+- eggPer100 (typical wholesale NECC rate per 100 eggs in INR, realistic range 500\u2013620)
+- eggTray12 (typical pack of 12 eggs, around 70\u201395)
+- naatuKodiPerKg (typical live native country chicken rate per kg in INR, range 290\u2013380)
+- broilerPerKg (typical live broiler chicken rate per kg in INR, range 170\u2013240)
+- feedPerKg (typical poultry feed rate per kg in INR, range 34\u201344)
+- eggDelta, chickenDelta, feedDelta (short change string like "+\u20B95", "-\u20B93", or "\u2014")
 - trend ("up" or "down")
-Clearly note in summaryTe and summaryEn that these are indicative regional benchmarks, not live exchange quotes.`,
-      generation_config: { thinking_level: "low" },
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: LIVE_MARKET_SCHEMA
-      },
-      store: false
-    });
+Clearly state in summaryTe (pure Telugu only) and summaryEn (pure English only) that these are indicative regional benchmark rates, not live exchange quotes.`;
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15e3);
+    let interaction;
+    try {
+      interaction = await ai.interactions.create(
+        {
+          model: "gemini-3.5-flash-lite",
+          input: prompt,
+          generation_config: { thinking_level: "minimal" },
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: LIVE_MARKET_SCHEMA
+          },
+          store: false
+        },
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
     const rawText = interaction.output_text?.trim() || "";
     if (!rawText) {
-      throw new Error("Empty response received from market benchmark service");
+      throw new Error("Empty response received from market service");
     }
-    const parsed = JSON.parse(rawText);
-    const markets = Array.isArray(parsed.markets) ? parsed.markets.filter((m) => Boolean(m && typeof m === "object")).map((m) => ({
-      cityTe: typeof m.cityTe === "string" ? m.cityTe : String(m.cityEn ?? "\u0C2E\u0C3E\u0C30\u0C4D\u0C15\u0C46\u0C1F\u0C4D"),
-      cityEn: typeof m.cityEn === "string" ? m.cityEn : String(m.cityTe ?? "Market"),
-      state: m.state === "AP" ? "AP" : "TS",
-      eggPer100: Number(m.eggPer100) || 0,
-      eggTray12: Number(m.eggTray12) || 0,
-      naatuKodiPerKg: Number(m.naatuKodiPerKg) || 0,
-      broilerPerKg: Number(m.broilerPerKg) || 0,
-      feedPerKg: Number(m.feedPerKg) || 0,
-      eggDelta: typeof m.eggDelta === "string" ? m.eggDelta : "",
-      chickenDelta: typeof m.chickenDelta === "string" ? m.chickenDelta : "",
-      feedDelta: typeof m.feedDelta === "string" ? m.feedDelta : "",
-      trend: m.trend === "down" ? "down" : "up"
-    })) : [];
-    res.json({
+    const parsed = extractJsonObject(rawText);
+    if (!parsed) {
+      throw new Error("Could not parse market JSON response");
+    }
+    const markets = Array.isArray(parsed.markets) ? parsed.markets.filter((m) => Boolean(m && typeof m === "object")).map((m) => {
+      const eggPer100 = normalizePriceNumber(m.eggPer100);
+      const rawTray = normalizePriceNumber(m.eggTray12);
+      const eggTray12 = rawTray > 0 ? rawTray : eggPer100 > 0 ? Math.round(eggPer100 / 100 * 12) : 0;
+      return {
+        cityTe: typeof m.cityTe === "string" && m.cityTe.trim() ? m.cityTe.trim() : String(m.cityEn ?? "\u0C2E\u0C3E\u0C30\u0C4D\u0C15\u0C46\u0C1F\u0C4D"),
+        cityEn: typeof m.cityEn === "string" && m.cityEn.trim() ? m.cityEn.trim() : String(m.cityTe ?? "Market"),
+        state: m.state === "AP" ? "AP" : "TS",
+        eggPer100,
+        eggTray12,
+        naatuKodiPerKg: normalizePriceNumber(m.naatuKodiPerKg),
+        broilerPerKg: normalizePriceNumber(m.broilerPerKg),
+        feedPerKg: normalizePriceNumber(m.feedPerKg),
+        eggDelta: normalizeDelta(m.eggDelta),
+        chickenDelta: normalizeDelta(m.chickenDelta),
+        feedDelta: normalizeDelta(m.feedDelta),
+        trend: m.trend === "down" ? "down" : "up"
+      };
+    }).filter((m) => m.eggPer100 > 0 || m.naatuKodiPerKg > 0 || m.broilerPerKg > 0 || m.feedPerKg > 0) : [];
+    if (markets.length === 0) {
+      throw new Error("No market rate rows returned");
+    }
+    const payload = {
       updatedAt: (/* @__PURE__ */ new Date()).toISOString(),
       region: regionParam,
       isEstimate: true,
-      summaryTe: typeof parsed.summaryTe === "string" ? parsed.summaryTe : "",
-      summaryEn: typeof parsed.summaryEn === "string" ? parsed.summaryEn : "",
+      summaryTe: typeof parsed.summaryTe === "string" ? parsed.summaryTe.trim() : "",
+      summaryEn: typeof parsed.summaryEn === "string" ? parsed.summaryEn.trim() : "",
       markets,
       sources: []
+    };
+    liveMarketCache.set(regionParam, {
+      expiresAt: Date.now() + LIVE_MARKET_CACHE_TTL_MS,
+      payload
     });
+    res.json(payload);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const isAbort = err instanceof Error && err.name === "AbortError" || message.toLowerCase().includes("abort");
     console.error("Live market fetch error:", message);
     const isRateLimit = message.includes("429") || message.includes("RESOURCE_EXHAUSTED");
     const isAuthError = message.includes("401") || message.includes("403") || message.includes("API_KEY_INVALID");
-    res.status(isRateLimit ? 429 : isAuthError ? 403 : 500).json({
-      error: isRateLimit ? "\u0C2A\u0C4D\u0C30\u0C38\u0C4D\u0C24\u0C41\u0C24\u0C02 \u0C0E\u0C15\u0C4D\u0C15\u0C41\u0C35 \u0C05\u0C2D\u0C4D\u0C2F\u0C30\u0C4D\u0C25\u0C28\u0C32\u0C41 \u0C35\u0C38\u0C4D\u0C24\u0C41\u0C28\u0C4D\u0C28\u0C3E\u0C2F\u0C3F. \u0C15\u0C4A\u0C26\u0C4D\u0C26\u0C3F\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : isAuthError ? "API \u0C15\u0C40 \u0C38\u0C2E\u0C38\u0C4D\u0C2F \u0C09\u0C02\u0C26\u0C3F. Settings > Secrets \u0C32\u0C4B API \u0C15\u0C40\u0C28\u0C3F \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F." : "\u0C2E\u0C3E\u0C30\u0C4D\u0C15\u0C46\u0C1F\u0C4D \u0C27\u0C30\u0C32\u0C41 \u0C2A\u0C4A\u0C02\u0C26\u0C32\u0C47\u0C15\u0C2A\u0C4B\u0C2F\u0C3E\u0C2E\u0C41. \u0C26\u0C2F\u0C1A\u0C47\u0C38\u0C3F \u0C07\u0C02\u0C1F\u0C30\u0C4D\u0C28\u0C46\u0C1F\u0C4D \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C38\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.",
+    res.status(isAbort ? 504 : isRateLimit ? 429 : isAuthError ? 403 : 500).json({
+      error: isAbort ? "\u0C2E\u0C3E\u0C30\u0C4D\u0C15\u0C46\u0C1F\u0C4D \u0C27\u0C30\u0C32 \u0C32\u0C4B\u0C21\u0C4D \u0C38\u0C2E\u0C2F\u0C02 \u0C2E\u0C41\u0C17\u0C3F\u0C38\u0C3F\u0C02\u0C26\u0C3F. \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : isRateLimit ? "\u0C2A\u0C4D\u0C30\u0C38\u0C4D\u0C24\u0C41\u0C24\u0C02 \u0C0E\u0C15\u0C4D\u0C15\u0C41\u0C35 \u0C05\u0C2D\u0C4D\u0C2F\u0C30\u0C4D\u0C25\u0C28\u0C32\u0C41 \u0C35\u0C38\u0C4D\u0C24\u0C41\u0C28\u0C4D\u0C28\u0C3E\u0C2F\u0C3F. \u0C15\u0C4A\u0C26\u0C4D\u0C26\u0C3F\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : isAuthError ? "API \u0C15\u0C40 \u0C38\u0C2E\u0C38\u0C4D\u0C2F \u0C09\u0C02\u0C26\u0C3F. Settings > Secrets \u0C32\u0C4B API \u0C15\u0C40\u0C28\u0C3F \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F." : "\u0C2E\u0C3E\u0C30\u0C4D\u0C15\u0C46\u0C1F\u0C4D \u0C27\u0C30\u0C32\u0C41 \u0C2A\u0C4A\u0C02\u0C26\u0C32\u0C47\u0C15\u0C2A\u0C4B\u0C2F\u0C3E\u0C2E\u0C41. \u0C26\u0C2F\u0C1A\u0C47\u0C38\u0C3F \u0C07\u0C02\u0C1F\u0C30\u0C4D\u0C28\u0C46\u0C1F\u0C4D \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C38\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.",
       details: message
     });
   }
@@ -838,20 +896,30 @@ Additional strict rules:
       });
     }
     input.push({ type: "text", text: promptText });
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      input,
-      system_instruction: systemInstruction,
-      store: false,
-      generation_config: {
-        thinking_level: "low"
-      },
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: RESPONSE_SCHEMA
-      }
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35e3);
+    let interaction;
+    try {
+      interaction = await ai.interactions.create(
+        {
+          model: "gemini-helium",
+          input,
+          system_instruction: systemInstruction,
+          store: false,
+          generation_config: {
+            thinking_level: "low"
+          },
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: RESPONSE_SCHEMA
+          }
+        },
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
     const rawText = interaction.output_text?.trim();
     if (!rawText) {
       throw new Error("Empty response received from Gemini");
@@ -873,11 +941,12 @@ Additional strict rules:
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const isAbort = err instanceof Error && err.name === "AbortError" || message.toLowerCase().includes("abort");
     console.error("Symptom check error:", message);
     const isRateLimit = message.includes("429") || message.includes("RESOURCE_EXHAUSTED");
     const isAuthError = message.includes("401") || message.includes("403") || message.includes("API_KEY_INVALID");
-    res.status(isRateLimit ? 429 : isAuthError ? 403 : 500).json({
-      error: isRateLimit ? "\u0C2A\u0C4D\u0C30\u0C38\u0C4D\u0C24\u0C41\u0C24\u0C02 \u0C0E\u0C15\u0C4D\u0C15\u0C41\u0C35 \u0C05\u0C2D\u0C4D\u0C2F\u0C30\u0C4D\u0C25\u0C28\u0C32\u0C41 \u0C35\u0C38\u0C4D\u0C24\u0C41\u0C28\u0C4D\u0C28\u0C3E\u0C2F\u0C3F. \u0C15\u0C4A\u0C26\u0C4D\u0C26\u0C3F\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : isAuthError ? "API \u0C15\u0C40 \u0C38\u0C2E\u0C38\u0C4D\u0C2F \u0C09\u0C02\u0C26\u0C3F. Settings > Secrets \u0C32\u0C4B API \u0C15\u0C40\u0C28\u0C3F \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F." : "\u0C38\u0C2E\u0C3E\u0C1A\u0C3E\u0C30\u0C02 \u0C35\u0C3F\u0C36\u0C4D\u0C32\u0C47\u0C37\u0C3F\u0C02\u0C1A\u0C32\u0C47\u0C15\u0C2A\u0C4B\u0C2F\u0C3E\u0C2E\u0C41. \u0C26\u0C2F\u0C1A\u0C47\u0C38\u0C3F \u0C07\u0C02\u0C1F\u0C30\u0C4D\u0C28\u0C46\u0C1F\u0C4D \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C38\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.",
+    res.status(isAbort ? 504 : isRateLimit ? 429 : isAuthError ? 403 : 500).json({
+      error: isAbort ? "\u0C35\u0C3F\u0C36\u0C4D\u0C32\u0C47\u0C37\u0C23\u0C15\u0C41 \u0C38\u0C2E\u0C2F\u0C02 \u0C0E\u0C15\u0C4D\u0C15\u0C41\u0C35\u0C17\u0C3E \u0C2A\u0C21\u0C41\u0C24\u0C4B\u0C02\u0C26\u0C3F. \u0C26\u0C2F\u0C1A\u0C47\u0C38\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : isRateLimit ? "\u0C2A\u0C4D\u0C30\u0C38\u0C4D\u0C24\u0C41\u0C24\u0C02 \u0C0E\u0C15\u0C4D\u0C15\u0C41\u0C35 \u0C05\u0C2D\u0C4D\u0C2F\u0C30\u0C4D\u0C25\u0C28\u0C32\u0C41 \u0C35\u0C38\u0C4D\u0C24\u0C41\u0C28\u0C4D\u0C28\u0C3E\u0C2F\u0C3F. \u0C15\u0C4A\u0C26\u0C4D\u0C26\u0C3F\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : isAuthError ? "API \u0C15\u0C40 \u0C38\u0C2E\u0C38\u0C4D\u0C2F \u0C09\u0C02\u0C26\u0C3F. Settings > Secrets \u0C32\u0C4B API \u0C15\u0C40\u0C28\u0C3F \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F." : "\u0C38\u0C2E\u0C3E\u0C1A\u0C3E\u0C30\u0C02 \u0C35\u0C3F\u0C36\u0C4D\u0C32\u0C47\u0C37\u0C3F\u0C02\u0C1A\u0C32\u0C47\u0C15\u0C2A\u0C4B\u0C2F\u0C3E\u0C2E\u0C41. \u0C26\u0C2F\u0C1A\u0C47\u0C38\u0C3F \u0C07\u0C02\u0C1F\u0C30\u0C4D\u0C28\u0C46\u0C1F\u0C4D \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C38\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F.",
       details: message
     });
   }
@@ -1074,21 +1143,31 @@ STRICT SAFETY RULES:
       `Additional farmer notes / voice input: ${symptomNotes || "None"}.`,
       "Examine the attached image carefully together with the reported symptoms and return structured JSON matching the schema."
     ];
-    const interaction = await ai.interactions.create({
-      model: "gemini-helium",
-      input: [
-        { type: "image", mime_type: safeMimeType, data: imageBase64 },
-        { type: "text", text: promptLines.join("\n") }
-      ],
-      system_instruction: systemInstruction,
-      store: false,
-      generation_config: { thinking_level: "low" },
-      response_format: {
-        type: "text",
-        mime_type: "application/json",
-        schema: AI_SCAN_SCHEMA
-      }
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35e3);
+    let interaction;
+    try {
+      interaction = await ai.interactions.create(
+        {
+          model: "gemini-helium",
+          input: [
+            { type: "image", mime_type: safeMimeType, data: imageBase64 },
+            { type: "text", text: promptLines.join("\n") }
+          ],
+          system_instruction: systemInstruction,
+          store: false,
+          generation_config: { thinking_level: "low" },
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: AI_SCAN_SCHEMA
+          }
+        },
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
     const rawText = interaction.output_text?.trim();
     if (!rawText) throw new Error("Empty AI scan response");
     const parsed = JSON.parse(rawText);
@@ -1160,12 +1239,13 @@ STRICT SAFETY RULES:
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
+    const isAbort = err instanceof Error && err.name === "AbortError" || message.toLowerCase().includes("abort");
     console.error("AI scan error:", message);
     const isRateLimit = message.includes("429") || message.includes("RESOURCE_EXHAUSTED");
     const isAuthError = message.includes("401") || message.includes("403") || message.includes("API_KEY_INVALID");
     const isTe = req.body?.language !== "en";
-    res.status(isRateLimit ? 429 : isAuthError ? 403 : 500).json({
-      error: isRateLimit ? isTe ? "\u0C2A\u0C4D\u0C30\u0C38\u0C4D\u0C24\u0C41\u0C24\u0C02 \u0C0E\u0C15\u0C4D\u0C15\u0C41\u0C35 \u0C05\u0C2D\u0C4D\u0C2F\u0C30\u0C4D\u0C25\u0C28\u0C32\u0C41 \u0C35\u0C38\u0C4D\u0C24\u0C41\u0C28\u0C4D\u0C28\u0C3E\u0C2F\u0C3F. \u0C15\u0C4A\u0C26\u0C4D\u0C26\u0C3F\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : "Too many requests right now. Please wait a moment and try again." : isAuthError ? isTe ? "API \u0C15\u0C40 \u0C38\u0C2E\u0C38\u0C4D\u0C2F \u0C09\u0C02\u0C26\u0C3F. Settings > Secrets \u0C32\u0C4B \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F." : "API key issue. Please check Settings > Secrets." : isTe ? "\u0C38\u0C4D\u0C15\u0C3E\u0C28\u0C4D \u0C35\u0C3F\u0C36\u0C4D\u0C32\u0C47\u0C37\u0C23 \u0C2A\u0C42\u0C30\u0C4D\u0C24\u0C3F \u0C15\u0C3E\u0C32\u0C47\u0C26\u0C41. \u0C07\u0C02\u0C1F\u0C30\u0C4D\u0C28\u0C46\u0C1F\u0C4D \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C38\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : "Could not complete AI scan. Please check internet and try again."
+    res.status(isAbort ? 504 : isRateLimit ? 429 : isAuthError ? 403 : 500).json({
+      error: isAbort ? isTe ? "\u0C38\u0C4D\u0C15\u0C3E\u0C28\u0C4D \u0C38\u0C2E\u0C2F\u0C02 \u0C2E\u0C41\u0C17\u0C3F\u0C38\u0C3F\u0C02\u0C26\u0C3F. \u0C26\u0C2F\u0C1A\u0C47\u0C38\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : "AI scan timed out. Please try again." : isRateLimit ? isTe ? "\u0C2A\u0C4D\u0C30\u0C38\u0C4D\u0C24\u0C41\u0C24\u0C02 \u0C0E\u0C15\u0C4D\u0C15\u0C41\u0C35 \u0C05\u0C2D\u0C4D\u0C2F\u0C30\u0C4D\u0C25\u0C28\u0C32\u0C41 \u0C35\u0C38\u0C4D\u0C24\u0C41\u0C28\u0C4D\u0C28\u0C3E\u0C2F\u0C3F. \u0C15\u0C4A\u0C26\u0C4D\u0C26\u0C3F\u0C38\u0C47\u0C2A\u0C41 \u0C06\u0C17\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : "Too many requests right now. Please wait a moment and try again." : isAuthError ? isTe ? "API \u0C15\u0C40 \u0C38\u0C2E\u0C38\u0C4D\u0C2F \u0C09\u0C02\u0C26\u0C3F. Settings > Secrets \u0C32\u0C4B \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C2F\u0C02\u0C21\u0C3F." : "API key issue. Please check Settings > Secrets." : isTe ? "\u0C38\u0C4D\u0C15\u0C3E\u0C28\u0C4D \u0C35\u0C3F\u0C36\u0C4D\u0C32\u0C47\u0C37\u0C23 \u0C2A\u0C42\u0C30\u0C4D\u0C24\u0C3F \u0C15\u0C3E\u0C32\u0C47\u0C26\u0C41. \u0C07\u0C02\u0C1F\u0C30\u0C4D\u0C28\u0C46\u0C1F\u0C4D \u0C24\u0C28\u0C3F\u0C16\u0C40 \u0C1A\u0C47\u0C38\u0C3F \u0C2E\u0C33\u0C4D\u0C32\u0C40 \u0C2A\u0C4D\u0C30\u0C2F\u0C24\u0C4D\u0C28\u0C3F\u0C02\u0C1A\u0C02\u0C21\u0C3F." : "Could not complete AI scan. Please check internet and try again."
     });
   }
 });

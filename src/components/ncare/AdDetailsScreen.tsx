@@ -39,6 +39,7 @@ interface AdDetailsScreenProps {
   sellerRatings?: SellerRating[];
   onRateSeller?: (sellerUid: string, rating: number, comment: string) => void;
   onToggleSave?: () => void;
+  onToggleSold?: (adId: string) => void;
   onReport?: () => void;
   onBack: () => void;
 }
@@ -53,9 +54,13 @@ export function AdDetailsScreen({
   sellerRatings = [],
   onRateSeller,
   onToggleSave,
+  onToggleSold,
   onReport,
   onBack,
 }: AdDetailsScreenProps) {
+  const isOwner = Boolean(
+    ad.isMine || (currentUid && ad.ownerUid && ad.ownerUid === currentUid)
+  );
   const te = language === 'te';
   const [photoIdx, setPhotoIdx] = useState(0);
   const [shareNote, setShareNote] = useState('');
@@ -219,9 +224,9 @@ export function AdDetailsScreen({
 
         {/* SOLD Banner if viewed after sold */}
         {ad.status === 'sold' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/35">
+          <div className="absolute inset-0 flex items-center justify-center bg-black/40">
             <span className="-rotate-12 rounded-xl border-2 border-white bg-[#DC2626] px-6 py-2 text-xl font-extrabold tracking-widest text-white shadow-lg">
-              SOLD
+              {te ? 'అమ్ముడైంది' : 'SOLD'}
             </span>
           </div>
         )}
@@ -650,23 +655,50 @@ export function AdDetailsScreen({
       </div>
 
       {/* Bottom Fixed Action Buttons above Bottom Navigation */}
-      <div className="fixed bottom-[74px] left-1/2 z-30 grid w-full max-w-[430px] -translate-x-1/2 grid-cols-2 gap-2.5 border-t border-[#EAE0C8] bg-[#FFFBF0]/95 px-3.5 py-2.5 backdrop-blur-md">
-        <a
-          href={buildTelUrl(ad.ownerPhone)}
-          className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[13.5px] font-extrabold text-white shadow-sm"
-        >
-          <Phone className="h-4.5 w-4.5" />
-          <span>{te ? 'కాల్ చేయి' : 'Call'}</span>
-        </a>
-        <a
-          href={buildWhatsAppUrl(ad)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[13.5px] font-extrabold text-white shadow-sm"
-        >
-          <MessageCircle className="h-4.5 w-4.5" />
-          <span>{te ? 'వాట్సాప్' : 'WhatsApp'}</span>
-        </a>
+      <div className="fixed bottom-[74px] left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-[#FFFBF0]/95 px-3.5 py-2.5 backdrop-blur-md">
+        {ad.status === 'sold' ? (
+          <div className="flex items-center gap-2">
+            <div className="flex min-h-[48px] flex-1 items-center justify-center rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 text-center text-[13px] font-extrabold text-[#B91C1C]">
+              {te ? 'అమ్ముడైంది — ఈ ప్రకటన ముగిసింది' : 'SOLD — No longer available'}
+            </div>
+            {isOwner && onToggleSold && (
+              <button
+                type="button"
+                onClick={() => onToggleSold(ad.id)}
+                className="min-h-[48px] shrink-0 rounded-2xl bg-[#14532D] px-3.5 text-[12px] font-extrabold text-white shadow-sm"
+              >
+                {te ? 'యాక్టివ్ చేయండి' : 'Mark Active'}
+              </button>
+            )}
+          </div>
+        ) : isOwner && onToggleSold ? (
+          <button
+            type="button"
+            onClick={() => onToggleSold(ad.id)}
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#DC2626] text-[13.5px] font-extrabold text-white shadow-sm"
+          >
+            <span>{te ? 'అమ్ముడైందిగా మార్చండి' : 'Mark as Sold'}</span>
+          </button>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5">
+            <a
+              href={buildTelUrl(ad.ownerPhone)}
+              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[13.5px] font-extrabold text-white shadow-sm"
+            >
+              <Phone className="h-4.5 w-4.5" />
+              <span>{te ? 'కాల్ చేయి' : 'Call'}</span>
+            </a>
+            <a
+              href={buildWhatsAppUrl(ad)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[13.5px] font-extrabold text-white shadow-sm"
+            >
+              <MessageCircle className="h-4.5 w-4.5" />
+              <span>{te ? 'వాట్సాప్' : 'WhatsApp'}</span>
+            </a>
+          </div>
+        )}
       </div>
     </div>
   );

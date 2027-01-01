@@ -44,24 +44,37 @@ function AdPinMarker({
   if (!coords) return null;
 
   const unit = formatPriceUnit(ad.priceUnit);
+  const isSold = ad.status === 'sold';
+  const displayTitle = te ? ad.titleTe || ad.titleEn : ad.titleEn || ad.titleTe;
+  const soldLabel = te ? 'అమ్ముడైంది' : 'SOLD';
 
   return (
     <>
       <AdvancedMarker
         ref={markerRef}
         position={coords}
-        title={`${ad.titleTe} - ${ad.village}`}
+        title={`${displayTitle} - ${ad.village}${isSold ? ` (${soldLabel})` : ''}`}
         onClick={() => onSelect(ad.id)}
       >
         <div
           className={`flex items-center gap-1 rounded-full border-2 border-white px-2.5 py-1 text-[11px] font-extrabold shadow-md transition-transform ${
             selected
-              ? 'scale-110 bg-[#FF7A00] text-white'
-              : 'bg-[#14532D] text-white'
+              ? isSold
+                ? 'scale-110 bg-[#991B1B] text-white'
+                : 'scale-110 bg-[#FF7A00] text-white'
+              : isSold
+                ? 'bg-[#DC2626]/90 text-white'
+                : 'bg-[#14532D] text-white'
           }`}
         >
-          <span aria-hidden="true">{singleMode ? '🐓' : '📍'}</span>
-          <span>₹{ad.price.toLocaleString('en-IN')}</span>
+          {isSold ? (
+            <span className="text-[9.5px] tracking-wide">{soldLabel}</span>
+          ) : (
+            <>
+              <span aria-hidden="true">{singleMode ? '🐓' : '📍'}</span>
+              <span>₹{ad.price.toLocaleString('en-IN')}</span>
+            </>
+          )}
         </div>
       </AdvancedMarker>
 
@@ -70,25 +83,41 @@ function AdPinMarker({
           <div className="space-y-1.5 text-left">
             <div className="flex items-start gap-2">
               {ad.photos[0] && (
-                <img
-                  src={ad.photos[0]}
-                  alt={ad.titleTe}
-                  className="h-12 w-12 shrink-0 rounded-lg object-cover"
-                />
+                <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg">
+                  <img
+                    src={ad.photos[0]}
+                    alt={displayTitle}
+                    className={`h-full w-full object-cover ${isSold ? 'grayscale-[45%] opacity-80' : ''}`}
+                  />
+                  {isSold && (
+                    <span className="absolute inset-x-0 bottom-0 bg-[#DC2626]/95 py-0.5 text-center text-[8px] font-extrabold text-white">
+                      {soldLabel}
+                    </span>
+                  )}
+                </div>
               )}
               <div className="min-w-0 leading-tight">
+                {isSold && !ad.photos[0] && (
+                  <span className="mb-0.5 inline-block rounded bg-[#DC2626] px-1.5 py-0.5 text-[8.5px] font-extrabold text-white">
+                    {soldLabel}
+                  </span>
+                )}
                 <p className="truncate text-[12px] font-extrabold text-[#14532D]">
-                  {ad.titleTe}
+                  {displayTitle}
                 </p>
                 {ad.pandemType && (
                   <p className="truncate text-[10px] font-extrabold text-[#92400E]">
                     🐓 {ad.pandemType}
                   </p>
                 )}
-                <p className="mt-0.5 text-[12px] font-extrabold text-[#FF7A00]">
+                <p
+                  className={`mt-0.5 text-[12px] font-extrabold ${
+                    isSold ? 'text-[#6B7280] line-through' : 'text-[#FF7A00]'
+                  }`}
+                >
                   ₹{ad.price.toLocaleString('en-IN')}{' '}
-                  <span className="text-[9.5px] font-bold text-[#6B7280]">
-                    {unit.en}
+                  <span className="text-[9.5px] font-bold text-[#6B7280] no-underline inline-block">
+                    {te ? unit.te : unit.en}
                   </span>
                 </p>
               </div>
@@ -111,15 +140,17 @@ function AdPinMarker({
                   {te ? 'వివరాలు' : 'Details'}
                 </button>
               )}
-              <a
-                href={buildDirectionsUrl(ad)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#FF7A00] px-2 py-1 text-[10.5px] font-extrabold text-white"
-              >
-                <Navigation className="h-3 w-3" />
-                <span>{te ? 'రూట్' : 'Directions'}</span>
-              </a>
+              {!isSold && (
+                <a
+                  href={buildDirectionsUrl(ad)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-[#FF7A00] px-2 py-1 text-[10.5px] font-extrabold text-white"
+                >
+                  <Navigation className="h-3 w-3" />
+                  <span>{te ? 'రూట్' : 'Directions'}</span>
+                </a>
+              )}
             </div>
           </div>
         </InfoWindow>
@@ -248,6 +279,8 @@ export function MarketAdsMap({
   }, [singleMode, ads[0]?.id]);
 
   const mappedAds = ads.filter((ad) => Boolean(resolveAdCoords(ad)));
+  const activeCount = mappedAds.filter((ad) => ad.status !== 'sold').length;
+  const soldCount = mappedAds.filter((ad) => ad.status === 'sold').length;
 
   if (!apiKey) {
     return (
@@ -302,9 +335,15 @@ export function MarketAdsMap({
           <span className="inline-flex items-center gap-1">
             <span className="h-2.5 w-2.5 rounded-full bg-[#14532D]" />
             {te
-              ? `కోడి ప్రకటనలు (${mappedAds.length})`
-              : `Listings (${mappedAds.length})`}
+              ? `అందుబాటులో (${activeCount})`
+              : `Available (${activeCount})`}
           </span>
+          {soldCount > 0 && (
+            <span className="inline-flex items-center gap-1 text-[#B91C1C]">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#DC2626]" />
+              {te ? `అమ్ముడైంది (${soldCount})` : `Sold (${soldCount})`}
+            </span>
+          )}
           {showCenterPin && (
             <span className="inline-flex items-center gap-1">
               <span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" />

@@ -185,7 +185,7 @@ export function LocationPinPicker({
                   : 'Select nearest town or tap My Location:'}
               </p>
               <div className="grid grid-cols-3 gap-1.5">
-                {MARKET_LOCATION_PRESETS.slice(0, 6).map((town) => {
+                {MARKET_LOCATION_PRESETS.map((town) => {
                   const isActive =
                     Math.abs(value.lat - town.lat) < 0.02 &&
                     Math.abs(value.lng - town.lng) < 0.02;

@@ -333,8 +333,8 @@ export function HomeDashboard({
           )}
           <button
             type="button"
-            onClick={() => (store.farmerProfile?.mobile ? onNavigate('settings') : onOpenLogin())}
-            aria-label="Farmer profile & login"
+            onClick={() => onNavigate('settings')}
+            aria-label={te ? 'ప్రొఫైల్ & సెట్టింగ్స్' : 'Profile & Settings'}
             className="h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-[#14532D] bg-[#D9EAD3] shadow-sm"
           >
             <img
@@ -656,7 +656,7 @@ export function HomeDashboard({
             <img
               src={ASSETS.feedGrains}
               alt="Feed grains bowl"
-              className="h-full w-full object-cover"
+              className="h-full w-full object-cover object-bottom"
             />
           </button>
         </div>

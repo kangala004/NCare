@@ -2616,6 +2616,7 @@ export default function App() {
               sellerRatings={sellerRatings}
               onRateSeller={handleRateSeller}
               onToggleSave={() => handleToggleSaveAd(activeAd.id)}
+              onToggleSold={handleToggleAdSold}
               onReport={() => handleReportAd(activeAd.id)}
               onBack={() => navigate(adDetailBackScreen)}
             />

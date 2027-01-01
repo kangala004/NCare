@@ -188,6 +188,33 @@ export function AdminDoctorsTab({ language }: AdminDoctorsTabProps) {
     SUSPENDED: doctors.filter((d) => d.status === 'SUSPENDED').length,
   };
 
+  const bookingTotals = bookings.reduce(
+    (acc, b) => {
+      const eff = getEffectiveCaseStatus(b);
+      if (eff === 'Refund Pending') {
+        acc.refundPendingAmount += b.feeRs || 0;
+        acc.refundPendingCount += 1;
+      } else if (eff === 'Refunded') {
+        acc.refundedAmount += b.feeRs || 0;
+      } else {
+        acc.totalFees += b.feeRs || 0;
+        acc.totalCommission += b.commissionRs || 0;
+        if (b.payoutStatus === 'Payout Pending') {
+          acc.pendingPayout += b.doctorAmountRs || 0;
+        }
+      }
+      return acc;
+    },
+    {
+      totalFees: 0,
+      totalCommission: 0,
+      pendingPayout: 0,
+      refundPendingAmount: 0,
+      refundPendingCount: 0,
+      refundedAmount: 0,
+    }
+  );
+
   return (
     <div className="space-y-3">
       {toast && (
@@ -365,6 +392,49 @@ export function AdminDoctorsTab({ language }: AdminDoctorsTabProps) {
         </>
       ) : (
         <div className="space-y-3">
+          {subTab === 'bookings' && (
+            <div className="grid grid-cols-2 gap-2">
+              <div className="rounded-2xl border border-[#EAE0C8] bg-white p-3 shadow-xs">
+                <p className="text-[10.5px] font-bold text-[#4B5C50]">
+                  {te ? 'మొత్తం ఫీజులు' : 'Total Fees'}
+                </p>
+                <p className="mt-1 inline-flex items-center text-[18px] font-extrabold leading-none text-[#0B4D2E] tabular-nums">
+                  <IndianRupee className="h-4 w-4" />
+                  {bookingTotals.totalFees}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-[#F97316]/30 bg-[#FFF7ED] p-3 shadow-xs">
+                <p className="text-[10.5px] font-bold text-[#9A3412]">
+                  {te ? 'కమిషన్ (10%)' : 'Commission (10%)'}
+                </p>
+                <p className="mt-1 inline-flex items-center text-[18px] font-extrabold leading-none text-[#F97316] tabular-nums">
+                  <IndianRupee className="h-4 w-4" />
+                  {bookingTotals.totalCommission}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-[#EAE0C8] bg-white p-3 shadow-xs">
+                <p className="text-[10.5px] font-bold text-[#4B5C50]">
+                  {te ? 'పెండింగ్ పేఅవుట్' : 'Pending Payout'}
+                </p>
+                <p className="mt-1 inline-flex items-center text-[18px] font-extrabold leading-none text-[#0B4D2E] tabular-nums">
+                  <IndianRupee className="h-4 w-4" />
+                  {bookingTotals.pendingPayout}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] p-3 shadow-xs">
+                <p className="text-[10.5px] font-bold text-[#B91C1C]">
+                  {te
+                    ? `రీఫండ్ పెండింగ్ (${bookingTotals.refundPendingCount})`
+                    : `Refund Pending (${bookingTotals.refundPendingCount})`}
+                </p>
+                <p className="mt-1 inline-flex items-center text-[18px] font-extrabold leading-none text-[#DC2626] tabular-nums">
+                  <IndianRupee className="h-4 w-4" />
+                  {bookingTotals.refundPendingAmount}
+                </p>
+              </div>
+            </div>
+          )}
+
           {displayedBookings.length === 0 ? (
             <div className="rounded-2xl border border-[#EAE0C8] bg-white p-6 text-center text-xs font-bold text-[#4B5C50]">
               {te ? 'ఈ విభాగంలో బుకింగ్స్ లేవు.' : 'No bookings in this tab.'}

@@ -217,7 +217,7 @@ export function SettingsScreen({
           <img
             src={ASSETS.henEyeCloseup}
             alt="Brown native hen close-up side face"
-            className="h-full w-full object-cover object-[28%_40%]"
+            className="h-full w-full object-cover object-center"
           />
           {/* Subtle gradient overlay */}
           <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-black/15" />

@@ -859,25 +859,34 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && !('updatedAt' in incoming());
 
-      allow update: if isVerifiedOrPhoneUser()
-        && isValidId(adId)
-        && isValidMarketAd(incoming())
-        && existing().ownerUid == request.auth.uid
-        && incoming().ownerUid == existing().ownerUid
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'titleTe', 'titleEn', 'category', 'breed', 'pandemType', 'badge',
-          'price', 'priceUnit', 'age', 'weight', 'quantity',
-          'village', 'mandal', 'distanceKm', 'gpsLat', 'gpsLng',
-          'descriptionTe', 'descriptionEn', 'healthStatus', 'photos',
-          'ownerName', 'ownerPhone', 'ownerVillage',
-          'status', 'updatedAt'
-        ]);
+      allow update: if isValidId(adId) && (
+        (
+          isVerifiedOrPhoneUser()
+          && isValidMarketAd(incoming())
+          && existing().ownerUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'titleTe', 'titleEn', 'category', 'breed', 'pandemType', 'badge',
+            'price', 'priceUnit', 'age', 'weight', 'quantity',
+            'village', 'mandal', 'distanceKm', 'gpsLat', 'gpsLng',
+            'descriptionTe', 'descriptionEn', 'healthStatus', 'photos',
+            'ownerName', 'ownerPhone', 'ownerVillage',
+            'status', 'updatedAt'
+          ])
+        ) || (
+          isAdmin()
+          && incoming().status in ['active', 'sold']
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        )
+      );
 
-      allow delete: if isVerifiedOrPhoneUser()
-        && isValidId(adId)
-        && existing().ownerUid == request.auth.uid;
+      allow delete: if isValidId(adId) && (
+        (isVerifiedOrPhoneUser() && existing().ownerUid == request.auth.uid)
+        || isAdmin()
+      );
     }
 
     // Live Want-to-Buy Requests (readable by all signed-in farmers; owner-only fulfill/delete)
@@ -1271,6 +1280,69 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
         && incoming().isRead is bool;
       allow delete: if isValidId(notifId) && isVerifiedOrPhoneUser() && existing().recipientUid == request.auth.uid;
+    }
+
+    // Public read, Admin-only write upgrade feature configuration (zero PII)
+    match /appConfig/{docId} {
+      allow get: if docId == 'upgrade';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && docId == 'upgrade'
+        && incoming().keys().hasOnly([
+          'upgradesEnabled', 'trialDays', 'featuredEnabled', 'featuredPriceRs',
+          'bannerNoteTe', 'bannerNoteEn', 'plans',
+          'updatedByUid', 'updatedAtDate', 'updatedAt'
+        ])
+        && incoming().upgradesEnabled is bool
+        && incoming().trialDays is int && incoming().trialDays >= 0 && incoming().trialDays <= 365
+        && incoming().featuredEnabled is bool
+        && incoming().featuredPriceRs is int && incoming().featuredPriceRs >= 1 && incoming().featuredPriceRs <= 100000
+        && incoming().bannerNoteTe is string && incoming().bannerNoteTe.size() <= 180
+        && incoming().bannerNoteEn is string && incoming().bannerNoteEn.size() <= 180
+        && incoming().plans is map
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAtDate is string
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Subscription / Upgrade plan payment receipts (owner create once, Admin read & refund status update)
+    match /planPayments/{paymentId} {
+      allow get: if isValidId(paymentId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(paymentId)
+        && incoming().keys().hasOnly([
+          'paymentId', 'orderId', 'userId', 'userName', 'userMobile',
+          'userType', 'planId', 'planLabel', 'amountRs', 'featuredAdded',
+          'refundStatus', 'createdAtDate', 'createdAtMs', 'createdAt'
+        ])
+        && incoming().paymentId == paymentId
+        && incoming().orderId is string && incoming().orderId.size() <= 128
+        && incoming().userId == request.auth.uid
+        && incoming().userName is string && incoming().userName.size() <= 80
+        && incoming().userMobile is string && incoming().userMobile.size() <= 15
+        && incoming().userType in ['owner', 'vet', 'shop', 'buyer']
+        && incoming().planId is string && incoming().planId.size() <= 60
+        && incoming().planLabel is string && incoming().planLabel.size() <= 80
+        && incoming().amountRs is int && incoming().amountRs >= 1 && incoming().amountRs <= 100000
+        && incoming().featuredAdded is bool
+        && incoming().refundStatus == 'none'
+        && incoming().createdAtDate is string
+        && incoming().createdAtMs is int
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(paymentId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'refundStatus', 'refundDate', 'refundNote', 'updatedAt'
+        ])
+        && incoming().refundStatus in ['none', 'Refund Pending', 'Refunded']
+        && incoming().refundDate is string && incoming().refundDate.size() <= 20
+        && incoming().refundNote is string && incoming().refundNote.size() <= 200
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }

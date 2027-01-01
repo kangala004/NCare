@@ -148,10 +148,9 @@ export function MarketScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Attach dynamically recalculated km distance relative to active center (selected town or live GPS)
+  // Attach dynamically recalculated km distance relative to active center (include sold ads so buyers see SOLD status)
   const adsWithDistance = useMemo(() => {
     return ads
-      .filter((ad) => ad.status === 'active') // Sold ads strictly hidden from Market screen
       .map((ad) => {
         const coords = resolveAdCoords(ad);
         return {
@@ -222,7 +221,9 @@ export function MarketScreen({
         items.push({ id: s.id, emoji: s.emoji, te: s.te, en: s.en, avg: fromRates, count: submittedVals.length, unit: s.unit });
         continue;
       }
-      const list = adsWithDistance.filter((a) => a.category === s.id && a.price > 0);
+      const list = adsWithDistance.filter(
+        (a) => a.status === 'active' && a.category === s.id && a.price > 0
+      );
       if (list.length > 0) {
         const avg = Math.round(list.reduce((sum, a) => sum + a.price, 0) / list.length);
         items.push({ id: s.id, emoji: s.emoji, te: s.te, en: s.en, avg, count: list.length, unit: '' });
@@ -277,6 +278,7 @@ export function MarketScreen({
         );
       })
       .sort((a, b) => {
+        if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
         if (sortBy === 'price-low') return a.price - b.price;
         if (sortBy === 'price-high') return b.price - a.price;
         return a.computedDistanceKm - b.computedDistanceKm;
@@ -360,7 +362,9 @@ export function MarketScreen({
     return (
       <article
         key={ad.id}
-        className="ncare-card relative flex flex-col overflow-hidden transition-transform active:scale-[0.99]"
+        className={`ncare-card relative flex flex-col overflow-hidden transition-transform active:scale-[0.99] ${
+          ad.status === 'sold' ? 'opacity-85' : ''
+        }`}
       >
         {onToggleSaveAd && (
           <button
@@ -389,11 +393,20 @@ export function MarketScreen({
             <img
               src={ad.photos[0]}
               alt={ad.titleTe}
-              className="h-full w-full object-cover object-center"
+              className={`h-full w-full object-cover object-center ${
+                ad.status === 'sold' ? 'grayscale-[35%]' : ''
+              }`}
             />
             <span className="absolute left-1.5 top-1.5 rounded-full bg-[#14532D]/90 px-2 py-0.5 text-[9.5px] font-extrabold text-white shadow-xs">
               {ad.badge}
             </span>
+            {ad.status === 'sold' && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/40">
+                <span className="-rotate-12 rounded-lg border-2 border-white bg-[#DC2626] px-3 py-1 text-[11.5px] font-extrabold tracking-wider text-white shadow-md">
+                  {te ? 'అమ్ముడైంది' : 'SOLD'}
+                </span>
+              </div>
+            )}
             {ad.photos.length > 1 && (
               <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/55 px-1.5 py-0.5 text-[9px] font-bold text-white">
                 1/{ad.photos.length}
@@ -1074,12 +1087,14 @@ export function MarketScreen({
                         ) : null}
                       </h2>
                       <p className="text-[10px] font-bold text-[#FF7A00]">
-                        {group.minDist} km away
+                        {te ? `${group.minDist} కి.మీ దూరంలో` : `${group.minDist} km away`}
                       </p>
                     </div>
                   </div>
                   <span className="shrink-0 rounded-full bg-white px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#14532D] border border-[#EAE0C8]">
-                    {group.items.length} {group.items.length === 1 ? 'ad' : 'ads'}
+                    {te
+                      ? `${group.items.length} ${group.items.length === 1 ? 'ప్రకటన' : 'ప్రకటనలు'}`
+                      : `${group.items.length} ${group.items.length === 1 ? 'ad' : 'ads'}`}
                   </span>
                 </div>
 

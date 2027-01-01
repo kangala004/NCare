@@ -55,6 +55,7 @@ export function DoctorRegistrationModal({
     existingProfile?.replyTimeHours || 4
   );
   const [isOnline, setIsOnline] = useState<boolean>(existingProfile?.isOnline ?? true);
+  const [termsAccepted, setTermsAccepted] = useState<boolean>(Boolean(existingProfile));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -118,6 +119,14 @@ export function DoctorRegistrationModal({
     }
     if (!Number.isFinite(parsedFee) || parsedFee < 1 || parsedFee > 50000) {
       setError(te ? 'సరైన సంప్రదింపు ఫీజు నమోదు చేయండి.' : 'Enter a valid consultation fee.');
+      return;
+    }
+    if (!termsAccepted) {
+      setError(
+        te
+          ? '10% కమిషన్ నిబంధనలను అంగీకరించి టిక్ చేయండి.'
+          : 'Please accept the Terms & Conditions including the 10% commission.'
+      );
       return;
     }
 
@@ -398,6 +407,34 @@ export function DoctorRegistrationModal({
                 {te ? 'ఆఫ్‌లైన్' : 'Offline'}
               </button>
             </div>
+          </div>
+
+          {/* Terms & Conditions (10% Commission) */}
+          <div className="space-y-2 rounded-xl border border-[#FACC15] bg-[#FFFBEB] p-3">
+            <p className="text-[11.5px] font-extrabold text-[#0B4D2E]">
+              {te ? 'నిబంధనలు & షరతులు (10% కమిషన్)' : 'Terms & Conditions (10% Commission)'}
+            </p>
+            <p className="text-[11px] font-semibold leading-relaxed text-[#4B5C50]">
+              {te
+                ? 'యాప్ ద్వారా జరిగే ప్రతి కన్ఫర్మ్ డాక్టర్ బుకింగ్ ఫీజుపై 10% ప్లాట్‌ఫామ్ కమిషన్ వర్తిస్తుంది (మిగిలిన 90% మీకు అందుతుంది). ఉదా: ₹250 ఫీజుకు ₹25 కమిషన్, ₹225 మీ ఆదాయం.'
+                : 'A 10% platform commission applies to every confirmed doctor booking fee through the app (you receive 90%). Example: For a ₹250 fee, platform commission is ₹25 and your earnings are ₹225.'}
+            </p>
+            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#EAE0C8] bg-white p-2">
+              <input
+                type="checkbox"
+                checked={termsAccepted}
+                onChange={(e) => {
+                  setTermsAccepted(e.target.checked);
+                  if (e.target.checked) setError('');
+                }}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#0B4D2E]"
+              />
+              <span className="text-[11px] font-bold leading-snug text-[#0B4D2E]">
+                {te
+                  ? '10% ప్లాట్‌ఫామ్ కమిషన్‌తో సహా అన్ని నిబంధనలు & షరతులను చదివి అంగీకరిస్తున్నాను.'
+                  : 'I have read and agree to the Terms and Conditions, including the 10% platform commission.'}
+              </span>
+            </label>
           </div>
 
           {error && (

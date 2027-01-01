@@ -18,6 +18,12 @@ import {
 } from 'lucide-react';
 import type { FarmerProfile, Language } from '../../types';
 import { saveUserPlan, subscribeUserPlan } from '../../utils/userStoreSync';
+import {
+  DEFAULT_UPGRADE_CONFIG,
+  recordPlanPayment,
+  subscribeUpgradeConfig,
+  type UpgradeFeatureConfig,
+} from '../../utils/adminRevenueSync';
 
 const KODIMITRA_LOGO =
   '/assets/aistudio/kodimitra_emblem_notext.png';
@@ -429,7 +435,18 @@ export function UpgradePlanScreen({
 
   const [selectedPlan, setSelectedPlan] = useState<PlanChoice | null>(null);
   const [featuredAdded, setFeaturedAdded] = useState(false);
+  const [upgradeCfg, setUpgradeCfg] = useState<UpgradeFeatureConfig>(DEFAULT_UPGRADE_CONFIG);
   const [errorMsg, setErrorMsg] = useState('');
+
+  useEffect(() => {
+    const unsub = subscribeUpgradeConfig((cfg) => {
+      setUpgradeCfg(cfg);
+      if (!cfg.featuredEnabled) {
+        setFeaturedAdded(false);
+      }
+    });
+    return () => unsub();
+  }, []);
   const [showSummaryModal, setShowSummaryModal] = useState(false);
   const [isPaying, setIsPaying] = useState(false);
   const payingRef = useRef(false);
@@ -442,10 +459,22 @@ export function UpgradePlanScreen({
     amountPaid: number;
   } | null>(null);
 
-  const pricing = useMemo(
-    () => getPricingForUser(resolvedUserType, shopTier),
-    [resolvedUserType, shopTier]
-  );
+  const pricing = useMemo<PricingTable>(() => {
+    const base = getPricingForUser(resolvedUserType, shopTier);
+    const monthlyId = getRazorpayPlanId(resolvedUserType, shopTier, 'monthly');
+    const yearlyId = getRazorpayPlanId(resolvedUserType, shopTier, 'yearly');
+    const monthly = upgradeCfg.plans[monthlyId]?.priceRs || base.monthly;
+    const yearly =
+      resolvedUserType === 'shop'
+        ? monthly * 10
+        : upgradeCfg.plans[yearlyId]?.priceRs || base.yearly;
+    return {
+      monthly,
+      yearly,
+      save: Math.max(0, monthly * 12 - yearly),
+      perMonthYearly: Math.round(yearly / 12),
+    };
+  }, [resolvedUserType, shopTier, upgradeCfg.plans]);
 
   const selectedPlanPrice =
     selectedPlan === 'yearly'
@@ -453,7 +482,8 @@ export function UpgradePlanScreen({
       : selectedPlan === 'monthly'
         ? pricing.monthly
         : 0;
-  const addonPrice = featuredAdded ? FEATURED_PRICE : 0;
+  const effectiveFeaturedPrice = upgradeCfg.featuredPriceRs || FEATURED_PRICE;
+  const addonPrice = upgradeCfg.featuredEnabled && featuredAdded ? effectiveFeaturedPrice : 0;
   const totalAmount = selectedPlanPrice + addonPrice;
 
   const userTypeLabel = useMemo(() => {
@@ -519,12 +549,29 @@ export function UpgradePlanScreen({
   };
 
   const handleUpgradeNow = () => {
+    if (!upgradeCfg.upgradesEnabled) {
+      setErrorMsg(
+        te
+          ? 'అప్‌గ్రేడ్ చెల్లింపులు తాత్కాలికంగా నిలిపివేయబడ్డాయి.'
+          : 'Upgrade payments are temporarily paused.'
+      );
+      return;
+    }
     if (isGuest && onRequireLogin) {
       onRequireLogin();
       return;
     }
     if (!selectedPlan) {
       setErrorMsg(te ? 'దయచేసి ఒక ప్లాన్ ఎంచుకోండి' : 'Please select a plan');
+      return;
+    }
+    const chosenId = getRazorpayPlanId(resolvedUserType, shopTier, selectedPlan);
+    if (upgradeCfg.plans[chosenId] && !upgradeCfg.plans[chosenId].enabled) {
+      setErrorMsg(
+        te
+          ? 'ఈ ప్లాన్ ప్రస్తుతం అందుబాటులో లేదు.'
+          : 'This plan is currently unavailable.'
+      );
       return;
     }
     setErrorMsg('');
@@ -716,6 +763,19 @@ export function UpgradePlanScreen({
               if (userId) {
                 void saveUserPlan(userId, savedPlan).catch((err) => {
                   console.error('[Cloud Plan Save Error]', err);
+                });
+                void recordPlanPayment(userId, {
+                  paymentId: response.razorpay_payment_id,
+                  orderId: response.razorpay_order_id,
+                  userName: cleanName,
+                  userMobile: cleanMobile,
+                  userType: resolvedUserType,
+                  planId,
+                  planLabel: selectedPlanName,
+                  amountRs: totalAmount,
+                  featuredAdded,
+                }).catch((err) => {
+                  console.error('[Plan Payment Log Error]', err);
                 });
               }
               onPlanActivated?.(savedPlan);
@@ -968,14 +1028,28 @@ export function UpgradePlanScreen({
             </span>
           </div>
 
+          {!upgradeCfg.upgradesEnabled && (
+            <div className="mt-2.5 rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] px-3.5 py-2.5 text-center text-[11.5px] font-extrabold text-[#B91C1C]">
+              {te
+                ? 'అప్‌గ్రేడ్ చెల్లింపులు ప్రస్తుతం తాత్కాలికంగా ఆపివేయబడ్డాయి.'
+                : 'Upgrade payments are temporarily paused by Admin.'}
+            </div>
+          )}
+
+          {(te ? upgradeCfg.bannerNoteTe : upgradeCfg.bannerNoteEn) && (
+            <div className="mt-2.5 rounded-2xl border border-[#F97316]/40 bg-[#FFF7ED] px-3.5 py-2 text-center text-[11.5px] font-extrabold text-[#9A3412]">
+              {te ? upgradeCfg.bannerNoteTe : upgradeCfg.bannerNoteEn}
+            </div>
+          )}
+
           {/* Shop Tier Selector (shown only for Shop users) */}
           {resolvedUserType === 'shop' && (
             <div className="mt-2.5 grid grid-cols-3 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-white p-1.5 shadow-xs">
               {(
                 [
-                  { id: 'village' as ShopTier, en: 'Village', te: 'గ్రామం', price: 299 },
-                  { id: 'town' as ShopTier, en: 'Town', te: 'పట్టణం', price: 499 },
-                  { id: 'district' as ShopTier, en: 'District', te: 'జిల్లా', price: 999 },
+                  { id: 'village' as ShopTier, en: 'Village', te: 'గ్రామం', price: upgradeCfg.plans.shop_village?.priceRs || 299 },
+                  { id: 'town' as ShopTier, en: 'Town', te: 'పట్టణం', price: upgradeCfg.plans.shop_town?.priceRs || 499 },
+                  { id: 'district' as ShopTier, en: 'District', te: 'జిల్లా', price: upgradeCfg.plans.shop_district?.priceRs || 999 },
                 ] as const
               ).map((tier) => {
                 const active = shopTier === tier.id;
@@ -1182,6 +1256,7 @@ export function UpgradePlanScreen({
         </section>
 
         {/* Featured Ad Add-on Card */}
+        {upgradeCfg.featuredEnabled && (
         <section
           className={`flex items-center gap-3 rounded-[20px] border bg-white p-3 transition-all shadow-[0_4px_14px_rgba(11,77,46,0.06)] ${
             featuredAdded ? 'border-[#16A34A] ring-1 ring-[#16A34A]/30' : 'border-[#E6DEC8]'
@@ -1223,7 +1298,7 @@ export function UpgradePlanScreen({
           <div className="flex shrink-0 flex-col items-end justify-center gap-1.5">
             <div className="text-right leading-none tabular-nums">
               <p className="text-[18px] font-extrabold text-[#0B4D2E]">
-                {formatINR(FEATURED_PRICE)}
+                {formatINR(effectiveFeaturedPrice)}
               </p>
               <p className="mt-0.5 text-[9.5px] font-semibold text-[#6B7280]">
                 {te ? '/ 7 రోజులు' : '/ 7 days'}
@@ -1249,6 +1324,7 @@ export function UpgradePlanScreen({
             </button>
           </div>
         </section>
+        )}
 
         {/* What you get with Premium Card (2x2 Grid) */}
         <section className="rounded-[20px] border border-[#E6DEC8] bg-white p-3.5 shadow-[0_3px_12px_rgba(11,77,46,0.05)]">
