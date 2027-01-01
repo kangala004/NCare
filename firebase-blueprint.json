@@ -488,6 +488,121 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["ownerUid", "partnerId", "partnerType", "mobile", "createdAt"]
+    },
+    "VetDoctor": {
+      "title": "VetDoctor",
+      "description": "Registered veterinary doctor profile. Visible in public booking list ONLY when status is APPROVED.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "photo": { "type": "string", "maxLength": 160000 },
+        "qualification": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "regNumber": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "experienceYears": { "type": "number", "minimum": 0, "maximum": 70 },
+        "languages": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "clinicName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "village": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "mandal": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "district": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "mobile": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[6-9][0-9]{9}$" },
+        "whatsapp": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[6-9][0-9]{9}$" },
+        "feeRs": { "type": "number", "minimum": 1, "maximum": 50000 },
+        "replyTimeHours": { "type": "number", "enum": [2, 4, 6] },
+        "isOnline": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["PENDING_APPROVAL", "APPROVED", "REJECTED", "SUSPENDED"] },
+        "rejectionReason": { "type": "string", "maxLength": 300 },
+        "ratingAvg": { "type": "number", "minimum": 0, "maximum": 5 },
+        "ratingCount": { "type": "number", "minimum": 0 },
+        "totalEarnings": { "type": "number", "minimum": 0 },
+        "pendingPayout": { "type": "number", "minimum": 0 },
+        "completedCases": { "type": "number", "minimum": 0 },
+        "createdAtDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "updatedAtDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "name", "qualification", "regNumber", "experienceYears", "languages", "clinicName", "village", "mandal", "district", "mobile", "whatsapp", "feeRs", "replyTimeHours", "isOnline", "status", "ratingAvg", "ratingCount", "totalEarnings", "pendingPayout", "completedCases", "createdAtDate", "createdAt"]
+    },
+    "DoctorBooking": {
+      "title": "DoctorBooking",
+      "description": "Paid real doctor consultation booking with 10% platform commission, reply deadline, refund flow, payout tracking, and rating.",
+      "type": "object",
+      "properties": {
+        "bookingCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "farmerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "farmerName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "farmerArea": { "type": "string", "maxLength": 160 },
+        "farmerMobile": { "type": "string", "maxLength": 15 },
+        "doctorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "doctorOwnerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "doctorName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "doctorPhoto": { "type": "string", "maxLength": 160000 },
+        "doctorQualification": { "type": "string", "maxLength": 100 },
+        "feeRs": { "type": "number", "minimum": 1, "maximum": 50000 },
+        "commissionRs": { "type": "number", "minimum": 0, "maximum": 5000 },
+        "doctorAmountRs": { "type": "number", "minimum": 0, "maximum": 50000 },
+        "replyTimeHours": { "type": "number", "enum": [2, 4, 6] },
+        "replyDeadlineMs": { "type": "number" },
+        "batchId": { "type": "string", "maxLength": 128 },
+        "batchName": { "type": "string", "maxLength": 100 },
+        "symptoms": { "type": "string", "minLength": 5, "maxLength": 1000 },
+        "photos": { "type": "array", "maxItems": 2, "items": { "type": "string", "maxLength": 160000 } },
+        "paymentId": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "orderId": { "type": "string", "minLength": 3, "maxLength": 100 },
+        "paymentStatus": { "type": "string", "enum": ["paid"] },
+        "status": { "type": "string", "enum": ["Payment Done", "Waiting for Doctor", "Doctor Replied", "Completed", "Refund Pending", "Refunded"] },
+        "doctorReply": { "type": "string", "maxLength": 1500 },
+        "medicineSuggestion": { "type": "string", "maxLength": 800 },
+        "repliedAtMs": { "type": "number" },
+        "repliedAtDate": { "type": "string", "maxLength": 10 },
+        "payoutStatus": { "type": "string", "enum": ["Payout Pending", "Payout Done"] },
+        "payoutDate": { "type": "string", "maxLength": 10 },
+        "refundDate": { "type": "string", "maxLength": 10 },
+        "userRating": { "type": "number", "minimum": 1, "maximum": 5 },
+        "ratingComment": { "type": "string", "maxLength": 300 },
+        "ratedAtDate": { "type": "string", "maxLength": 10 },
+        "createdAtDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "createdAtMs": { "type": "number" },
+        "updatedAtDate": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingCode", "farmerUid", "farmerName", "farmerArea", "farmerMobile", "doctorId", "doctorOwnerUid", "doctorName", "doctorQualification", "feeRs", "commissionRs", "doctorAmountRs", "replyTimeHours", "replyDeadlineMs", "symptoms", "photos", "paymentId", "orderId", "paymentStatus", "status", "payoutStatus", "createdAtDate", "createdAtMs", "createdAt"]
+    },
+    "DoctorRating": {
+      "title": "DoctorRating",
+      "description": "Public star rating (1-5) for a completed paid doctor consultation (zero PII).",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "doctorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "farmerUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "stars": { "type": "number", "minimum": 1, "maximum": 5 },
+        "createdAtDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "doctorId", "farmerUid", "stars", "createdAtDate", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Per-recipient notification record for doctor bookings, replies, refunds, approvals, and payouts.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "senderUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "type": { "type": "string", "enum": ["new_case", "doctor_reply", "refund", "approval", "payout"] },
+        "titleEn": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "titleTe": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "bodyEn": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "bodyTe": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "refId": { "type": "string", "maxLength": 128 },
+        "isRead": { "type": "boolean" },
+        "createdAtDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "createdAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "senderUid", "type", "titleEn", "titleTe", "bodyEn", "bodyTe", "isRead", "createdAtDate", "createdAtMs", "createdAt"]
     }
   },
   "firestore": {
@@ -582,6 +697,22 @@
     "/partnerDedup/{dedupKey}": {
       "schema": { "$ref": "#/entities/PartnerDedup" },
       "description": "Atomic duplicate-prevention lock preventing duplicate mobile+partnerType registrations."
+    },
+    "/vetDoctors/{doctorId}": {
+      "schema": { "$ref": "#/entities/VetDoctor" },
+      "description": "Real registered veterinary doctors. Only APPROVED records are publicly readable for booking."
+    },
+    "/doctorBookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/DoctorBooking" },
+      "description": "Paid real doctor consultation cases. Readable only by booking farmer, assigned doctor, and admin."
+    },
+    "/doctorRatings/{bookingId}": {
+      "schema": { "$ref": "#/entities/DoctorRating" },
+      "description": "Public zero-PII star ratings (1-5) for completed doctor consultations."
+    },
+    "/appNotifications/{notifId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "Recipient-only notifications for doctor cases, replies, refunds, approvals, and payouts."
     },
     "/admins/{adminUid}": {
       "description": "Trusted admin UID registry used by Firestore rules isAdmin() check (read own doc only; write denied)."

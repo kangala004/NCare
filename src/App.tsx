@@ -2258,6 +2258,8 @@ export default function App() {
               consultations={store.consultations || []}
               currentUid={cloudUser?.uid}
               farmerName={store.farmerProfile?.name || 'Farmer'}
+              farmerMobile={store.farmerProfile?.mobile || ''}
+              farmerArea={store.farmerProfile?.village || ''}
               onRequireLogin={handleCloudSignIn}
               onCreateConsultation={handleCreateConsultation}
               onDeleteConsultation={handleDeleteConsultation}
@@ -2708,6 +2710,12 @@ export default function App() {
             <PoultryHealthModuleDetailScreen
               language={language}
               moduleId={selectedHealthModuleId}
+              batches={store.batches}
+              currentUid={cloudUser?.uid}
+              farmerName={store.farmerProfile?.name || 'Farmer'}
+              farmerMobile={store.farmerProfile?.mobile || ''}
+              farmerArea={store.farmerProfile?.village || ''}
+              onRequireLogin={handleCloudSignIn}
               onBack={() => navigate('poultry-health')}
               onOpenMortality={() => navigate('mortality')}
               onOpenVaccination={() => navigate('vaccines')}

@@ -488,6 +488,146 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidVetDoctor(data) {
+      return data.keys().hasAll([
+          'ownerUid', 'name', 'qualification', 'regNumber', 'experienceYears',
+          'languages', 'clinicName', 'village', 'mandal', 'district',
+          'mobile', 'whatsapp', 'feeRs', 'replyTimeHours', 'isOnline',
+          'status', 'ratingAvg', 'ratingCount', 'totalEarnings', 'pendingPayout',
+          'completedCases', 'createdAtDate', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerUid', 'name', 'photo', 'qualification', 'regNumber', 'experienceYears',
+          'languages', 'clinicName', 'village', 'mandal', 'district',
+          'mobile', 'whatsapp', 'feeRs', 'replyTimeHours', 'isOnline',
+          'status', 'rejectionReason', 'ratingAvg', 'ratingCount',
+          'totalEarnings', 'pendingPayout', 'completedCases',
+          'createdAtDate', 'updatedAtDate', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerUid is string && isValidId(data.ownerUid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && (!('photo' in data) || (data.photo is string && data.photo.size() <= 160000))
+        && data.qualification is string && data.qualification.size() >= 2 && data.qualification.size() <= 100
+        && data.regNumber is string && data.regNumber.size() >= 2 && data.regNumber.size() <= 60
+        && data.experienceYears is number && data.experienceYears >= 0 && data.experienceYears <= 70
+        && data.languages is string && data.languages.size() >= 2 && data.languages.size() <= 120
+        && data.clinicName is string && data.clinicName.size() >= 2 && data.clinicName.size() <= 120
+        && data.village is string && data.village.size() >= 2 && data.village.size() <= 80
+        && data.mandal is string && data.mandal.size() >= 2 && data.mandal.size() <= 80
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.mobile is string && data.mobile.size() == 10 && data.mobile.matches('^[6-9][0-9]{9}$')
+        && data.whatsapp is string && data.whatsapp.size() == 10 && data.whatsapp.matches('^[6-9][0-9]{9}$')
+        && data.feeRs is number && data.feeRs >= 1 && data.feeRs <= 50000
+        && data.replyTimeHours in [2, 4, 6]
+        && data.isOnline is bool
+        && data.status in ['PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'SUSPENDED']
+        && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 300))
+        && data.ratingAvg is number && data.ratingAvg >= 0 && data.ratingAvg <= 5
+        && data.ratingCount is number && data.ratingCount >= 0 && data.ratingCount <= 1000000
+        && data.totalEarnings is number && data.totalEarnings >= 0 && data.totalEarnings <= 100000000
+        && data.pendingPayout is number && data.pendingPayout >= 0 && data.pendingPayout <= 100000000
+        && data.completedCases is number && data.completedCases >= 0 && data.completedCases <= 1000000
+        && data.createdAtDate is string && data.createdAtDate.size() == 10
+        && (!('updatedAtDate' in data) || (data.updatedAtDate is string && data.updatedAtDate.size() == 10))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidDoctorBooking(data) {
+      return data.keys().hasAll([
+          'bookingCode', 'farmerUid', 'farmerName', 'farmerArea', 'farmerMobile',
+          'doctorId', 'doctorOwnerUid', 'doctorName', 'doctorQualification',
+          'feeRs', 'commissionRs', 'doctorAmountRs', 'replyTimeHours', 'replyDeadlineMs',
+          'symptoms', 'photos', 'paymentId', 'orderId', 'paymentStatus',
+          'status', 'payoutStatus', 'createdAtDate', 'createdAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'bookingCode', 'farmerUid', 'farmerName', 'farmerArea', 'farmerMobile',
+          'doctorId', 'doctorOwnerUid', 'doctorName', 'doctorPhoto', 'doctorQualification',
+          'feeRs', 'commissionRs', 'doctorAmountRs', 'replyTimeHours', 'replyDeadlineMs',
+          'batchId', 'batchName', 'symptoms', 'photos',
+          'paymentId', 'orderId', 'paymentStatus', 'status',
+          'doctorReply', 'medicineSuggestion', 'repliedAtMs', 'repliedAtDate',
+          'payoutStatus', 'payoutDate', 'refundDate',
+          'userRating', 'ratingComment', 'ratedAtDate',
+          'createdAtDate', 'createdAtMs', 'updatedAtDate', 'createdAt', 'updatedAt'
+        ])
+        && data.bookingCode is string && data.bookingCode.size() >= 3 && data.bookingCode.size() <= 40
+        && data.farmerUid is string && isValidId(data.farmerUid)
+        && data.farmerName is string && data.farmerName.size() >= 1 && data.farmerName.size() <= 80
+        && data.farmerArea is string && data.farmerArea.size() <= 160
+        && data.farmerMobile is string && data.farmerMobile.size() <= 15
+        && data.doctorId is string && isValidId(data.doctorId)
+        && data.doctorOwnerUid is string && isValidId(data.doctorOwnerUid)
+        && data.doctorName is string && data.doctorName.size() >= 2 && data.doctorName.size() <= 100
+        && (!('doctorPhoto' in data) || (data.doctorPhoto is string && data.doctorPhoto.size() <= 160000))
+        && data.doctorQualification is string && data.doctorQualification.size() <= 100
+        && data.feeRs is number && data.feeRs >= 1 && data.feeRs <= 50000
+        && data.commissionRs is number && data.commissionRs >= 0 && data.commissionRs <= 5000
+        && data.doctorAmountRs is number && data.doctorAmountRs >= 0 && data.doctorAmountRs <= 50000
+        && data.commissionRs == math.round(data.feeRs * 0.1)
+        && data.doctorAmountRs == data.feeRs - data.commissionRs
+        && data.replyTimeHours in [2, 4, 6]
+        && data.replyDeadlineMs is number && data.replyDeadlineMs > 0
+        && (!('batchId' in data) || (data.batchId is string && data.batchId.size() <= 128))
+        && (!('batchName' in data) || (data.batchName is string && data.batchName.size() <= 100))
+        && data.symptoms is string && data.symptoms.size() >= 5 && data.symptoms.size() <= 1000
+        && data.photos is list && data.photos.size() <= 2
+        && data.paymentId is string && data.paymentId.size() >= 3 && data.paymentId.size() <= 100
+        && data.orderId is string && data.orderId.size() >= 3 && data.orderId.size() <= 100
+        && data.paymentStatus == 'paid'
+        && data.status in ['Payment Done', 'Waiting for Doctor', 'Doctor Replied', 'Completed', 'Refund Pending', 'Refunded']
+        && (!('doctorReply' in data) || (data.doctorReply is string && data.doctorReply.size() <= 1500))
+        && (!('medicineSuggestion' in data) || (data.medicineSuggestion is string && data.medicineSuggestion.size() <= 800))
+        && (!('repliedAtMs' in data) || data.repliedAtMs is number)
+        && (!('repliedAtDate' in data) || (data.repliedAtDate is string && data.repliedAtDate.size() <= 10))
+        && data.payoutStatus in ['Payout Pending', 'Payout Done']
+        && (!('payoutDate' in data) || (data.payoutDate is string && data.payoutDate.size() <= 10))
+        && (!('refundDate' in data) || (data.refundDate is string && data.refundDate.size() <= 10))
+        && (!('userRating' in data) || (data.userRating is number && data.userRating >= 1 && data.userRating <= 5))
+        && (!('ratingComment' in data) || (data.ratingComment is string && data.ratingComment.size() <= 300))
+        && (!('ratedAtDate' in data) || (data.ratedAtDate is string && data.ratedAtDate.size() <= 10))
+        && data.createdAtDate is string && data.createdAtDate.size() == 10
+        && data.createdAtMs is number && data.createdAtMs > 0
+        && (!('updatedAtDate' in data) || (data.updatedAtDate is string && data.updatedAtDate.size() <= 10))
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidDoctorRating(data) {
+      return data.keys().hasAll(['bookingId', 'doctorId', 'farmerUid', 'stars', 'createdAtDate', 'createdAt'])
+        && data.keys().hasOnly(['bookingId', 'doctorId', 'farmerUid', 'stars', 'createdAtDate', 'createdAt'])
+        && data.bookingId is string && isValidId(data.bookingId)
+        && data.doctorId is string && isValidId(data.doctorId)
+        && data.farmerUid is string && isValidId(data.farmerUid)
+        && data.stars is int && data.stars >= 1 && data.stars <= 5
+        && data.createdAtDate is string && data.createdAtDate.size() == 10
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppNotification(data) {
+      return data.keys().hasAll([
+          'recipientUid', 'senderUid', 'type', 'titleEn', 'titleTe',
+          'bodyEn', 'bodyTe', 'isRead', 'createdAtDate', 'createdAtMs', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'recipientUid', 'senderUid', 'type', 'titleEn', 'titleTe',
+          'bodyEn', 'bodyTe', 'refId', 'isRead', 'createdAtDate', 'createdAtMs', 'createdAt'
+        ])
+        && data.recipientUid is string && isValidId(data.recipientUid)
+        && data.senderUid is string && isValidId(data.senderUid)
+        && data.type in ['new_case', 'doctor_reply', 'refund', 'approval', 'payout']
+        && data.titleEn is string && data.titleEn.size() >= 1 && data.titleEn.size() <= 120
+        && data.titleTe is string && data.titleTe.size() >= 1 && data.titleTe.size() <= 120
+        && data.bodyEn is string && data.bodyEn.size() >= 1 && data.bodyEn.size() <= 300
+        && data.bodyTe is string && data.bodyTe.size() >= 1 && data.bodyTe.size() <= 300
+        && (!('refId' in data) || (data.refId is string && data.refId.size() <= 128))
+        && data.isRead is bool
+        && data.createdAtDate is string && data.createdAtDate.size() == 10
+        && data.createdAtMs is number && data.createdAtMs > 0
+        && data.createdAt is timestamp;
+    }
+
     // Strict owner-only farmer private profile (phone number lives ONLY here)
     match /users/{uid}/private/profile {
       allow get: if isOwner(uid);
@@ -927,6 +1067,210 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && existsAfter(/databases/$(database)/documents/partners/$(incoming().partnerId));
       allow update, delete: if false;
+    }
+
+    // Registered real vet doctors (ONLY APPROVED doctors readable publicly)
+    match /vetDoctors/{doctorId} {
+      allow get: if isValidId(doctorId) && (
+        existing().status == 'APPROVED'
+        || isAdmin()
+        || (isVerifiedOrPhoneUser() && existing().ownerUid == request.auth.uid)
+      );
+
+      allow list: if existing().status == 'APPROVED'
+        || isAdmin()
+        || (isVerifiedOrPhoneUser() && existing().ownerUid == request.auth.uid);
+
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(doctorId)
+        && isValidVetDoctor(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'PENDING_APPROVAL'
+        && incoming().ratingAvg == 0
+        && incoming().ratingCount == 0
+        && incoming().totalEarnings == 0
+        && incoming().pendingPayout == 0
+        && incoming().completedCases == 0
+        && incoming().createdAt == request.time
+        && !('updatedAt' in incoming());
+
+      allow update: if isValidId(doctorId) && isValidVetDoctor(incoming()) && (
+        // Tier 1: Admin approve / reject / suspend / earnings metadata
+        (
+          isAdmin()
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'rejectionReason', 'totalEarnings', 'pendingPayout',
+            'completedCases', 'updatedAtDate', 'updatedAt'
+          ])
+        )
+        ||
+        // Action: Doctor Online / Offline toggle
+        (
+          isVerifiedOrPhoneUser()
+          && existing().ownerUid == request.auth.uid
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().status == existing().status
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['isOnline', 'updatedAtDate', 'updatedAt'])
+        )
+        ||
+        // Action: Doctor profile edit (cannot self-approve or alter earnings/ratings)
+        (
+          isVerifiedOrPhoneUser()
+          && existing().ownerUid == request.auth.uid
+          && existing().status in ['PENDING_APPROVAL', 'APPROVED', 'REJECTED']
+          && incoming().ownerUid == existing().ownerUid
+          && incoming().createdAt == existing().createdAt
+          && (
+            (existing().status == 'APPROVED' && incoming().status == 'APPROVED')
+            || (existing().status in ['PENDING_APPROVAL', 'REJECTED'] && incoming().status == 'PENDING_APPROVAL')
+          )
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'photo', 'qualification', 'regNumber', 'experienceYears',
+            'languages', 'clinicName', 'village', 'mandal', 'district',
+            'mobile', 'whatsapp', 'feeRs', 'replyTimeHours', 'isOnline',
+            'status', 'rejectionReason', 'updatedAtDate', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(doctorId);
+    }
+
+    // Paid real doctor bookings (farmer + assigned doctor + admin ONLY)
+    match /doctorBookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (
+        isAdmin()
+        || (isVerifiedOrPhoneUser() && (existing().farmerUid == request.auth.uid || existing().doctorOwnerUid == request.auth.uid))
+      );
+
+      allow list: if isAdmin()
+        || (isVerifiedOrPhoneUser() && (existing().farmerUid == request.auth.uid || existing().doctorOwnerUid == request.auth.uid));
+
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(bookingId)
+        && isValidDoctorBooking(incoming())
+        && incoming().farmerUid == request.auth.uid
+        && incoming().paymentStatus == 'paid'
+        && incoming().status in ['Payment Done', 'Waiting for Doctor']
+        && incoming().payoutStatus == 'Payout Pending'
+        && incoming().createdAt == request.time
+        && !('updatedAt' in incoming());
+
+      allow update: if isValidId(bookingId) && isValidDoctorBooking(incoming()) && (
+        // Tier 1: Admin payout / refund / status management
+        (
+          isAdmin()
+          && incoming().farmerUid == existing().farmerUid
+          && incoming().doctorId == existing().doctorId
+          && incoming().feeRs == existing().feeRs
+          && incoming().commissionRs == existing().commissionRs
+          && incoming().doctorAmountRs == existing().doctorAmountRs
+          && incoming().paymentId == existing().paymentId
+          && incoming().orderId == existing().orderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'payoutStatus', 'payoutDate', 'refundDate', 'updatedAtDate', 'updatedAt'
+          ])
+        )
+        ||
+        // Action: Assigned doctor sends reply / medicine suggestion
+        (
+          isVerifiedOrPhoneUser()
+          && existing().doctorOwnerUid == request.auth.uid
+          && existing().status in ['Payment Done', 'Waiting for Doctor', 'Doctor Replied']
+          && incoming().farmerUid == existing().farmerUid
+          && incoming().doctorId == existing().doctorId
+          && incoming().feeRs == existing().feeRs
+          && incoming().paymentId == existing().paymentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().status in ['Doctor Replied', 'Completed']
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'doctorReply', 'medicineSuggestion', 'repliedAtMs', 'repliedAtDate',
+            'status', 'updatedAtDate', 'updatedAt'
+          ])
+        )
+        ||
+        // Action: Booking farmer marks overdue case Refund Pending
+        (
+          isVerifiedOrPhoneUser()
+          && existing().farmerUid == request.auth.uid
+          && existing().status in ['Payment Done', 'Waiting for Doctor']
+          && incoming().status == 'Refund Pending'
+          && request.time.toMillis() > existing().replyDeadlineMs
+          && incoming().farmerUid == existing().farmerUid
+          && incoming().doctorId == existing().doctorId
+          && incoming().feeRs == existing().feeRs
+          && incoming().paymentId == existing().paymentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'updatedAtDate', 'updatedAt'
+          ])
+        )
+        ||
+        // Action: Booking farmer completes case and/or submits 1-5 rating
+        (
+          isVerifiedOrPhoneUser()
+          && existing().farmerUid == request.auth.uid
+          && existing().status in ['Doctor Replied', 'Completed']
+          && incoming().farmerUid == existing().farmerUid
+          && incoming().doctorId == existing().doctorId
+          && incoming().feeRs == existing().feeRs
+          && incoming().paymentId == existing().paymentId
+          && incoming().createdAt == existing().createdAt
+          && incoming().status == 'Completed'
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'userRating', 'ratingComment', 'ratedAtDate', 'updatedAtDate', 'updatedAt'
+          ])
+        )
+      );
+
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // Public zero-PII doctor ratings (one per completed booking)
+    match /doctorRatings/{bookingId} {
+      allow get: if isValidId(bookingId);
+      allow list: if true;
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(bookingId)
+        && isValidDoctorRating(incoming())
+        && incoming().bookingId == bookingId
+        && incoming().farmerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/doctorBookings/$(bookingId))
+        && get(/databases/$(database)/documents/doctorBookings/$(bookingId)).data.farmerUid == request.auth.uid
+        && get(/databases/$(database)/documents/doctorBookings/$(bookingId)).data.doctorId == incoming().doctorId
+        && get(/databases/$(database)/documents/doctorBookings/$(bookingId)).data.status in ['Doctor Replied', 'Completed'];
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // Recipient-only notifications for bookings, replies, refunds, approvals, payouts
+    match /appNotifications/{notifId} {
+      allow get: if isValidId(notifId) && isVerifiedOrPhoneUser() && existing().recipientUid == request.auth.uid;
+      allow list: if isVerifiedOrPhoneUser() && existing().recipientUid == request.auth.uid;
+      allow create: if (isVerifiedOrPhoneUser() || isAdmin())
+        && isValidId(notifId)
+        && isValidAppNotification(incoming())
+        && incoming().senderUid == request.auth.uid
+        && incoming().isRead == false
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notifId)
+        && isVerifiedOrPhoneUser()
+        && existing().recipientUid == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+        && incoming().isRead is bool;
+      allow delete: if isValidId(notifId) && isVerifiedOrPhoneUser() && existing().recipientUid == request.auth.uid;
     }
   }
 }

@@ -368,21 +368,16 @@ export function createOwnerListingsRouter(): express.Router {
     res.json({ listings: approved });
   });
 
-  // OWNER: View own listings (matches ownerKey or mobile)
+  // OWNER: View own listings (strictly matched by session ownerKey)
   router.get('/owner-listings/mine', (req, res) => {
     const ownerKey = cleanText(req.query.ownerKey, 128);
-    const mobile = cleanIndianMobile(req.query.mobile);
-    if (!ownerKey && !isValidIndianMobile(mobile)) {
+    if (!ownerKey || !/^[a-zA-Z0-9_-]{6,128}$/.test(ownerKey)) {
       res.json({ listings: [] });
       return;
     }
     const db = readDb();
     const mine = db.listings
-      .filter((l) => {
-        if (ownerKey && l.ownerKey === ownerKey) return true;
-        if (isValidIndianMobile(mobile) && l.mobile === mobile) return true;
-        return false;
-      })
+      .filter((l) => l.ownerKey === ownerKey)
       .sort((a, b) => (b.updatedAt || b.submittedAt).localeCompare(a.updatedAt || a.submittedAt));
     res.json({ listings: mine });
   });
@@ -437,10 +432,7 @@ export function createOwnerListingsRouter(): express.Router {
     }
 
     const existing = db.listings[idx];
-    const reqMobile = cleanIndianMobile(body.authMobile || body.mobile);
-    const authorized =
-      (ownerKey && existing.ownerKey === ownerKey) ||
-      (isValidIndianMobile(reqMobile) && existing.mobile === reqMobile);
+    const authorized = Boolean(ownerKey && existing.ownerKey === ownerKey);
 
     if (!authorized) {
       res.status(403).json({ error: 'You can only edit your own listing.' });

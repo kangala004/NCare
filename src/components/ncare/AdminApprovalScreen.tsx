@@ -44,6 +44,7 @@ import {
 } from '../../utils/ownerListingsApi';
 import { LocationPinPicker } from './LocationPinPicker';
 import { AdminPartnersTab } from './AdminPartnersTab';
+import { AdminDoctorsTab } from './AdminDoctorsTab';
 
 interface AdminApprovalScreenProps {
   language: Language;
@@ -81,7 +82,7 @@ export function AdminApprovalScreen({
   const [authBusy, setAuthBusy] = useState(false);
 
   // Dashboard state
-  const [adminSection, setAdminSection] = useState<'owners' | 'partners'>('owners');
+  const [adminSection, setAdminSection] = useState<'owners' | 'partners' | 'doctors'>('owners');
   const [listings, setListings] = useState<OwnerListing[]>([]);
   const [stats, setStats] = useState<AdminDashboardStats>(EMPTY_STATS);
   const [filter, setFilter] = useState<AdminFilter>('pending');
@@ -341,12 +342,12 @@ export function AdminApprovalScreen({
           </div>
         </div>
 
-        {/* Section Switcher: Farm Owners | Partners */}
-        <div className="mx-auto mt-4 grid max-w-[380px] grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-white p-1 shadow-xs">
+        {/* Section Switcher: Farm Owners | Partners | Doctors */}
+        <div className="mx-auto mt-4 grid max-w-[380px] grid-cols-3 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-white p-1 shadow-xs">
           <button
             type="button"
             onClick={() => setAdminSection('owners')}
-            className={`min-h-[38px] rounded-xl text-xs font-extrabold ${
+            className={`min-h-[38px] rounded-xl text-[11px] font-extrabold ${
               adminSection === 'owners' ? 'bg-[#0B4D2E] text-white' : 'text-[#4B5C50]'
             }`}
           >
@@ -355,17 +356,30 @@ export function AdminApprovalScreen({
           <button
             type="button"
             onClick={() => setAdminSection('partners')}
-            className={`min-h-[38px] rounded-xl text-xs font-extrabold ${
+            className={`min-h-[38px] rounded-xl text-[11px] font-extrabold ${
               adminSection === 'partners' ? 'bg-[#F97316] text-white' : 'text-[#4B5C50]'
             }`}
           >
             {te ? 'భాగస్వాములు' : 'Partners'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setAdminSection('doctors')}
+            className={`min-h-[38px] rounded-xl text-[11px] font-extrabold ${
+              adminSection === 'doctors' ? 'bg-[#0B4D2E] text-white' : 'text-[#4B5C50]'
+            }`}
+          >
+            {te ? 'డాక్టర్లు' : 'Doctors'}
           </button>
         </div>
 
         {adminSection === 'partners' ? (
           <div className="mx-auto mt-3 max-w-[430px]">
             <AdminPartnersTab language={language} />
+          </div>
+        ) : adminSection === 'doctors' ? (
+          <div className="mx-auto mt-3 max-w-[430px]">
+            <AdminDoctorsTab language={language} />
           </div>
         ) : (
         <div className="mx-auto mt-6 max-w-[380px] rounded-3xl border border-[#14532D]/20 bg-white p-5 shadow-md">
@@ -559,12 +573,12 @@ export function AdminApprovalScreen({
       </header>
 
       <div className="space-y-3 px-3.5 pt-3">
-        {/* Section Switcher: Farm Owners | Partners */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-white p-1 shadow-xs">
+        {/* Section Switcher: Farm Owners | Partners | Doctors */}
+        <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-[#EAE0C8] bg-white p-1 shadow-xs">
           <button
             type="button"
             onClick={() => setAdminSection('owners')}
-            className={`min-h-[38px] rounded-xl text-xs font-extrabold ${
+            className={`min-h-[38px] rounded-xl text-[11px] font-extrabold ${
               adminSection === 'owners' ? 'bg-[#0B4D2E] text-white' : 'text-[#4B5C50]'
             }`}
           >
@@ -573,16 +587,27 @@ export function AdminApprovalScreen({
           <button
             type="button"
             onClick={() => setAdminSection('partners')}
-            className={`min-h-[38px] rounded-xl text-xs font-extrabold ${
+            className={`min-h-[38px] rounded-xl text-[11px] font-extrabold ${
               adminSection === 'partners' ? 'bg-[#F97316] text-white' : 'text-[#4B5C50]'
             }`}
           >
             {te ? 'భాగస్వాములు' : 'Partners'}
           </button>
+          <button
+            type="button"
+            onClick={() => setAdminSection('doctors')}
+            className={`min-h-[38px] rounded-xl text-[11px] font-extrabold ${
+              adminSection === 'doctors' ? 'bg-[#0B4D2E] text-white' : 'text-[#4B5C50]'
+            }`}
+          >
+            {te ? 'డాక్టర్లు' : 'Doctors'}
+          </button>
         </div>
 
         {adminSection === 'partners' ? (
           <AdminPartnersTab language={language} />
+        ) : adminSection === 'doctors' ? (
+          <AdminDoctorsTab language={language} />
         ) : (
         <>
         {toast && (

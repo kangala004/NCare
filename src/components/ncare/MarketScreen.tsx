@@ -606,13 +606,10 @@ export function MarketScreen({
           <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#C2410C]" />
           <div className="leading-snug">
             <p className="text-[12px] font-extrabold">
-              అడ్వాన్స్ డబ్బు పంపవద్దు. నేరుగా చూసి కొనండి.
+              {te
+                ? 'అడ్వాన్స్ డబ్బు పంపవద్దు. నేరుగా చూసి కొనండి.'
+                : 'Do not send advance money. Inspect in person before buying.'}
             </p>
-            {!te && (
-              <p className="text-[10.5px] font-semibold text-[#7C2D12]">
-                Do not send advance money. Inspect in person before buying.
-              </p>
-            )}
           </div>
         </div>
 

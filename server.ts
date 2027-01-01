@@ -425,20 +425,30 @@ Additional strict rules:
     }
     input.push({ type: 'text', text: promptText });
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input,
-      system_instruction: systemInstruction,
-      store: false,
-      generation_config: {
-        thinking_level: 'low',
-      },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: RESPONSE_SCHEMA,
-      },
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
+    let interaction;
+    try {
+      interaction = await ai.interactions.create(
+        {
+          model: 'gemini-helium',
+          input,
+          system_instruction: systemInstruction,
+          store: false,
+          generation_config: {
+            thinking_level: 'low',
+          },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: RESPONSE_SCHEMA,
+          },
+        },
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const rawText = interaction.output_text?.trim();
     if (!rawText) {
@@ -469,16 +479,21 @@ Additional strict rules:
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
+    const isAbort =
+      (err instanceof Error && err.name === 'AbortError') ||
+      message.toLowerCase().includes('abort');
     console.error('Symptom check error:', message);
     const isRateLimit = message.includes('429') || message.includes('RESOURCE_EXHAUSTED');
     const isAuthError = message.includes('401') || message.includes('403') || message.includes('API_KEY_INVALID');
 
-    res.status(isRateLimit ? 429 : isAuthError ? 403 : 500).json({
-      error: isRateLimit
-        ? 'ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. కొద్దిసేపు ఆగి మళ్లీ ప్రయత్నించండి.'
-        : isAuthError
-          ? 'API కీ సమస్య ఉంది. Settings > Secrets లో API కీని తనిఖీ చేయండి.'
-          : 'సమాచారం విశ్లేషించలేకపోయాము. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.',
+    res.status(isAbort ? 504 : isRateLimit ? 429 : isAuthError ? 403 : 500).json({
+      error: isAbort
+        ? 'విశ్లేషణకు సమయం ఎక్కువగా పడుతోంది. దయచేసి మళ్లీ ప్రయత్నించండి.'
+        : isRateLimit
+          ? 'ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. కొద్దిసేపు ఆగి మళ్లీ ప్రయత్నించండి.'
+          : isAuthError
+            ? 'API కీ సమస్య ఉంది. Settings > Secrets లో API కీని తనిఖీ చేయండి.'
+            : 'సమాచారం విశ్లేషించలేకపోయాము. దయచేసి ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.',
       details: message,
     });
   }
@@ -726,21 +741,31 @@ STRICT SAFETY RULES:
       'Examine the attached image carefully together with the reported symptoms and return structured JSON matching the schema.',
     ];
 
-    const interaction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: [
-        { type: 'image', mime_type: safeMimeType, data: imageBase64 },
-        { type: 'text', text: promptLines.join('\n') },
-      ],
-      system_instruction: systemInstruction,
-      store: false,
-      generation_config: { thinking_level: 'low' },
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: AI_SCAN_SCHEMA,
-      },
-    });
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 35000);
+    let interaction;
+    try {
+      interaction = await ai.interactions.create(
+        {
+          model: 'gemini-helium',
+          input: [
+            { type: 'image', mime_type: safeMimeType, data: imageBase64 },
+            { type: 'text', text: promptLines.join('\n') },
+          ],
+          system_instruction: systemInstruction,
+          store: false,
+          generation_config: { thinking_level: 'low' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: AI_SCAN_SCHEMA,
+          },
+        },
+        { signal: controller.signal }
+      );
+    } finally {
+      clearTimeout(timeoutId);
+    }
 
     const rawText = interaction.output_text?.trim();
     if (!rawText) throw new Error('Empty AI scan response');
@@ -867,24 +892,31 @@ STRICT SAFETY RULES:
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
+    const isAbort =
+      (err instanceof Error && err.name === 'AbortError') ||
+      message.toLowerCase().includes('abort');
     console.error('AI scan error:', message);
     const isRateLimit = message.includes('429') || message.includes('RESOURCE_EXHAUSTED');
     const isAuthError =
       message.includes('401') || message.includes('403') || message.includes('API_KEY_INVALID');
     const isTe = req.body?.language !== 'en';
 
-    res.status(isRateLimit ? 429 : isAuthError ? 403 : 500).json({
-      error: isRateLimit
+    res.status(isAbort ? 504 : isRateLimit ? 429 : isAuthError ? 403 : 500).json({
+      error: isAbort
         ? isTe
-          ? 'ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. కొద్దిసేపు ఆగి మళ్లీ ప్రయత్నించండి.'
-          : 'Too many requests right now. Please wait a moment and try again.'
-        : isAuthError
+          ? 'స్కాన్ సమయం ముగిసింది. దయచేసి మళ్లీ ప్రయత్నించండి.'
+          : 'AI scan timed out. Please try again.'
+        : isRateLimit
           ? isTe
-            ? 'API కీ సమస్య ఉంది. Settings > Secrets లో తనిఖీ చేయండి.'
-            : 'API key issue. Please check Settings > Secrets.'
-          : isTe
-            ? 'స్కాన్ విశ్లేషణ పూర్తి కాలేదు. ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.'
-            : 'Could not complete AI scan. Please check internet and try again.',
+            ? 'ప్రస్తుతం ఎక్కువ అభ్యర్థనలు వస్తున్నాయి. కొద్దిసేపు ఆగి మళ్లీ ప్రయత్నించండి.'
+            : 'Too many requests right now. Please wait a moment and try again.'
+          : isAuthError
+            ? isTe
+              ? 'API కీ సమస్య ఉంది. Settings > Secrets లో తనిఖీ చేయండి.'
+              : 'API key issue. Please check Settings > Secrets.'
+            : isTe
+              ? 'స్కాన్ విశ్లేషణ పూర్తి కాలేదు. ఇంటర్నెట్ తనిఖీ చేసి మళ్లీ ప్రయత్నించండి.'
+              : 'Could not complete AI scan. Please check internet and try again.',
     });
   }
 });

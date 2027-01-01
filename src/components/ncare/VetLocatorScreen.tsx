@@ -429,6 +429,8 @@ interface VetLocatorScreenProps {
   consultations?: ConsultationCase[];
   currentUid?: string;
   farmerName?: string;
+  farmerMobile?: string;
+  farmerArea?: string;
   onRequireLogin?: () => void;
   onCreateConsultation?: (record: ConsultationCase, initialMessage: ConsultationMessage) => void;
   onDeleteConsultation?: (id: string) => void;
@@ -441,6 +443,8 @@ export function VetLocatorScreen({
   consultations = [],
   currentUid,
   farmerName,
+  farmerMobile,
+  farmerArea,
   onRequireLogin,
   onCreateConsultation,
   onDeleteConsultation,
@@ -622,6 +626,8 @@ export function VetLocatorScreen({
             }))}
           currentUid={currentUid}
           farmerName={farmerName}
+          farmerMobile={farmerMobile}
+          farmerArea={farmerArea}
           onRequireLogin={onRequireLogin}
           onCreateConsultation={(rec, msg) => onCreateConsultation?.(rec, msg)}
           onDeleteConsultation={(id) => onDeleteConsultation?.(id)}

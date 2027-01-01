@@ -15,7 +15,7 @@ import {
   Syringe,
 } from 'lucide-react';
 import { ASSETS } from '../../data/ncareData';
-import type { Language } from '../../types';
+import type { Batch, Language } from '../../types';
 import { DiseaseGuideScreen } from './DiseaseGuideScreen';
 import { DosageCalculatorScreen } from './DosageCalculatorScreen';
 import { EggMeatSafetyScreen } from './EggMeatSafetyScreen';
@@ -273,6 +273,12 @@ export function PoultryHealthModulesScreen({
 interface PoultryHealthModuleDetailScreenProps {
   language: Language;
   moduleId: PoultryHealthModuleId;
+  batches?: Batch[];
+  currentUid?: string;
+  farmerName?: string;
+  farmerMobile?: string;
+  farmerArea?: string;
+  onRequireLogin?: () => void;
   onBack: () => void;
   onOpenMortality?: () => void;
   onOpenVaccination?: () => void;
@@ -283,6 +289,12 @@ interface PoultryHealthModuleDetailScreenProps {
 export function PoultryHealthModuleDetailScreen({
   language,
   moduleId,
+  batches,
+  currentUid,
+  farmerName,
+  farmerMobile,
+  farmerArea,
+  onRequireLogin,
   onBack,
   onOpenMortality,
   onOpenVaccination,
@@ -342,7 +354,18 @@ export function PoultryHealthModuleDetailScreen({
   }
 
   if (moduleId === 'vet-connect') {
-    return <VetConnectScreen language={language} onBack={onBack} />;
+    return (
+      <VetConnectScreen
+        language={language}
+        batches={batches}
+        currentUid={currentUid}
+        farmerName={farmerName}
+        farmerMobile={farmerMobile}
+        farmerArea={farmerArea}
+        onRequireLogin={onRequireLogin}
+        onBack={onBack}
+      />
+    );
   }
 
   if (moduleId === 'treatment-records') {
