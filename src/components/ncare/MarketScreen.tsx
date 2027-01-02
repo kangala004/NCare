@@ -22,6 +22,7 @@ import { LiveMarketRateCard } from './LiveMarketRateCard';
 import { LiveMarketSheet, type LiveMarketSnapshot } from './LiveMarketSheet';
 import { MarketAdsMap } from './MarketAdsMap';
 import { RoosterLogo } from './RoosterLogo';
+import { VerifiedSellerBadge } from './VerifiedSellerBadge';
 import {
   buildTelUrl,
   buildWhatsAppUrl,
@@ -43,6 +44,7 @@ import type {
   MarketRateSubmission,
   OwnerListing,
   SellerRating,
+  VerifiedSellerPublic,
 } from '../../types';
 import { requestCurrentGps } from '../../utils/gps';
 import { formatShortDate, getTodayISO } from '../../utils/storage';
@@ -67,6 +69,7 @@ interface MarketScreenProps {
   onOpenOwnerSell?: () => void;
   marketRates?: MarketRateSubmission[];
   sellerRatings?: SellerRating[];
+  verifiedSellersMap?: Record<string, VerifiedSellerPublic>;
   onSubmitMarketRate?: (rate: Omit<MarketRateSubmission, 'id' | 'ownerUid'>) => void;
 }
 
@@ -98,6 +101,7 @@ export function MarketScreen({
   onOpenOwnerSell,
   marketRates = [],
   sellerRatings = [],
+  verifiedSellersMap = {},
   onSubmitMarketRate,
 }: MarketScreenProps) {
   const te = language === 'te';
@@ -114,6 +118,7 @@ export function MarketScreen({
   const [selectedBadge, setSelectedBadge] = useState<string>('all');
   const [selectedPandemType, setSelectedPandemType] = useState<string>('all');
   const [onlySaved, setOnlySaved] = useState(false);
+  const [onlyVerified, setOnlyVerified] = useState(false);
   const [maxPrice, setMaxPrice] = useState<number>(3000);
   const [sortBy, setSortBy] = useState<'distance' | 'price-low' | 'price-high'>('distance');
   const [viewMode, setViewMode] = useState<'grid' | 'location' | 'map'>('grid');
@@ -253,6 +258,9 @@ export function MarketScreen({
     const q = query.trim().toLowerCase();
     return adsWithDistance
       .filter((ad) => (onlySaved ? savedAdIds.includes(ad.id) : true))
+      .filter((ad) =>
+        onlyVerified ? Boolean(ad.ownerUid && verifiedSellersMap[ad.ownerUid]) : true
+      )
       .filter((ad) => (selectedCategory === 'all' ? true : ad.category === selectedCategory))
       .filter((ad) => (selectedBreed === 'all' ? true : ad.breed === selectedBreed))
       .filter((ad) => (selectedLocation === 'all' ? true : ad.village === selectedLocation))
@@ -279,13 +287,34 @@ export function MarketScreen({
       })
       .sort((a, b) => {
         if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
-        if (sortBy === 'price-low') return a.price - b.price;
-        if (sortBy === 'price-high') return b.price - a.price;
-        return a.computedDistanceKm - b.computedDistanceKm;
+        const aVer = Boolean(a.ownerUid && verifiedSellersMap[a.ownerUid]);
+        const bVer = Boolean(b.ownerUid && verifiedSellersMap[b.ownerUid]);
+        const sameArea =
+          a.village.trim().toLowerCase() === b.village.trim().toLowerCase();
+        if (sameArea && a.price === b.price && aVer !== bVer) {
+          return aVer ? -1 : 1;
+        }
+        if (sortBy === 'price-low') {
+          if (a.price !== b.price) return a.price - b.price;
+          if (aVer !== bVer) return aVer ? -1 : 1;
+          return a.computedDistanceKm - b.computedDistanceKm;
+        }
+        if (sortBy === 'price-high') {
+          if (b.price !== a.price) return b.price - a.price;
+          if (aVer !== bVer) return aVer ? -1 : 1;
+          return a.computedDistanceKm - b.computedDistanceKm;
+        }
+        if (a.computedDistanceKm !== b.computedDistanceKm) {
+          return a.computedDistanceKm - b.computedDistanceKm;
+        }
+        if (aVer !== bVer) return aVer ? -1 : 1;
+        return 0;
       });
   }, [
     adsWithDistance,
     onlySaved,
+    onlyVerified,
+    verifiedSellersMap,
     savedAdIds,
     query,
     selectedCategory,
@@ -440,10 +469,20 @@ export function MarketScreen({
                 <span className="text-[#6B7280]">({ratingInfo.count})</span>
               </p>
             )}
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5">
+              <span className="truncate text-[9.5px] font-bold text-[#0B4D2E]">
+                {ad.ownerName}
+              </span>
+              <VerifiedSellerBadge
+                verified={Boolean(ad.ownerUid && verifiedSellersMap[ad.ownerUid])}
+                language={language}
+                size="xs"
+              />
+            </div>
             <p className="mt-0.5 flex items-center gap-1 truncate text-[9.5px] font-bold text-[#6B7280]">
               <MapPin className="h-2.5 w-2.5 shrink-0 text-[#FF7A00]" />
               <span className="truncate">
-                {ad.village} · {ad.computedDistanceKm} km
+                {ad.village} · {ad.computedDistanceKm} {te ? 'కి.మీ' : 'km'}
               </span>
             </p>
           </div>
@@ -949,6 +988,17 @@ export function MarketScreen({
         <div className="-mx-3.5 flex items-center gap-1.5 overflow-x-auto px-3.5 pb-0.5">
           <button
             type="button"
+            onClick={() => setOnlyVerified((v) => !v)}
+            className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold transition-colors ${
+              onlyVerified
+                ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white shadow-xs'
+                : 'border-[#0B4D2E]/35 bg-white text-[#0B4D2E]'
+            }`}
+          >
+            {te ? 'ధృవీకరించిన విక్రేతలు మాత్రమే' : 'Verified Sellers Only'}
+          </button>
+          <button
+            type="button"
             onClick={() => setSelectedLocation('all')}
             className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-extrabold ${
               selectedLocation === 'all'
@@ -1398,7 +1448,7 @@ export function MarketScreen({
         <button
           type="button"
           onClick={onOpenAdPost}
-          className="fixed bottom-[76px] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white bg-[#FF7A00] px-4 py-2 text-[12px] font-extrabold text-white shadow-[0_6px_18px_rgba(255,122,0,0.42)] transition-transform active:scale-95"
+          className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-white bg-[#FF7A00] px-4 py-2 text-[12px] font-extrabold text-white shadow-[0_6px_18px_rgba(255,122,0,0.42)] transition-transform active:scale-95"
         >
           <Plus className="h-4 w-4" strokeWidth={3} />
           <span>{t(language, 'postAdBtn')}</span>

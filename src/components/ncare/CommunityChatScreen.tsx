@@ -749,7 +749,7 @@ export function CommunityChatScreen({
       {user && (
         <form
           onSubmit={handleSend}
-          className="fixed bottom-[74px] left-1/2 z-30 flex w-full max-w-[430px] -translate-x-1/2 items-center gap-1.5 border-t border-[#EAE0C8] bg-[#FFF8E1]/95 px-3 py-2.5 backdrop-blur-md"
+          className="fixed bottom-[calc(64px+env(safe-area-inset-bottom,0px))] left-1/2 z-30 flex w-full max-w-[430px] -translate-x-1/2 items-center gap-1.5 border-t border-[#EAE0C8] bg-[#FFF8E1]/95 px-3 py-2.5 backdrop-blur-md"
         >
           <button
             type="button"

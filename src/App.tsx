@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  Home,
+  Layers,
   LogOut,
   Mic,
   Stethoscope,
+  Store,
+  Wallet,
 } from 'lucide-react';
 import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
@@ -18,6 +22,8 @@ import {
   subscribeSellerRatings,
   toggleMarketAdSoldInCloud,
 } from './utils/marketAdsSync';
+import { subscribeVerifiedSellers } from './utils/sellerVerificationSync';
+import { MyDealReceiptsScreen } from './components/ncare/MyDealReceiptsScreen';
 import {
   fetchApprovedOwnerListings,
   getCachedApprovedListings,
@@ -97,7 +103,6 @@ import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import {
   ASSETS,
   getExpectedSaleDays,
-  NAV_ICONS,
 } from './data/ncareData';
 import type {
   AIScanResultData,
@@ -130,6 +135,7 @@ import type {
   EquipmentItem,
   PredatorLossLog,
   VaccineStockItem,
+  VerifiedSellerPublic,
 } from './types';
 import { getUrgentHomeHatchAlerts } from './utils/broodingAlerts';
 import { getAllMortalityAlerts } from './utils/mortalityAlert';
@@ -165,9 +171,19 @@ export default function App() {
   const [voiceToast, setVoiceToast] = useState('');
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [adminGateAllowed, setAdminGateAllowed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('admin') === '1';
+  });
+  const isVerifiedAdmin = Boolean(
+    cloudUser &&
+      cloudUser.email?.toLowerCase() === 'mr.kangala004@gmail.com' &&
+      cloudUser.emailVerified
+  );
   const [cloudAds, setCloudAds] = useState<MarketAd[]>([]);
   const [marketRates, setMarketRates] = useState<MarketRateSubmission[]>([]);
   const [sellerRatings, setSellerRatings] = useState<SellerRating[]>([]);
+  const [verifiedSellersMap, setVerifiedSellersMap] = useState<Record<string, VerifiedSellerPublic>>({});
   const [cloudError, setCloudError] = useState('');
   const [selectedBatchId, setSelectedBatchId] = useState<string>('');
   const [selectedHealthModuleId, setSelectedHealthModuleId] =
@@ -561,6 +577,11 @@ export default function App() {
       unsubRatings();
     };
   }, [farmerSignedIn]);
+
+  useEffect(() => {
+    const unsub = subscribeVerifiedSellers(setVerifiedSellersMap);
+    return () => unsub();
+  }, []);
 
   const handleCloudSignIn = () => {
     setAuthStage('login');
@@ -1415,6 +1436,15 @@ export default function App() {
     navigate('my-ads');
   };
 
+  const handleMarkAdSoldOnce = (adId: string) => {
+    setStore((prev) => ({
+      ...prev,
+      marketAds: (prev.marketAds || []).map((a) =>
+        a.id === adId ? { ...a, status: 'sold' } : a
+      ),
+    }));
+  };
+
   const handleToggleAdSold = (adId: string) => {
     if (!requireAuthForSave()) return;
     const cloudMatch = cloudAds.find((a) => a.id === adId);
@@ -1913,10 +1943,12 @@ export default function App() {
     screen === 'settings' ||
     screen === 'farm-care' ||
     screen === 'poultry-health' ||
-    screen === 'poultry-health-module';
+    screen === 'poultry-health-module' ||
+    screen === 'admin-approval';
   const isBatchActive =
     screen === 'batches' ||
     screen === 'batch-detail' ||
+    screen === 'eggs' ||
     screen === 'vaccines' ||
     screen === 'mortality' ||
     screen === 'weight';
@@ -1930,6 +1962,7 @@ export default function App() {
     screen === 'market' ||
     screen === 'ad-detail' ||
     screen === 'my-ads' ||
+    screen === 'my-deal-receipts' ||
     screen === 'ad-post' ||
     screen === 'owner-sell' ||
     screen === 'admin-approval';
@@ -1938,7 +1971,12 @@ export default function App() {
     isMarketFlow ||
     screen === 'community-chat' ||
     screen === 'upgrade-plan';
-  const isMarketActive = isMarketFlow;
+  const isMarketActive =
+    (isMarketFlow && screen !== 'admin-approval') ||
+    screen === 'plans-shop' ||
+    screen === 'partner-detail' ||
+    screen === 'partner-register' ||
+    screen === 'my-partner-profile';
   const isMoneyActive = screen === 'money';
   const marketAds = useMemo(() => {
     const localAds = store.marketAds || [];
@@ -1993,7 +2031,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#EBE6D5] sm:py-4">
       {/* Play Store Mobile Phone Width Shell */}
-      <div className="relative mx-auto min-h-screen w-full max-w-[430px] bg-[#FFFBF0] shadow-[0_10px_40px_rgba(20,83,45,0.18)] sm:min-h-[calc(100vh-2rem)] sm:overflow-hidden sm:rounded-[30px] sm:border sm:border-[#DDD5BC]">
+      <div className="relative mx-auto min-h-screen w-full max-w-[430px] bg-[#FFFBF0] shadow-[0_10px_40px_rgba(20,83,45,0.18)] sm:min-h-[calc(100vh-2rem)] sm:overflow-x-clip sm:rounded-[30px] sm:border sm:border-[#DDD5BC]">
         {/* Global Real Naatu Kodi PNG Watermark on every screen */}
         <div
           aria-hidden="true"
@@ -2601,6 +2639,7 @@ export default function App() {
               onOpenOwnerSell={() => navigate('owner-sell')}
               marketRates={marketRates}
               sellerRatings={sellerRatings}
+              verifiedSellersMap={verifiedSellersMap}
               onSubmitMarketRate={handleSubmitMarketRate}
             />
           )}
@@ -2613,7 +2652,12 @@ export default function App() {
               language={language}
               currentUid={cloudUser?.uid}
               cloudSignedIn={farmerSignedIn}
+              farmerProfile={store.farmerProfile}
               sellerRatings={sellerRatings}
+              verifiedSeller={
+                activeAd.ownerUid ? verifiedSellersMap[activeAd.ownerUid] || null : null
+              }
+              onOpenLogin={handleCloudSignIn}
               onRateSeller={handleRateSeller}
               onToggleSave={() => handleToggleSaveAd(activeAd.id)}
               onToggleSold={handleToggleAdSold}
@@ -2625,6 +2669,7 @@ export default function App() {
           {screen === 'my-ads' && (
             <MyAdsScreen
               ads={marketAds}
+              uid={cloudUser?.uid}
               language={language}
               onBack={() => navigate('market')}
               onNewAd={() => {
@@ -2641,7 +2686,19 @@ export default function App() {
                 navigate('ad-detail');
               }}
               onToggleSold={handleToggleAdSold}
+              onMarkAdSold={handleMarkAdSoldOnce}
+              onOpenDealReceipts={() => navigate('my-deal-receipts')}
               onDeleteAd={handleDeleteMarketAd}
+            />
+          )}
+
+          {screen === 'my-deal-receipts' && (
+            <MyDealReceiptsScreen
+              uid={cloudUser?.uid}
+              language={language}
+              onBack={() => navigate('settings')}
+              onOpenLogin={handleCloudSignIn}
+              onAdMarkedSold={handleMarkAdSoldOnce}
             />
           )}
 
@@ -2674,7 +2731,7 @@ export default function App() {
             />
           )}
 
-          {screen === 'admin-approval' && (
+          {screen === 'admin-approval' && (isVerifiedAdmin || adminGateAllowed) && (
             <AdminApprovalScreen
               language={language}
               onBack={() => {
@@ -2734,6 +2791,11 @@ export default function App() {
               settings={store.settings}
               farmerProfile={store.farmerProfile}
               userId={cloudUser?.uid}
+              isAdmin={isVerifiedAdmin}
+              onOpenAdminGate={() => {
+                setAdminGateAllowed(true);
+                navigate('admin-approval');
+              }}
               onChangeSettings={handleUpdateSettings}
               onUpdateProfile={handleUpdateProfile}
               onRestoreStore={(next) => {
@@ -2743,6 +2805,9 @@ export default function App() {
                 window.setTimeout(() => setVoiceToast(''), 2800);
               }}
               onNavigate={(nextScreen) => {
+                if (nextScreen === 'admin-approval' && !isVerifiedAdmin && !adminGateAllowed) {
+                  return;
+                }
                 if (nextScreen === 'my-partner-profile') {
                   setMyPartnerBackScreen('settings');
                 }
@@ -2770,59 +2835,60 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('home')}
-              className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
-                isHomeActive ? 'text-[#14532D]' : 'text-[#64746B]'
+              aria-current={isHomeActive ? 'page' : undefined}
+              className={`relative flex h-full flex-col items-center justify-center gap-0.5 transition-colors ${
+                isHomeActive ? 'text-[#0B4D2E]' : 'text-[#64746B]'
               }`}
             >
-              <img
-                src={NAV_ICONS.home}
-                alt=""
-                className={`h-6 w-6 object-contain transition-transform ${
-                  isHomeActive ? 'scale-105 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+              <Home
+                className={`h-[22px] w-[22px] transition-transform ${
+                  isHomeActive ? 'scale-105 text-[#0B4D2E]' : 'text-[#64746B]'
                 }`}
+                strokeWidth={isHomeActive ? 2.5 : 2}
               />
-              <span className={`text-[9.5px] ${isHomeActive ? 'font-extrabold' : 'font-bold'}`}>
+              <span className={`whitespace-nowrap text-[10px] leading-tight ${isHomeActive ? 'font-extrabold' : 'font-bold'}`}>
                 {t(language, 'navHome')}
               </span>
-              {isHomeActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
+              {isHomeActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#0B4D2E]" />}
             </button>
 
             <button
               type="button"
               onClick={() => navigate('batches')}
-              className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
-                isBatchActive ? 'text-[#14532D]' : 'text-[#64746B]'
+              aria-current={isBatchActive ? 'page' : undefined}
+              className={`relative flex h-full flex-col items-center justify-center gap-0.5 transition-colors ${
+                isBatchActive ? 'text-[#0B4D2E]' : 'text-[#64746B]'
               }`}
             >
-              <img
-                src={NAV_ICONS.batch}
-                alt=""
-                className={`h-6 w-6 object-contain transition-transform ${
-                  isBatchActive ? 'scale-105 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+              <Layers
+                className={`h-[22px] w-[22px] transition-transform ${
+                  isBatchActive ? 'scale-105 text-[#0B4D2E]' : 'text-[#64746B]'
                 }`}
+                strokeWidth={isBatchActive ? 2.5 : 2}
               />
-              <span className={`text-[9.5px] ${isBatchActive ? 'font-extrabold' : 'font-bold'}`}>
+              <span className={`whitespace-nowrap text-[10px] leading-tight ${isBatchActive ? 'font-extrabold' : 'font-bold'}`}>
                 {t(language, 'navBatch')}
               </span>
-              {isBatchActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
+              {isBatchActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#0B4D2E]" />}
             </button>
 
             {/* Elevated Orange Center AI Doctor Button with Stethoscope icon */}
             <button
               type="button"
               onClick={() => navigate('ai-doctor')}
-              className="flex flex-col items-center justify-center"
+              aria-current={isAIActive ? 'page' : undefined}
+              className="flex h-full flex-col items-center justify-center"
             >
               <div
-                className={`-mt-5 flex h-12 w-12 items-center justify-center rounded-full border-[3px] border-white shadow-[0_5px_14px_rgba(255,122,0,0.38)] ring-2 ${
+                className={`-mt-5 flex h-12 w-12 items-center justify-center rounded-full border-[3px] border-white shadow-[0_5px_14px_rgba(249,115,22,0.4)] ring-2 transition-transform active:scale-95 ${
                   isAIActive
-                    ? 'bg-[#14532D] text-white ring-[#FF7A00]'
-                    : 'bg-[#F97316] text-white ring-[#14532D]/20'
+                    ? 'bg-[#0B4D2E] text-white ring-[#F97316]'
+                    : 'bg-[#F97316] text-white ring-[#0B4D2E]/20'
                 }`}
               >
                 <Stethoscope className="h-6 w-6" strokeWidth={2.4} />
               </div>
-              <span className={`mt-0.5 text-[9.5px] font-extrabold ${isAIActive ? 'text-[#F97316]' : 'text-[#14532D]'}`}>
+              <span className={`mt-0.5 whitespace-nowrap text-[10px] leading-tight font-extrabold ${isAIActive ? 'text-[#F97316]' : 'text-[#0B4D2E]'}`}>
                 {t(language, 'navAiDoctor')}
               </span>
             </button>
@@ -2830,41 +2896,41 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('market')}
-              className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
-                isMarketActive ? 'text-[#14532D]' : 'text-[#64746B]'
+              aria-current={isMarketActive ? 'page' : undefined}
+              className={`relative flex h-full flex-col items-center justify-center gap-0.5 transition-colors ${
+                isMarketActive ? 'text-[#0B4D2E]' : 'text-[#64746B]'
               }`}
             >
-              <img
-                src={NAV_ICONS.market}
-                alt=""
-                className={`h-6 w-6 object-contain transition-transform ${
-                  isMarketActive ? 'scale-105 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+              <Store
+                className={`h-[22px] w-[22px] transition-transform ${
+                  isMarketActive ? 'scale-105 text-[#0B4D2E]' : 'text-[#64746B]'
                 }`}
+                strokeWidth={isMarketActive ? 2.5 : 2}
               />
-              <span className={`text-[9.5px] ${isMarketActive ? 'font-extrabold' : 'font-bold'}`}>
+              <span className={`whitespace-nowrap text-[10px] leading-tight ${isMarketActive ? 'font-extrabold' : 'font-bold'}`}>
                 {t(language, 'navMarket')}
               </span>
-              {isMarketActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
+              {isMarketActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#0B4D2E]" />}
             </button>
 
             <button
               type="button"
               onClick={() => navigate('money')}
-              className={`relative flex h-full flex-col items-center justify-center gap-0.5 ${
-                isMoneyActive ? 'text-[#14532D]' : 'text-[#64746B]'
+              aria-current={isMoneyActive ? 'page' : undefined}
+              className={`relative flex h-full flex-col items-center justify-center gap-0.5 transition-colors ${
+                isMoneyActive ? 'text-[#0B4D2E]' : 'text-[#64746B]'
               }`}
             >
-              <img
-                src={NAV_ICONS.money}
-                alt=""
-                className={`h-6 w-6 object-contain transition-transform ${
-                  isMoneyActive ? 'scale-105 opacity-100 drop-shadow-xs' : 'opacity-75 grayscale-[20%]'
+              <Wallet
+                className={`h-[22px] w-[22px] transition-transform ${
+                  isMoneyActive ? 'scale-105 text-[#0B4D2E]' : 'text-[#64746B]'
                 }`}
+                strokeWidth={isMoneyActive ? 2.5 : 2}
               />
-              <span className={`text-[9.5px] ${isMoneyActive ? 'font-extrabold' : 'font-bold'}`}>
+              <span className={`whitespace-nowrap text-[10px] leading-tight ${isMoneyActive ? 'font-extrabold' : 'font-bold'}`}>
                 {t(language, 'navMoney')}
               </span>
-              {isMoneyActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#14532D]" />}
+              {isMoneyActive && <span className="absolute bottom-0.5 h-[2.5px] w-7 rounded-full bg-[#0B4D2E]" />}
             </button>
           </div>
         </nav>

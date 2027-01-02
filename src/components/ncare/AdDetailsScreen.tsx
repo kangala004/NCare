@@ -11,6 +11,7 @@ import {
   MessageCircle,
   Navigation,
   Phone,
+  ReceiptText,
   Share2,
   ShieldCheck,
   Star,
@@ -25,8 +26,16 @@ import {
   getCategoryLabel,
   resolveAdCoords,
 } from '../../data/marketAdsData';
-import type { Language, MarketAd, SellerRating } from '../../types';
+import type {
+  FarmerProfile,
+  Language,
+  MarketAd,
+  SellerRating,
+  VerifiedSellerPublic,
+} from '../../types';
+import { DealReceiptRequestModal } from './DealReceiptRequestModal';
 import { MarketAdsMap } from './MarketAdsMap';
+import { VerifiedSellerBadge } from './VerifiedSellerBadge';
 import { requestCurrentGps } from '../../utils/gps';
 
 interface AdDetailsScreenProps {
@@ -36,7 +45,10 @@ interface AdDetailsScreenProps {
   language: Language;
   currentUid?: string;
   cloudSignedIn?: boolean;
+  farmerProfile?: FarmerProfile;
   sellerRatings?: SellerRating[];
+  verifiedSeller?: VerifiedSellerPublic | null;
+  onOpenLogin?: () => void;
   onRateSeller?: (sellerUid: string, rating: number, comment: string) => void;
   onToggleSave?: () => void;
   onToggleSold?: (adId: string) => void;
@@ -51,7 +63,10 @@ export function AdDetailsScreen({
   language,
   currentUid,
   cloudSignedIn = false,
+  farmerProfile,
   sellerRatings = [],
+  verifiedSeller = null,
+  onOpenLogin,
   onRateSeller,
   onToggleSave,
   onToggleSold,
@@ -71,6 +86,8 @@ export function AdDetailsScreen({
   const [offerPrice, setOfferPrice] = useState(String(Math.max(1, Math.round(ad.price * 0.9))));
   const [offerQty, setOfferQty] = useState('1');
   const [confirmReport, setConfirmReport] = useState(false);
+  const [showReceiptModal, setShowReceiptModal] = useState(false);
+  const [receiptToast, setReceiptToast] = useState('');
 
   const matchingRatings = ad.ownerUid
     ? sellerRatings.filter((r) => r.sellerUid === ad.ownerUid)
@@ -155,7 +172,7 @@ export function AdDetailsScreen({
   };
 
   return (
-    <div className="min-h-screen bg-[#FFFBF0] pb-40">
+    <div className="min-h-screen bg-[#FFFBF0] pb-52">
       {/* Header */}
       <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#EAE0C8] bg-[#FFF8E1]/95 px-3.5 py-2.5 backdrop-blur-md">
         <div className="flex min-w-0 items-center gap-2.5">
@@ -439,11 +456,24 @@ export function AdDetailsScreen({
                 <UserCheck className="h-6 w-6" />
               </div>
               <div className="min-w-0">
-                <p className="truncate text-[16px] font-extrabold text-[#14532D]">
-                  {ad.ownerName}
-                </p>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <p className="truncate text-[16px] font-extrabold text-[#14532D]">
+                    {ad.ownerName}
+                  </p>
+                  <VerifiedSellerBadge
+                    verified={Boolean(verifiedSeller)}
+                    language={language}
+                    size="xs"
+                  />
+                </div>
                 <p className="text-xs font-semibold text-[#4B5C50]">
-                  {te ? 'రైతు' : 'Farmer'}{ad.ownerVillage ? ` · ${ad.ownerVillage}` : ''}
+                  {te ? 'విక్రేత' : 'Seller'}
+                  {ad.ownerVillage || ad.village ? ` · ${ad.ownerVillage || ad.village}` : ''}
+                </p>
+                <p className="mt-0.5 text-[10.5px] font-semibold text-[#6B7280]">
+                  {te
+                    ? `సభ్యునిగా: ${verifiedSeller?.memberSinceDate || ad.createdAt}`
+                    : `Member since: ${verifiedSeller?.memberSinceDate || ad.createdAt}`}
                 </p>
                 {avgSellerRating !== null ? (
                   <p className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-extrabold text-[#92400E]">
@@ -655,7 +685,7 @@ export function AdDetailsScreen({
       </div>
 
       {/* Bottom Fixed Action Buttons above Bottom Navigation */}
-      <div className="fixed bottom-[74px] left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-[#FFFBF0]/95 px-3.5 py-2.5 backdrop-blur-md">
+      <div className="fixed bottom-[calc(64px+env(safe-area-inset-bottom,0px))] left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 border-t border-[#EAE0C8] bg-[#FFFBF0]/95 px-3.5 py-2.5 backdrop-blur-md">
         {ad.status === 'sold' ? (
           <div className="flex items-center gap-2">
             <div className="flex min-h-[48px] flex-1 items-center justify-center rounded-2xl border border-[#FCA5A5] bg-[#FEF2F2] px-3 text-center text-[13px] font-extrabold text-[#B91C1C]">
@@ -680,26 +710,79 @@ export function AdDetailsScreen({
             <span>{te ? 'అమ్ముడైందిగా మార్చండి' : 'Mark as Sold'}</span>
           </button>
         ) : (
-          <div className="grid grid-cols-2 gap-2.5">
-            <a
-              href={buildTelUrl(ad.ownerPhone)}
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[13.5px] font-extrabold text-white shadow-sm"
-            >
-              <Phone className="h-4.5 w-4.5" />
-              <span>{te ? 'కాల్ చేయి' : 'Call'}</span>
-            </a>
-            <a
-              href={buildWhatsAppUrl(ad)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[13.5px] font-extrabold text-white shadow-sm"
-            >
-              <MessageCircle className="h-4.5 w-4.5" />
-              <span>{te ? 'వాట్సాప్' : 'WhatsApp'}</span>
-            </a>
+          <div className="space-y-2">
+            {receiptToast && (
+              <div className="rounded-xl bg-[#0B4D2E] px-3 py-1.5 text-center text-[11.5px] font-bold text-[#FFFDF0]">
+                {receiptToast}
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-2.5">
+              <a
+                href={buildTelUrl(ad.ownerPhone)}
+                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[13.5px] font-extrabold text-white shadow-sm"
+              >
+                <Phone className="h-4.5 w-4.5" />
+                <span>{te ? 'కాల్ చేయి' : 'Call'}</span>
+              </a>
+              <a
+                href={buildWhatsAppUrl(ad)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[13.5px] font-extrabold text-white shadow-sm"
+              >
+                <MessageCircle className="h-4.5 w-4.5" />
+                <span>{te ? 'వాట్సాప్' : 'WhatsApp'}</span>
+              </a>
+            </div>
+            {!isOwner && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (!cloudSignedIn || !currentUid) {
+                    onOpenLogin?.();
+                    return;
+                  }
+                  if (!ad.ownerUid) {
+                    setReceiptToast(
+                      te
+                        ? 'ఈ ప్రకటన ఆన్‌లైన్ విక్రేత ఖాతాకు అనుసంధానం కాలేదు.'
+                        : 'This listing is not linked to an online seller account.'
+                    );
+                    window.setTimeout(() => setReceiptToast(''), 3200);
+                    return;
+                  }
+                  setShowReceiptModal(true);
+                }}
+                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-[#0B4D2E] bg-white text-[13px] font-extrabold text-[#0B4D2E] shadow-xs active:scale-[0.99]"
+              >
+                <ReceiptText className="h-4 w-4" />
+                <span>
+                  {te ? 'ఒప్పంద రసీదు అభ్యర్థించండి' : 'Request Deal Receipt'}
+                </span>
+              </button>
+            )}
           </div>
         )}
       </div>
+
+      {showReceiptModal && currentUid && (
+        <DealReceiptRequestModal
+          ad={ad}
+          buyerUid={currentUid}
+          farmerProfile={farmerProfile}
+          language={language}
+          onClose={() => setShowReceiptModal(false)}
+          onSubmitted={() => {
+            setShowReceiptModal(false);
+            setReceiptToast(
+              te
+                ? 'రసీదు అభ్యర్థన విక్రేతకు పంపబడింది.'
+                : 'Receipt request sent to seller.'
+            );
+            window.setTimeout(() => setReceiptToast(''), 4000);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -1344,5 +1344,285 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow delete: if false;
     }
+
+    // Verified Seller application records (private PII: owner + admin only, NO Aadhaar fields)
+    function isValidSellerVerificationData(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'mobile', 'whatsapp',
+          'village', 'mandal', 'district', 'state',
+          'yearsOfExperience', 'mainBreeds', 'confirmedDetails',
+          'status', 'appliedAtDate', 'appliedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'fullName', 'mobile', 'whatsapp',
+          'village', 'mandal', 'district', 'state', 'farmName',
+          'yearsOfExperience', 'mainBreeds', 'confirmedDetails',
+          'status', 'rejectionReason', 'removedReason',
+          'appliedAtDate', 'appliedAtMs', 'verifiedAtDate', 'updatedAtDate',
+          'createdAt', 'updatedAt'
+        ])
+        && data.uid == uid
+        && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 80
+        && data.mobile is string && data.mobile.matches('^[6-9][0-9]{9}$')
+        && data.whatsapp is string && data.whatsapp.matches('^[6-9][0-9]{9}$')
+        && data.village is string && data.village.size() >= 2 && data.village.size() <= 80
+        && data.mandal is string && data.mandal.size() >= 2 && data.mandal.size() <= 80
+        && data.district is string && data.district.size() >= 2 && data.district.size() <= 80
+        && data.state is string && data.state.size() >= 2 && data.state.size() <= 60
+        && (!('farmName' in data) || (data.farmName is string && data.farmName.size() <= 100))
+        && data.yearsOfExperience is int && data.yearsOfExperience >= 0 && data.yearsOfExperience <= 80
+        && data.mainBreeds is list && data.mainBreeds.size() >= 1 && data.mainBreeds.size() <= 10
+        && data.confirmedDetails == true
+        && data.appliedAtDate is string && data.appliedAtDate.size() == 10
+        && data.appliedAtMs is int && data.appliedAtMs > 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /sellerVerifications/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+
+      // User can only submit as 'pending' — NEVER self-approve
+      allow create: if isOwner(uid)
+        && isValidSellerVerificationData(incoming(), uid)
+        && incoming().status == 'pending'
+        && !('verifiedAtDate' in incoming())
+        && !('rejectionReason' in incoming())
+        && !('removedReason' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Owner can ONLY re-apply when previously rejected or removed (forced back to 'pending')
+      // Admin can ONLY change review status fields (approve / reject / remove)
+      allow update: if (
+          isOwner(uid)
+          && existing().status in ['rejected', 'removed']
+          && isValidSellerVerificationData(incoming(), uid)
+          && incoming().status == 'pending'
+          && !('verifiedAtDate' in incoming())
+          && !('rejectionReason' in incoming())
+          && !('removedReason' in incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+        )
+        || (
+          isAdmin()
+          && isValidId(uid)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'rejectionReason', 'removedReason',
+            'verifiedAtDate', 'updatedAtDate', 'updatedAt'
+          ])
+          && incoming().updatedAt == request.time
+          && (
+            (
+              incoming().status == 'approved'
+              && incoming().verifiedAtDate is string && incoming().verifiedAtDate.size() == 10
+              && incoming().updatedAtDate is string && incoming().updatedAtDate.size() == 10
+            )
+            || (
+              existing().status == 'pending'
+              && incoming().status == 'rejected'
+              && incoming().rejectionReason is string
+              && incoming().rejectionReason.size() >= 3
+              && incoming().rejectionReason.size() <= 300
+              && incoming().updatedAtDate is string && incoming().updatedAtDate.size() == 10
+            )
+            || (
+              existing().status == 'approved'
+              && incoming().status == 'removed'
+              && incoming().removedReason is string
+              && incoming().removedReason.size() >= 3
+              && incoming().removedReason.size() <= 300
+              && incoming().updatedAtDate is string && incoming().updatedAtDate.size() == 10
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // Public read-only Verified Seller badge lookup (zero PII, strictly Admin-only writes)
+    match /verifiedSellers/{uid} {
+      allow get, list: if true;
+      allow create, update: if isAdmin()
+        && isValidId(uid)
+        && incoming().keys().hasAll(['uid', 'verifiedAtDate', 'memberSinceDate', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'verifiedAtDate', 'memberSinceDate', 'updatedAt'])
+        && incoming().uid == uid
+        && incoming().verifiedAtDate is string && incoming().verifiedAtDate.size() == 10
+        && incoming().memberSinceDate is string && incoming().memberSinceDate.size() == 10
+        && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // Deal Receipt System: direct buyer-seller deal proof (no in-app payment)
+    function isValidDealReceiptCreate(data, receiptId) {
+      return data.keys().hasAll([
+          'id', 'adId', 'status',
+          'buyerUid', 'buyerName', 'buyerMobile', 'buyerVillage',
+          'sellerUid', 'sellerName', 'sellerMobile', 'sellerVillage',
+          'sellerMandal', 'sellerDistrict', 'sellerVerified',
+          'adTitleEn', 'adTitleTe', 'adPhoto', 'adBreed', 'adAge',
+          'agreedPrice', 'quantity', 'handoverDate', 'paymentMethod',
+          'requestedAtDate', 'requestedAtMs', 'expiresAtMs',
+          'updatedAtDate', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'adId', 'status',
+          'buyerUid', 'buyerName', 'buyerMobile', 'buyerVillage',
+          'sellerUid', 'sellerName', 'sellerMobile', 'sellerVillage',
+          'sellerMandal', 'sellerDistrict', 'sellerVerified',
+          'adTitleEn', 'adTitleTe', 'adPhoto', 'adBreed', 'adAge',
+          'agreedPrice', 'quantity', 'handoverDate', 'paymentMethod', 'note',
+          'requestedAtDate', 'requestedAtMs', 'expiresAtMs',
+          'updatedAtDate', 'createdAt', 'updatedAt'
+        ])
+        && data.id == receiptId
+        && isValidId(data.adId)
+        && data.status == 'requested'
+        && data.buyerUid == request.auth.uid
+        && isValidId(data.sellerUid)
+        && data.buyerUid != data.sellerUid
+        && data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80
+        && data.buyerMobile is string && data.buyerMobile.size() <= 15
+        && data.buyerVillage is string && data.buyerVillage.size() <= 80
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80
+        && data.sellerMobile is string && data.sellerMobile.size() <= 15
+        && data.sellerVillage is string && data.sellerVillage.size() <= 80
+        && data.sellerMandal is string && data.sellerMandal.size() <= 80
+        && data.sellerDistrict is string && data.sellerDistrict.size() <= 80
+        && data.sellerVerified == false
+        && data.adTitleEn is string && data.adTitleEn.size() <= 160
+        && data.adTitleTe is string && data.adTitleTe.size() <= 160
+        && data.adPhoto is string && data.adPhoto.size() <= 260000
+        && data.adBreed is string && data.adBreed.size() <= 80
+        && data.adAge is string && data.adAge.size() <= 60
+        && data.agreedPrice is int && data.agreedPrice >= 1 && data.agreedPrice <= 10000000
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 100000
+        && data.handoverDate is string && data.handoverDate.size() == 10
+        && data.paymentMethod in ['Cash', 'UPI', 'Bank Transfer']
+        && (!('note' in data) || (data.note is string && data.note.size() <= 300))
+        && data.requestedAtDate is string && data.requestedAtDate.size() == 10
+        && data.requestedAtMs is int && data.requestedAtMs > 0
+        && data.expiresAtMs is int
+        && data.expiresAtMs > data.requestedAtMs
+        && data.expiresAtMs <= data.requestedAtMs + 259260000
+        && data.updatedAtDate is string && data.updatedAtDate.size() == 10
+        && data.createdAt == request.time
+        && data.updatedAt == request.time;
+    }
+
+    match /dealReceipts/{receiptId} {
+      allow get: if isValidId(receiptId) && (
+        isAdmin()
+        || (
+          isVerifiedOrPhoneUser()
+          && (existing().buyerUid == request.auth.uid || existing().sellerUid == request.auth.uid)
+        )
+      );
+
+      allow list: if isAdmin() || (
+        isVerifiedOrPhoneUser()
+        && (existing().buyerUid == request.auth.uid || existing().sellerUid == request.auth.uid)
+      );
+
+      // Buyer can ONLY create a 'requested' record (never a fake confirmed receipt)
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(receiptId)
+        && isValidDealReceiptCreate(incoming(), receiptId);
+
+      // Confirm/reject strictly by seller while 'requested' and before 3-day expiry.
+      // Price, quantity, buyer, seller, ad, paymentMethod, handoverDate are IMMUTABLE.
+      // Confirmed receipt can ONLY be cancelled by Admin with a reason.
+      allow update: if isValidId(receiptId) && (
+        (
+          isVerifiedOrPhoneUser()
+          && existing().sellerUid == request.auth.uid
+          && existing().status == 'requested'
+          && request.time.toMillis() <= existing().expiresAtMs
+          && incoming().status == 'confirmed'
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'receiptNumber', 'sellerVerified', 'sellerDistrict',
+            'confirmedAtDate', 'confirmedAtMs', 'updatedAtDate', 'updatedAt'
+          ])
+          && incoming().receiptNumber is string
+          && incoming().receiptNumber.matches('^KM-20[2-9][0-9]-[0-9]{4,}$')
+          && incoming().sellerVerified == exists(/databases/$(database)/documents/verifiedSellers/$(existing().sellerUid))
+          && incoming().sellerDistrict is string && incoming().sellerDistrict.size() <= 80
+          && incoming().confirmedAtDate is string && incoming().confirmedAtDate.size() == 10
+          && incoming().confirmedAtMs is int && incoming().confirmedAtMs > 0
+          && incoming().updatedAtDate is string && incoming().updatedAtDate.size() == 10
+          && !exists(/databases/$(database)/documents/dealReceiptAdLocks/$(existing().adId))
+        )
+        || (
+          isVerifiedOrPhoneUser()
+          && existing().sellerUid == request.auth.uid
+          && existing().status == 'requested'
+          && incoming().status == 'rejected'
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'rejectionReason', 'updatedAtDate', 'updatedAt'
+          ])
+          && incoming().rejectionReason is string && incoming().rejectionReason.size() <= 300
+          && incoming().updatedAtDate is string && incoming().updatedAtDate.size() == 10
+        )
+        || (
+          isAdmin()
+          && existing().status == 'confirmed'
+          && incoming().status == 'cancelled'
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'cancelReason', 'cancelledAtDate', 'updatedAtDate', 'updatedAt'
+          ])
+          && incoming().cancelReason is string
+          && incoming().cancelReason.size() >= 3
+          && incoming().cancelReason.size() <= 300
+          && incoming().cancelledAtDate is string && incoming().cancelledAtDate.size() == 10
+          && incoming().updatedAtDate is string && incoming().updatedAtDate.size() == 10
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // One confirmed receipt per ad lock (atomic uniqueness guarantee)
+    match /dealReceiptAdLocks/{adId} {
+      allow get: if isValidId(adId) && (isVerifiedOrPhoneUser() || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(adId)
+        && incoming().keys().hasAll(['adId', 'receiptId', 'receiptNumber', 'sellerUid', 'confirmedAtDate', 'createdAt'])
+        && incoming().keys().hasOnly(['adId', 'receiptId', 'receiptNumber', 'sellerUid', 'confirmedAtDate', 'createdAt'])
+        && incoming().adId == adId
+        && isValidId(incoming().receiptId)
+        && incoming().receiptNumber is string
+        && incoming().receiptNumber.matches('^KM-20[2-9][0-9]-[0-9]{4,}$')
+        && incoming().sellerUid == request.auth.uid
+        && incoming().confirmedAtDate is string && incoming().confirmedAtDate.size() == 10
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(adId);
+    }
+
+    // Sequential yearly counter for unique KM-YYYY-0001 receipt numbers
+    match /dealReceiptCounters/{year} {
+      allow get: if year.matches('^20[2-9][0-9]$') && (isVerifiedOrPhoneUser() || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedOrPhoneUser()
+        && year.matches('^20[2-9][0-9]$')
+        && incoming().keys().hasAll(['lastNumber', 'updatedAt'])
+        && incoming().keys().hasOnly(['lastNumber', 'updatedAt'])
+        && incoming().lastNumber == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOrPhoneUser()
+        && year.matches('^20[2-9][0-9]$')
+        && incoming().keys().hasAll(['lastNumber', 'updatedAt'])
+        && incoming().keys().hasOnly(['lastNumber', 'updatedAt'])
+        && incoming().lastNumber == existing().lastNumber + 1
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
   }
 }

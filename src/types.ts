@@ -20,6 +20,7 @@ export type ScreenId =
   | 'market'
   | 'ad-detail'
   | 'my-ads'
+  | 'my-deal-receipts'
   | 'ad-post'
   | 'owner-sell'
   | 'admin-approval'
@@ -653,4 +654,125 @@ export interface PartnerRegistrationInput {
   certificatePhoto?: string;
 }
 
+// =========================================================================
+// VERIFIED SELLER BADGE SYSTEM (No Aadhaar fields allowed anywhere)
+// =========================================================================
 
+export type SellerVerificationStatus = 'pending' | 'approved' | 'rejected' | 'removed';
+
+export interface SellerVerificationRecord {
+  uid: string;
+  fullName: string;
+  mobile: string; // 10-digit Indian mobile
+  whatsapp: string; // 10-digit Indian mobile
+  village: string;
+  mandal: string;
+  district: string;
+  state: string;
+  farmName?: string;
+  yearsOfExperience: number;
+  mainBreeds: string[];
+  confirmedDetails: boolean;
+  status: SellerVerificationStatus;
+  rejectionReason?: string;
+  removedReason?: string;
+  appliedAtDate: string; // YYYY-MM-DD
+  appliedAtMs: number;
+  verifiedAtDate?: string; // YYYY-MM-DD
+  updatedAtDate?: string; // YYYY-MM-DD
+}
+
+export interface SellerVerificationInput {
+  fullName: string;
+  mobile: string;
+  whatsapp: string;
+  village: string;
+  mandal: string;
+  district: string;
+  state: string;
+  farmName?: string;
+  yearsOfExperience: number;
+  mainBreeds: string[];
+  confirmedDetails: boolean;
+}
+
+export interface VerifiedSellerPublic {
+  uid: string;
+  verifiedAtDate: string; // YYYY-MM-DD
+  memberSinceDate: string; // YYYY-MM-DD
+}
+
+// =========================================================================
+// DEAL RECEIPT SYSTEM (Direct Buyer-Seller Proof, No In-App Payment)
+// =========================================================================
+
+export type DealReceiptPaymentMethod = 'Cash' | 'UPI' | 'Bank Transfer';
+
+export type DealReceiptStatus =
+  | 'requested'
+  | 'confirmed'
+  | 'rejected'
+  | 'expired'
+  | 'cancelled';
+
+export interface DealReceiptRecord {
+  id: string;
+  adId: string;
+  status: DealReceiptStatus;
+  receiptNumber?: string; // e.g. KM-2027-0001 (set ONLY when confirmed by seller)
+
+  // Buyer snapshot
+  buyerUid: string;
+  buyerName: string;
+  buyerMobile: string;
+  buyerVillage: string;
+
+  // Seller snapshot
+  sellerUid: string;
+  sellerName: string;
+  sellerMobile: string;
+  sellerVillage: string;
+  sellerMandal: string;
+  sellerDistrict: string;
+  sellerVerified: boolean;
+
+  // Listing snapshot
+  adTitleEn: string;
+  adTitleTe: string;
+  adPhoto: string;
+  adBreed: string;
+  adAge: string;
+
+  // Agreed deal terms (immutable once confirmed)
+  agreedPrice: number;
+  quantity: number;
+  handoverDate: string; // YYYY-MM-DD
+  paymentMethod: DealReceiptPaymentMethod;
+  note?: string;
+
+  // Review / cancellation metadata
+  rejectionReason?: string;
+  cancelReason?: string;
+
+  // Timestamps
+  requestedAtDate: string; // YYYY-MM-DD
+  requestedAtMs: number;
+  expiresAtMs: number; // requestedAtMs + 3 days
+  confirmedAtDate?: string; // YYYY-MM-DD
+  confirmedAtMs?: number;
+  cancelledAtDate?: string; // YYYY-MM-DD
+  updatedAtDate: string; // YYYY-MM-DD
+}
+
+export interface DealReceiptRequestInput {
+  ad: MarketAd;
+  buyerUid: string;
+  buyerName: string;
+  buyerMobile: string;
+  buyerVillage: string;
+  agreedPrice: number;
+  quantity: number;
+  handoverDate: string;
+  paymentMethod: DealReceiptPaymentMethod;
+  note?: string;
+}

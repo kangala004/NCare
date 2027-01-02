@@ -1,40 +1,110 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
   MapPin,
   Pencil,
   Plus,
+  ReceiptText,
   RotateCcw,
   Trash2,
+  XCircle,
 } from 'lucide-react';
 import { formatPriceUnit, getCategoryLabel } from '../../data/marketAdsData';
-import type { Language, MarketAd } from '../../types';
+import type { DealReceiptRecord, Language, MarketAd } from '../../types';
+import {
+  confirmDealReceipt,
+  formatPaymentMethodLabel,
+  getEffectiveReceiptStatus,
+  rejectDealReceipt,
+  subscribeMyDealReceipts,
+} from '../../utils/dealReceiptSync';
 
 interface MyAdsScreenProps {
   ads: MarketAd[];
+  uid?: string;
   language: Language;
   onBack: () => void;
   onNewAd: () => void;
   onEditAd: (ad: MarketAd) => void;
   onSelectAd: (adId: string) => void;
   onToggleSold: (adId: string) => void;
+  onMarkAdSold?: (adId: string) => void;
+  onOpenDealReceipts?: () => void;
   onDeleteAd: (adId: string) => void;
 }
 
 export function MyAdsScreen({
   ads,
+  uid,
   language,
   onBack,
   onNewAd,
   onEditAd,
   onSelectAd,
   onToggleSold,
+  onMarkAdSold,
+  onOpenDealReceipts,
   onDeleteAd,
 }: MyAdsScreenProps) {
   const te = language === 'te';
   const [tab, setTab] = useState<'active' | 'sold'>('active');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [pendingRequests, setPendingRequests] = useState<DealReceiptRecord[]>([]);
+  const [receiptBusyId, setReceiptBusyId] = useState<string | null>(null);
+  const [receiptToast, setReceiptToast] = useState('');
+
+  useEffect(() => {
+    if (!uid) {
+      setPendingRequests([]);
+      return;
+    }
+    const unsub = subscribeMyDealReceipts(uid, (data) => {
+      setPendingRequests(
+        data.selling.filter((r) => getEffectiveReceiptStatus(r) === 'requested')
+      );
+    });
+    return () => unsub();
+  }, [uid]);
+
+  const handleConfirmReceipt = async (rec: DealReceiptRecord) => {
+    if (!uid) return;
+    setReceiptBusyId(rec.id);
+    try {
+      const rNo = await confirmDealReceipt(uid, rec);
+      onMarkAdSold?.(rec.adId);
+      setReceiptToast(
+        te
+          ? `ఒప్పందం నిర్ధారించబడింది! రసీదు: ${rNo}`
+          : `Deal confirmed! Receipt: ${rNo}`
+      );
+    } catch {
+      setReceiptToast(
+        te ? 'నిర్ధారణ విఫలమైంది.' : 'Could not confirm deal.'
+      );
+    } finally {
+      setReceiptBusyId(null);
+      window.setTimeout(() => setReceiptToast(''), 3500);
+    }
+  };
+
+  const handleRejectReceipt = async (rec: DealReceiptRecord) => {
+    if (!uid) return;
+    setReceiptBusyId(rec.id);
+    try {
+      await rejectDealReceipt(uid, rec);
+      setReceiptToast(
+        te ? 'రసీదు అభ్యర్థన తిరస్కరించబడింది.' : 'Receipt request rejected.'
+      );
+    } catch {
+      setReceiptToast(
+        te ? 'తిరస్కరణ విఫలమైంది.' : 'Could not reject request.'
+      );
+    } finally {
+      setReceiptBusyId(null);
+      window.setTimeout(() => setReceiptToast(''), 3000);
+    }
+  };
 
   const myAds = useMemo(() => ads.filter((a) => a.isMine), [ads]);
   const activeCount = useMemo(() => myAds.filter((a) => a.status === 'active').length, [myAds]);
@@ -76,6 +146,78 @@ export function MyAdsScreen({
       </header>
 
       <div className="space-y-3 px-3.5 pt-3">
+        {receiptToast && (
+          <div className="rounded-xl bg-[#0B4D2E] px-3 py-2 text-center text-[12px] font-bold text-[#FFFDF0]">
+            {receiptToast}
+          </div>
+        )}
+
+        {pendingRequests.length > 0 && (
+          <div className="space-y-2 rounded-2xl border border-[#FDBA74] bg-white p-3 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <ReceiptText className="h-4 w-4 text-[#F97316]" />
+                <p className="text-[13px] font-extrabold text-[#0B4D2E]">
+                  {te
+                    ? `కొత్త రసీదు అభ్యర్థనలు (${pendingRequests.length})`
+                    : `Deal Receipt Requests (${pendingRequests.length})`}
+                </p>
+              </div>
+              {onOpenDealReceipts && (
+                <button
+                  type="button"
+                  onClick={onOpenDealReceipts}
+                  className="text-[11px] font-extrabold text-[#F97316]"
+                >
+                  {te ? 'అన్నీ చూడండి' : 'View All'}
+                </button>
+              )}
+            </div>
+            {pendingRequests.map((rec) => {
+              const busy = receiptBusyId === rec.id;
+              return (
+                <div
+                  key={rec.id}
+                  className="space-y-1.5 rounded-xl border border-[#EAE0C8] bg-[#FFFDF0] p-2.5 text-[11.5px] font-semibold text-[#374151]"
+                >
+                  <p className="font-extrabold text-[#0B4D2E]">
+                    {te ? rec.adTitleTe : rec.adTitleEn || rec.adTitleTe}
+                  </p>
+                  <p>
+                    {te ? 'కొనుగోలుదారు:' : 'Buyer:'} {rec.buyerName}
+                    {rec.buyerMobile ? ` · ${rec.buyerMobile}` : ''}
+                  </p>
+                  <p className="tabular-nums">
+                    ₹{rec.agreedPrice.toLocaleString('en-IN')} · {te ? 'పరిమాణం' : 'Qty'}:{' '}
+                    {rec.quantity} · {formatPaymentMethodLabel(rec.paymentMethod, te)} ·{' '}
+                    {rec.handoverDate}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2 pt-0.5">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleConfirmReceipt(rec)}
+                      className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl bg-[#0B4D2E] text-[11.5px] font-extrabold text-white disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>{te ? 'ఒప్పందం నిర్ధారించు' : 'Confirm Deal'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRejectReceipt(rec)}
+                      className="inline-flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] text-[11.5px] font-extrabold text-[#B91C1C] disabled:opacity-60"
+                    >
+                      <XCircle className="h-3.5 w-3.5" />
+                      <span>{te ? 'తిరస్కరించు' : 'Reject'}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
         {/* Active / Sold Tabs */}
         <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[#EAE0C8] bg-white p-1 shadow-xs">
           <button
@@ -247,7 +389,7 @@ export function MyAdsScreen({
       </div>
 
       {/* Bottom Orange CTA */}
-      <div className="fixed bottom-[82px] left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 px-3.5">
+      <div className="fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] left-1/2 z-30 w-full max-w-[430px] -translate-x-1/2 px-3.5">
         <button
           type="button"
           onClick={onNewAd}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
@@ -12,6 +12,7 @@ import {
   LogOut,
   MapPin,
   PhoneCall,
+  ReceiptText,
   Settings,
   ShieldCheck,
   Store,
@@ -21,14 +22,25 @@ import {
 } from 'lucide-react';
 import { ASSETS } from '../../data/ncareData';
 import { t } from '../../i18n/translations';
-import type { FarmerProfile, Language, NCareSettings, NCareStore, RiskLevel, ScreenId } from '../../types';
+import type {
+  FarmerProfile,
+  Language,
+  NCareSettings,
+  NCareStore,
+  RiskLevel,
+  ScreenId,
+  SellerVerificationRecord,
+} from '../../types';
 import { readStorage } from '../../utils/storage';
+import { subscribeMySellerVerification } from '../../utils/sellerVerificationSync';
 import { BackupReportModal } from './BackupReportModal';
 import {
   LIVE_MARKET_CACHE_KEY,
   LiveMarketSheet,
   type LiveMarketSnapshot,
 } from './LiveMarketSheet';
+import { SellerVerificationModal } from './SellerVerificationModal';
+import { VerifiedSellerBadge } from './VerifiedSellerBadge';
 import { getLocalPlanSnapshot } from './UpgradePlanScreen';
 
 interface SettingsScreenProps {
@@ -36,6 +48,8 @@ interface SettingsScreenProps {
   settings: NCareSettings;
   farmerProfile?: FarmerProfile;
   userId?: string;
+  isAdmin?: boolean;
+  onOpenAdminGate?: () => void;
   onChangeSettings: (next: NCareSettings) => void;
   onUpdateProfile?: (next: FarmerProfile) => void;
   onRestoreStore: (next: NCareStore) => void;
@@ -115,6 +129,8 @@ export function SettingsScreen({
   settings,
   farmerProfile,
   userId,
+  isAdmin = false,
+  onOpenAdminGate,
   onChangeSettings,
   onUpdateProfile,
   onRestoreStore,
@@ -128,6 +144,7 @@ export function SettingsScreen({
   const te = settings.language === 'te';
   const [selectedRisk, setSelectedRisk] = useState<RiskLevel>('medium');
   const [activeModal, setActiveModal] = useState<ModalId>('none');
+  const [logoTapCount, setLogoTapCount] = useState(0);
   const [showBackupModal, setShowBackupModal] = useState(false);
   const [liveSheetTab, setLiveSheetTab] = useState<'none' | 'table' | 'buyers'>('none');
   const [liveSnapshot, setLiveSnapshot] = useState<LiveMarketSnapshot | null>(() =>
@@ -138,6 +155,122 @@ export function SettingsScreen({
   const [editName, setEditName] = useState(farmerProfile?.name || '');
   const [editVillage, setEditVillage] = useState(farmerProfile?.village || '');
   const [profileSavedToast, setProfileSavedToast] = useState(false);
+  const [verificationRecord, setVerificationRecord] = useState<SellerVerificationRecord | null>(null);
+  const [showVerifyModal, setShowVerifyModal] = useState(false);
+  const [verifySubmittedToast, setVerifySubmittedToast] = useState(false);
+
+  useEffect(() => {
+    if (!userId) {
+      setVerificationRecord(null);
+      return;
+    }
+    const unsub = subscribeMySellerVerification(userId, setVerificationRecord);
+    return () => unsub();
+  }, [userId]);
+
+  const isSellerVerified = verificationRecord?.status === 'approved';
+
+  const handleOpenVerifyApply = () => {
+    if (!userId) {
+      onOpenLogin();
+      return;
+    }
+    if (verificationRecord?.status === 'pending' || verificationRecord?.status === 'approved') {
+      return;
+    }
+    setShowVerifyModal(true);
+  };
+
+  const renderSellerVerificationCard = () => {
+    if (verificationRecord?.status === 'approved') {
+      return (
+        <div className="rounded-2xl border border-[#86EFAC] bg-[#ECFDF5] p-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <VerifiedSellerBadge verified language={settings.language} size="sm" />
+            {verificationRecord.verifiedAtDate && (
+              <span className="text-[11px] font-bold text-[#0B4D2E]">
+                {te
+                  ? `ధృవీకరించిన తేదీ: ${verificationRecord.verifiedAtDate}`
+                  : `Verified on ${verificationRecord.verifiedAtDate}`}
+              </span>
+            )}
+          </div>
+          <p className="mt-1.5 text-[11.5px] font-semibold text-[#0B4D2E]">
+            {te
+              ? 'మీ ప్రకటనలలో కొనుగోలుదారులకు ధృవీకరించిన బ్యాడ్జ్ కనిపిస్తుంది.'
+              : 'Your ads display the Verified Seller badge to buyers.'}
+          </p>
+        </div>
+      );
+    }
+
+    if (verificationRecord?.status === 'pending') {
+      return (
+        <div className="rounded-2xl border border-[#FDBA74] bg-[#FFF7ED] p-3.5 shadow-xs">
+          <p className="text-[13.5px] font-extrabold text-[#C2410C]">
+            {te ? 'ధృవీకరణ పెండింగ్‌లో ఉంది' : 'Verification Pending'}
+          </p>
+          <p className="mt-1 text-[11.5px] font-semibold text-[#9A3412]">
+            {te
+              ? 'మీ ధృవీకరణ పరిశీలనలో ఉంది.'
+              : 'Your verification is under review.'}
+          </p>
+        </div>
+      );
+    }
+
+    if (verificationRecord?.status === 'rejected' || verificationRecord?.status === 'removed') {
+      const reason =
+        verificationRecord.status === 'rejected'
+          ? verificationRecord.rejectionReason
+          : verificationRecord.removedReason;
+      return (
+        <div className="rounded-2xl border border-[#FDBA74] bg-white p-3.5 shadow-xs">
+          <p className="text-[13.5px] font-extrabold text-[#0B4D2E]">
+            {verificationRecord.status === 'rejected'
+              ? te
+                ? 'ధృవీకరణ తిరస్కరించబడింది'
+                : 'Verification Rejected'
+              : te
+                ? 'ధృవీకరణ బ్యాడ్జ్ తొలగించబడింది'
+                : 'Verification Removed'}
+          </p>
+          {reason && (
+            <p className="mt-1 rounded-xl bg-[#FEF2F2] px-2.5 py-1.5 text-[11.5px] font-semibold text-[#991B1B]">
+              {te ? `కారణం: ${reason}` : `Reason: ${reason}`}
+            </p>
+          )}
+          <button
+            type="button"
+            onClick={handleOpenVerifyApply}
+            className="mt-2.5 min-h-[42px] w-full rounded-xl bg-[#F97316] px-4 text-[13px] font-extrabold text-white shadow-xs active:scale-[0.99]"
+          >
+            {te ? 'మళ్లీ దరఖాస్తు చేయండి' : 'Apply Again'}
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="rounded-2xl border border-[#EAE0C8] bg-white p-3.5 shadow-xs">
+        <p className="text-[14px] font-extrabold text-[#0B4D2E]">
+          {te ? 'ధృవీకరించిన విక్రేత అవ్వండి' : 'Become a Verified Seller'}
+        </p>
+        <p className="mt-0.5 text-[11.5px] font-semibold text-[#4B5C50]">
+          {te
+            ? 'ధృవీకరించిన విక్రేతలకు ఎక్కువ కొనుగోలుదారులు మరియు నమ్మకం లభిస్తుంది.'
+            : 'Verified sellers get more buyers and trust.'}
+        </p>
+        <button
+          type="button"
+          onClick={handleOpenVerifyApply}
+          className="mt-2.5 min-h-[42px] w-full rounded-xl bg-[#F97316] px-4 text-[13px] font-extrabold text-white shadow-xs active:scale-[0.99]"
+        >
+          {te ? 'ధృవీకరణ కోసం దరఖాస్తు చేయండి' : 'Apply for Verification'}
+        </button>
+      </div>
+    );
+  };
 
   const regionalLive = liveSnapshot?.markets.find((m) => m.state === 'TS' || m.state === 'AP');
 
@@ -407,6 +540,18 @@ export function SettingsScreen({
           );
         })()}
 
+        {/* Seller Verification Status / Apply Card */}
+        <div className="mt-2 px-3">
+          {verifySubmittedToast && (
+            <div className="mb-2 rounded-xl bg-[#0B4D2E] px-3 py-2 text-center text-[12px] font-bold text-[#FFFDF0]">
+              {te
+                ? 'మీ ధృవీకరణ పరిశీలనలో ఉంది.'
+                : 'Your verification is under review.'}
+            </div>
+          )}
+          {renderSellerVerificationCard()}
+        </div>
+
         {/* 4. SETTINGS LIST (White background, My Plan + existing rows) */}
         <section className="mt-2 bg-white px-4 py-1 shadow-[0_2px_10px_rgba(20,83,45,0.04)]">
           <div className="divide-y divide-[#EFECE4]">
@@ -491,6 +636,21 @@ export function SettingsScreen({
                 <User className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
                 <p className="text-[15px] font-bold text-[#1A1F1C]">
                   {t(settings.language, 'profileTitle')}
+                </p>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
+            </button>
+
+            {/* Row 0b: My Deal Receipts */}
+            <button
+              type="button"
+              onClick={() => onNavigate('my-deal-receipts')}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+            >
+              <div className="flex items-center gap-3.5">
+                <ReceiptText className="h-5 w-5 shrink-0 text-[#0B4D2E]" strokeWidth={2} />
+                <p className="text-[15px] font-bold text-[#0B4D2E]">
+                  {te ? 'నా ఒప్పంద రసీదులు' : 'My Deal Receipts'}
                 </p>
               </div>
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
@@ -604,20 +764,22 @@ export function SettingsScreen({
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
             </button>
 
-            {/* Row 7: Admin Panel */}
-            <button
-              type="button"
-              onClick={() => onNavigate('admin-approval')}
-              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
-            >
-              <div className="flex items-center gap-3.5">
-                <ShieldCheck className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
-                <p className="text-[15px] font-bold text-[#14532D]">
-                  {t(settings.language, 'adminPanelTitle')}
-                </p>
-              </div>
-              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
-            </button>
+            {/* Row 7: Admin Panel (STRICTLY visible only to verified Admin account) */}
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => onNavigate('admin-approval')}
+                className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
+              >
+                <div className="flex items-center gap-3.5">
+                  <ShieldCheck className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
+                  <p className="text-[15px] font-bold text-[#14532D]">
+                    {t(settings.language, 'adminPanelTitle')}
+                  </p>
+                </div>
+                <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
+              </button>
+            )}
 
             {/* Row 8: Logout / Login */}
             <button
@@ -927,7 +1089,17 @@ export function SettingsScreen({
                 <img
                   src={ASSETS.logoEmblem}
                   alt={te ? 'KodiMitra - నాటుకోడి కేర్' : 'KodiMitra - Nattu Kodi Care'}
-                  className="mx-auto h-24 w-24 object-contain"
+                  onClick={() => {
+                    const next = logoTapCount + 1;
+                    if (next >= 5) {
+                      setLogoTapCount(0);
+                      setActiveModal('none');
+                      onOpenAdminGate?.();
+                    } else {
+                      setLogoTapCount(next);
+                    }
+                  }}
+                  className="mx-auto h-24 w-24 cursor-pointer object-contain select-none"
                 />
                 <p className="text-lg font-extrabold leading-tight">
                   <span className="text-[#0B4D2E]">Kodi</span>
@@ -954,9 +1126,16 @@ export function SettingsScreen({
                       className="h-14 w-14 shrink-0 rounded-full border-2 border-[#14532D] object-cover object-top"
                     />
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-base font-bold text-[#14532D]">
-                        {farmerProfile?.name || t(settings.language, 'farmerDefault')}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-base font-bold text-[#14532D]">
+                          {farmerProfile?.name || t(settings.language, 'farmerDefault')}
+                        </p>
+                        <VerifiedSellerBadge
+                          verified={isSellerVerified}
+                          language={settings.language}
+                          size="xs"
+                        />
+                      </div>
                       {farmerProfile?.mobile ? (
                         <p className="text-xs font-bold text-[#16A34A] tabular-nums">
                           +91 {farmerProfile.mobile.slice(0, 5)} {farmerProfile.mobile.slice(5)}
@@ -1008,6 +1187,8 @@ export function SettingsScreen({
                     </div>
                   )}
                 </div>
+
+                {renderSellerVerificationCard()}
 
                 <div className="grid grid-cols-2 gap-2">
                   {[
@@ -1065,6 +1246,21 @@ export function SettingsScreen({
             )}
           </div>
         </div>
+      )}
+
+      {showVerifyModal && userId && (
+        <SellerVerificationModal
+          uid={userId}
+          language={settings.language}
+          farmerProfile={farmerProfile}
+          existingRecord={verificationRecord}
+          onClose={() => setShowVerifyModal(false)}
+          onSubmitted={() => {
+            setShowVerifyModal(false);
+            setVerifySubmittedToast(true);
+            window.setTimeout(() => setVerifySubmittedToast(false), 5000);
+          }}
+        />
       )}
     </div>
   );
