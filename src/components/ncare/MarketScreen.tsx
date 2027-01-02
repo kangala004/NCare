@@ -29,6 +29,7 @@ import {
   buildWhatsAppUrl,
   calcDistanceKm,
   formatPriceUnit,
+  getCategoryLabel,
   getMarketGroup,
   MARKET_BADGES,
   MARKET_BREED_OPTIONS,
@@ -76,6 +77,10 @@ interface MarketScreenProps {
   unreadChatsCount?: number;
   onOpenMyChats?: () => void;
   onSubmitMarketRate?: (rate: Omit<MarketRateSubmission, 'id' | 'ownerUid'>) => void;
+  initialQuery?: string;
+  initialGroup?: 'all' | MarketGroup | 'verified';
+  initialOpenFilters?: boolean;
+  initialTab?: 'sell' | 'buy';
 }
 
 const RADIUS_OPTIONS: Array<{ value: number; label: string }> = [
@@ -110,12 +115,18 @@ export function MarketScreen({
   unreadChatsCount = 0,
   onOpenMyChats,
   onSubmitMarketRate,
+  initialQuery = '',
+  initialGroup = 'all',
+  initialOpenFilters = false,
+  initialTab = 'sell',
 }: MarketScreenProps) {
   const te = language === 'te';
-  const [marketTab, setMarketTab] = useState<'sell' | 'buy'>('sell');
-  const [query, setQuery] = useState('');
+  const [marketTab, setMarketTab] = useState<'sell' | 'buy'>(initialTab);
+  const [query, setQuery] = useState(initialQuery);
   const [selectedCategory, setSelectedCategory] = useState<'all' | MarketAdCategory>('all');
-  const [selectedGroup, setSelectedGroup] = useState<'all' | MarketGroup>('all');
+  const [selectedGroup, setSelectedGroup] = useState<'all' | MarketGroup>(
+    initialGroup === 'verified' ? 'all' : initialGroup
+  );
   const [selectedBreed, setSelectedBreed] = useState<string>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('all'); // specific village/town filter
   const [centerLabel, setCenterLabel] = useState<string>('');
@@ -126,11 +137,11 @@ export function MarketScreen({
   const [selectedBadge, setSelectedBadge] = useState<string>('all');
   const [selectedPandemType, setSelectedPandemType] = useState<string>('all');
   const [onlySaved, setOnlySaved] = useState(false);
-  const [onlyVerified, setOnlyVerified] = useState(false);
+  const [onlyVerified, setOnlyVerified] = useState(initialGroup === 'verified');
   const [maxPrice, setMaxPrice] = useState<number>(3000);
   const [sortBy, setSortBy] = useState<'distance' | 'price-low' | 'price-high'>('distance');
   const [viewMode, setViewMode] = useState<'grid' | 'location' | 'map'>('grid');
-  const [showFilters, setShowFilters] = useState(false);
+  const [showFilters, setShowFilters] = useState(initialOpenFilters);
   const [showLocationSheet, setShowLocationSheet] = useState(false);
   const [showRateModal, setShowRateModal] = useState(false);
   const [rateArea, setRateArea] = useState(farmerProfile?.village || '');
@@ -283,6 +294,7 @@ export function MarketScreen({
       .filter((ad) => ad.price <= maxPrice)
       .filter((ad) => {
         if (!q) return true;
+        const catLabel = getCategoryLabel(ad.category);
         return (
           ad.titleTe.toLowerCase().includes(q) ||
           ad.titleEn.toLowerCase().includes(q) ||
@@ -290,6 +302,8 @@ export function MarketScreen({
           ad.mandal.toLowerCase().includes(q) ||
           ad.badge.toLowerCase().includes(q) ||
           ad.category.toLowerCase().includes(q) ||
+          catLabel.en.toLowerCase().includes(q) ||
+          catLabel.te.toLowerCase().includes(q) ||
           (ad.breed ? ad.breed.toLowerCase().includes(q) : false) ||
           (ad.pandemType ? ad.pandemType.toLowerCase().includes(q) : false)
         );

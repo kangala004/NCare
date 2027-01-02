@@ -146,6 +146,7 @@ import type {
   NCareStore,
   OwnerListing,
   PartnerRecord,
+  PartnerType,
   ScanHistoryRecord,
   ScanType,
   ScreenId,
@@ -164,6 +165,7 @@ import type {
 import { getUrgentHomeHatchAlerts } from './utils/broodingAlerts';
 import { getAllMortalityAlerts } from './utils/mortalityAlert';
 import { addDaysISO, daysDiffFromToday, getTodayISO } from './utils/storage';
+import type { MarketGroup } from './data/marketAdsData';
 import type { ParsedVoiceCommand } from './utils/teluguVoiceParser';
 
 function isSignedInFarmer(user: User | null): boolean {
@@ -217,6 +219,13 @@ export default function App() {
   const [selectedAdId, setSelectedAdId] = useState<string>('');
   const [editingAdId, setEditingAdId] = useState<string | null>(null);
   const [adDetailBackScreen, setAdDetailBackScreen] = useState<'market' | 'my-ads'>('market');
+  const [marketInitQuery, setMarketInitQuery] = useState('');
+  const [marketInitGroup, setMarketInitGroup] = useState<'all' | MarketGroup | 'verified'>('all');
+  const [marketInitOpenFilters, setMarketInitOpenFilters] = useState(false);
+  const [marketInitTab, setMarketInitTab] = useState<'sell' | 'buy'>('sell');
+  const [marketLaunchKey, setMarketLaunchKey] = useState(0);
+  const [partnerInitCategory, setPartnerInitCategory] = useState<'all' | PartnerType>('all');
+  const [partnerLaunchKey, setPartnerLaunchKey] = useState(0);
   const [activeChatThread, setActiveChatThread] = useState<ListingChatThread | null>(null);
   const [activeChatId, setActiveChatId] = useState<string>('');
   const [unreadChatsCount, setUnreadChatsCount] = useState<number>(0);
@@ -2135,6 +2144,7 @@ export default function App() {
     screen === 'owner-sell' ||
     screen === 'admin-approval';
   const hasCustomHeader =
+    screen === 'home' ||
     screen === 'settings' ||
     isMarketFlow ||
     screen === 'community-chat' ||
@@ -2354,6 +2364,75 @@ export default function App() {
         </header>
         )}
 
+        {screen === 'home' && showAlerts && (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-3 pt-20 backdrop-blur-[2px]"
+            onClick={() => setShowAlerts(false)}
+          >
+            <div
+              className="w-full max-w-[404px] max-h-[70vh] overflow-y-auto rounded-2xl border border-[#EAE0C8] bg-white p-3.5 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-extrabold text-[#0B4D2E]">
+                  {te ? 'అన్ని అలర్ట్‌లు & రిమైండర్లు' : 'All Farm Alerts'}
+                </p>
+                <div className="flex items-center gap-1.5">
+                  {overdueTotalCount > 0 && (
+                    <span className="rounded-md bg-[#F97316] px-1.5 py-0.5 text-[9.5px] font-extrabold text-white">
+                      {te ? `ఆలస్యం (${overdueTotalCount})` : `Overdue (${overdueTotalCount})`}
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowAlerts(false)}
+                    className="rounded-lg bg-[#FFFDF0] px-2 py-0.5 text-[10px] font-extrabold text-[#0B4D2E] border border-[#EAE0C8]"
+                  >
+                    {te ? 'మూయి' : 'Close'}
+                  </button>
+                </div>
+              </div>
+              {unifiedAlerts.length === 0 ? (
+                <p className="mt-2 text-xs text-[#4B5C50]">
+                  {te ? 'ప్రస్తుతం పెండింగ్ అలర్ట్‌లు లేవు' : 'No pending alerts right now'}
+                </p>
+              ) : (
+                <ul className="mt-2.5 space-y-1.5">
+                  {unifiedAlerts.slice(0, 12).map((a) => (
+                    <li key={a.id}>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAlerts(false);
+                          a.onClick();
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-left text-xs ${
+                          a.isOverdue
+                            ? 'border-[#FDBA74] bg-[#FFF7ED]'
+                            : 'border-[#EAE0C8] bg-[#FFFDF0]'
+                        }`}
+                      >
+                        <span className="min-w-0 truncate font-bold text-[#1A1F1C]">
+                          {a.title}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                            a.isOverdue
+                              ? 'bg-[#F97316] text-white'
+                              : 'bg-[#FFEDD5] text-[#C2410C]'
+                          }`}
+                        >
+                          {a.badge}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </div>
+        )}
+
         {!farmerSignedIn && (
           <div className="mx-3 mt-2 flex items-center justify-between gap-2 rounded-xl border border-[#F97316]/40 bg-[#FFF7ED] px-3 py-2 text-[11px] font-bold text-[#9A3412]">
             <span className="min-w-0 leading-snug">
@@ -2396,7 +2475,50 @@ export default function App() {
             <HomeDashboard
               store={store}
               language={language}
+              marketAds={marketAds}
+              alertsCount={unifiedAlerts.length}
+              overdueAlertsCount={overdueTotalCount}
               onNavigate={navigate}
+              onOpenMarket={(opts) => {
+                setMarketInitQuery(opts?.query ?? '');
+                setMarketInitGroup(opts?.group ?? 'all');
+                setMarketInitOpenFilters(Boolean(opts?.openFilters));
+                setMarketInitTab(opts?.tab ?? 'sell');
+                setMarketLaunchKey((k) => k + 1);
+                navigate('market');
+              }}
+              onSelectAd={(id) => {
+                setSelectedAdId(id);
+                setAdDetailBackScreen('market');
+                navigate('ad-detail');
+              }}
+              onOpenAdPost={() => {
+                setEditingAdId(null);
+                navigate('ad-post');
+              }}
+              onOpenHealthModule={(modId) => {
+                setSelectedHealthModuleId(modId);
+                navigate('poultry-health-module');
+              }}
+              onOpenPartnerCategory={(cat) => {
+                setPartnerInitCategory(cat);
+                setPartnerLaunchKey((k) => k + 1);
+                navigate('plans-shop');
+              }}
+              onToggleAlerts={() => setShowAlerts((prev) => !prev)}
+              onToggleLanguage={toggleLanguage}
+              onUpdateLocation={(loc) => {
+                handleUpdateSettings({
+                  ...storeRef.current.settings,
+                  farmLocation: loc,
+                });
+                if (storeRef.current.farmerProfile) {
+                  handleUpdateProfile({
+                    ...storeRef.current.farmerProfile,
+                    village: loc,
+                  });
+                }
+              }}
               onOpenVoice={() => setShowVoice(true)}
               onOpenLogin={() => setAuthStage('login')}
               onLogout={() => setShowLogoutConfirm(true)}
@@ -2475,8 +2597,10 @@ export default function App() {
 
           {screen === 'plans-shop' && (
             <PlansAndShopScreen
+              key={partnerLaunchKey}
               language={language}
               shopOrders={store.shopOrders || []}
+              initialPartnerCategory={partnerInitCategory}
               onBack={() => navigate('home')}
               onAddShopOrder={handleAddShopOrder}
               onDeleteShopOrder={handleDeleteShopOrder}
@@ -2781,8 +2905,13 @@ export default function App() {
 
           {screen === 'market' && (
             <MarketScreen
+              key={marketLaunchKey}
               ads={marketAds}
               savedAdIds={store.savedAdIds || []}
+              initialQuery={marketInitQuery}
+              initialGroup={marketInitGroup}
+              initialOpenFilters={marketInitOpenFilters}
+              initialTab={marketInitTab}
               language={language}
               cloudSignedIn={farmerSignedIn}
               cloudAdsCount={cloudAds.length}

@@ -46,7 +46,11 @@ export type BreedKey =
   | 'other'
   | 'sonali'
   | 'naatu-hen'
-  | 'chicks';
+  | 'chicks'
+  | 'duck'
+  | 'quail'
+  | 'goat'
+  | 'sheep';
 
 export type ScanType = 'chicken' | 'eye-nose' | 'droppings';
 
@@ -234,7 +238,16 @@ export interface FarmerProfile {
   verifiedAt: string; // YYYY-MM-DD
 }
 
-export type MarketAdCategory = 'nattu-kodi' | 'punju' | 'pillalu' | 'gudlu' | 'breeding';
+export type MarketAdCategory =
+  | 'nattu-kodi'
+  | 'punju'
+  | 'pillalu'
+  | 'gudlu'
+  | 'breeding'
+  | 'ducks'
+  | 'quail'
+  | 'goats'
+  | 'sheep';
 
 export type MarketPriceUnit = 'piece' | 'kg';
 

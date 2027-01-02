@@ -132,6 +132,7 @@ interface PlansAndShopScreenProps {
   onOpenPartnerRegister?: () => void;
   onSelectPartner?: (partner: PartnerRecord, distanceKm: number | null) => void;
   onOpenMyPartnerProfile?: () => void;
+  initialPartnerCategory?: PartnerCategoryFilter;
 }
 
 export function PlansAndShopScreen({
@@ -143,6 +144,7 @@ export function PlansAndShopScreen({
   onOpenPartnerRegister,
   onSelectPartner,
   onOpenMyPartnerProfile,
+  initialPartnerCategory = 'all',
 }: PlansAndShopScreenProps) {
   const te = language === 'te';
 
@@ -153,7 +155,7 @@ export function PlansAndShopScreen({
   const [selectedDistrict, setSelectedDistrict] = useState('');
   const [selectedMandal, setSelectedMandal] = useState('');
   const [selectedVillage, setSelectedVillage] = useState('');
-  const [partnerCategory, setPartnerCategory] = useState<PartnerCategoryFilter>('all');
+  const [partnerCategory, setPartnerCategory] = useState<PartnerCategoryFilter>(initialPartnerCategory);
   const [nearMeCoords, setNearMeCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [nearMeBusy, setNearMeBusy] = useState(false);
   const [nearMeError, setNearMeError] = useState('');

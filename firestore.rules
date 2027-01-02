@@ -270,7 +270,7 @@ service cloud.firestore {
         && data.titleEn is string
         && data.titleEn.size() >= 1
         && data.titleEn.size() <= 120
-        && data.category in ['nattu-kodi', 'punju', 'pillalu', 'gudlu', 'breeding']
+        && data.category in ['nattu-kodi', 'punju', 'pillalu', 'gudlu', 'breeding', 'ducks', 'quail', 'goats', 'sheep']
         && (!('breed' in data) || (data.breed is string && data.breed.size() <= 80))
         && (!('pandemType' in data) || (data.pandemType is string && data.pandemType.size() <= 80))
         && data.badge is string
@@ -349,7 +349,7 @@ service cloud.firestore {
         && data.ownerPhone is string
         && data.ownerPhone.size() == 10
         && data.ownerPhone.matches('^[6-9][0-9]{9}$')
-        && data.category in ['nattu-kodi', 'punju', 'pillalu', 'gudlu']
+        && data.category in ['nattu-kodi', 'punju', 'pillalu', 'gudlu', 'ducks', 'quail', 'goats', 'sheep']
         && data.quantity is number
         && data.quantity >= 1
         && data.quantity <= 10000

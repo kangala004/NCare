@@ -28,6 +28,10 @@ const VALID_CATEGORIES = new Set<MarketAdCategory>([
   'pillalu',
   'gudlu',
   'breeding',
+  'ducks',
+  'quail',
+  'goats',
+  'sheep',
 ]);
 
 function clampStr(value: string | undefined, max: number, fallback = ''): string {
