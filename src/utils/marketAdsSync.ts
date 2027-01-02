@@ -90,6 +90,16 @@ export function mapDocToMarketAd(
     age: String(data.age || '1 Year'),
     weight: String(data.weight || '1.5 kg'),
     quantity: Math.max(1, Number(data.quantity) || 1),
+    gender:
+      data.gender === 'Male' || data.gender === 'Female' || data.gender === 'Mixed'
+        ? data.gender
+        : undefined,
+    eggType:
+      data.eggType === 'Table Eggs' || data.eggType === 'Hatching Eggs'
+        ? data.eggType
+        : undefined,
+    ageInDays: typeof data.ageInDays === 'number' ? data.ageInDays : undefined,
+    minOrder: typeof data.minOrder === 'number' ? data.minOrder : undefined,
     village: String(data.village || ''),
     mandal: String(data.mandal || ''),
     distanceKm: Number(data.distanceKm) || 0,
@@ -150,6 +160,15 @@ export function buildMarketAdPayload(ad: MarketAd, ownerUid: string, isUpdate: b
     ),
     status: ad.status === 'sold' ? 'sold' : 'active',
   };
+
+  if (ad.gender) base.gender = ad.gender;
+  if (ad.eggType) base.eggType = ad.eggType;
+  if (typeof ad.ageInDays === 'number' && Number.isFinite(ad.ageInDays)) {
+    base.ageInDays = Math.round(clampNum(ad.ageInDays, 0, 3650, 0));
+  }
+  if (typeof ad.minOrder === 'number' && Number.isFinite(ad.minOrder)) {
+    base.minOrder = Math.round(clampNum(ad.minOrder, 1, 10000, 1));
+  }
 
   if (
     ad.gpsCoords &&

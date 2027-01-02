@@ -5,10 +5,13 @@ export const DEFAULT_LANGUAGE: Language = 'en';
 export const TRANSLATIONS = {
   // Brand & Global
   appName: { te: 'KodiMitra', en: 'KodiMitra' },
-  appSubtitle: { te: 'నాటుకోడి కేర్', en: 'Nattu Kodi Care' },
+  appSubtitle: {
+    te: 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు',
+    en: 'Poultry, Goat & Sheep Farm Companion',
+  },
   tagline: {
-    te: 'ఆరోగ్యకరమైన కోళ్లు, సంపన్నమైన రైతులు',
-    en: 'Healthy Birds, Prosperous Farmers',
+    te: 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు',
+    en: 'Poultry, Goat & Sheep Farm Companion',
   },
   loading: { te: 'లోడ్ అవుతోంది...', en: 'Loading...' },
   save: { te: 'సేవ్ చేయి', en: 'Save' },

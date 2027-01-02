@@ -630,7 +630,11 @@ export function SplashLoginScreen({
   if (mode === 'splash') {
     return (
       <div
-        aria-label="KodiMitra - Nattu Kodi Poultry Farm App"
+        aria-label={
+          te
+            ? 'KodiMitra - కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+            : 'KodiMitra - Poultry, Goat & Sheep Farm Companion'
+        }
         className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col justify-between overflow-hidden bg-[#FFFDF0] select-none"
         style={{
           paddingTop: 'env(safe-area-inset-top, 0px)',
@@ -771,18 +775,11 @@ export function SplashLoginScreen({
               <span className="h-[1.5px] flex-1 rounded-full bg-gradient-to-l from-transparent to-[#F97316]/75" />
             </div>
 
-            {/* Subtitle */}
-            <p className="relative z-10 text-[clamp(17px,2.6dvh,21px)] font-extrabold leading-tight tracking-tight text-[#0B4D2E]">
-              Nattu Kodi Poultry Farm App
-            </p>
-
             {/* Tagline */}
-            <p className="relative z-10 mt-2.5 flex flex-wrap items-center justify-center gap-x-2 text-[clamp(12px,1.8dvh,14px)] font-semibold text-[#4B5C50]">
-              <span>Healthy Hens</span>
-              <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" aria-hidden="true" />
-              <span>Fresh Eggs</span>
-              <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" aria-hidden="true" />
-              <span>Happy Farms</span>
+            <p className="relative z-10 px-2 text-center text-[clamp(14.5px,2.2dvh,18px)] font-extrabold leading-snug tracking-tight text-[#0B4D2E]">
+              {te
+                ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+                : 'Poultry, Goat & Sheep Farm Companion'}
             </p>
 
             {/* 3 Bouncing Loading Dots: Orange, Dark Green, Light Orange */}
@@ -1088,18 +1085,11 @@ export function SplashLoginScreen({
             <span className="h-[1.5px] flex-1 rounded-full bg-gradient-to-l from-transparent to-[#F97316]/75" />
           </div>
 
-          {/* Subtitle */}
-          <p className="text-center text-[17px] font-extrabold leading-tight tracking-tight text-[#0B4D2E]">
-            {te ? 'నాటు కోడి పౌల్ట్రీ ఫామ్ యాప్' : 'Nattu Kodi Poultry Farm App'}
-          </p>
-
           {/* Tagline */}
-          <p className="mt-1.5 flex flex-wrap items-center justify-center gap-x-1.5 text-center text-[11.5px] font-semibold text-[#4B5C50]">
-            <span>{te ? 'ఆరోగ్యకరమైన కోళ్లు' : 'Healthy Hens'}</span>
-            <span className="h-1 w-1 rounded-full bg-[#F97316]" aria-hidden="true" />
-            <span>{te ? 'తాజా గుడ్లు' : 'Fresh Eggs'}</span>
-            <span className="h-1 w-1 rounded-full bg-[#F97316]" aria-hidden="true" />
-            <span>{te ? 'సంతోషకరమైన ఫామ్‌లు' : 'Happy Farms'}</span>
+          <p className="px-2 text-center text-[15px] font-extrabold leading-snug tracking-tight text-[#0B4D2E]">
+            {te
+              ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+              : 'Poultry, Goat & Sheep Farm Companion'}
           </p>
 
           {/* White Rounded Login Card */}

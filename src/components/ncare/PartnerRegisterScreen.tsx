@@ -518,6 +518,11 @@ export function PartnerRegisterScreen({
       </div>
 
       <div>
+        <p className="text-[11px] font-extrabold text-[#F97316]">
+          {te
+            ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+            : 'Poultry, Goat & Sheep Farm Companion'}
+        </p>
         <h1 className="text-[22px] font-extrabold leading-tight text-[#0B4D2E]">
           {isEditing
             ? editingPartner?.status === 'REJECTED'

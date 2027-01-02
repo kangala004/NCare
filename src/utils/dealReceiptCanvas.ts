@@ -79,7 +79,7 @@ export async function generateDealReceiptPngBlob(
   const te = language === 'te';
   const status = getEffectiveReceiptStatus(receipt);
   const W = 760;
-  const H = 1140;
+  const H = 1180;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -312,7 +312,15 @@ export async function generateDealReceiptPngBlob(
   const disclaimer = te
     ? 'ఈ రసీదు కొనుగోలుదారు మరియు విక్రేత మధ్య జరిగిన ఒప్పందానికి రుజువు మాత్రమే. KodiMitra ఈ చెల్లింపును వసూలు చేయలేదు.'
     : 'This receipt is a record of the deal between buyer and seller. KodiMitra did not collect this payment.';
-  wrapText(ctx, disclaimer, 68, y, W - 136, 22);
+  const endY = wrapText(ctx, disclaimer, 68, y, W - 136, 22);
+  ctx.fillStyle = '#0B4D2E';
+  ctx.font = '700 15px sans-serif';
+  ctx.textAlign = 'center';
+  const tagline = te
+    ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+    : 'Poultry, Goat & Sheep Farm Companion';
+  ctx.fillText(tagline, W / 2, endY + 26);
+  ctx.textAlign = 'left';
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob(
@@ -348,8 +356,8 @@ export async function shareDealReceiptToWhatsApp(
   const te = language === 'te';
   const rNo = receipt.receiptNumber || receipt.id;
   const text = te
-    ? `KodiMitra ఒప్పంద రసీదు\nరసీదు నంబర్: ${rNo}\nవిక్రేత: ${receipt.sellerName}\nకొనుగోలుదారు: ${receipt.buyerName}\nధర: ₹${receipt.agreedPrice.toLocaleString('en-IN')}\nపరిమాణం: ${receipt.quantity}\nతేదీ: ${receipt.handoverDate}`
-    : `KodiMitra Deal Receipt\nReceipt No: ${rNo}\nSeller: ${receipt.sellerName}\nBuyer: ${receipt.buyerName}\nAgreed Price: ₹${receipt.agreedPrice.toLocaleString('en-IN')}\nQuantity: ${receipt.quantity}\nHandover Date: ${receipt.handoverDate}`;
+    ? `KodiMitra ఒప్పంద రసీదు\nరసీదు నంబర్: ${rNo}\nవిక్రేత: ${receipt.sellerName}\nకొనుగోలుదారు: ${receipt.buyerName}\nధర: ₹${receipt.agreedPrice.toLocaleString('en-IN')}\nపరిమాణం: ${receipt.quantity}\nతేదీ: ${receipt.handoverDate}\n\nకోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు`
+    : `KodiMitra Deal Receipt\nReceipt No: ${rNo}\nSeller: ${receipt.sellerName}\nBuyer: ${receipt.buyerName}\nAgreed Price: ₹${receipt.agreedPrice.toLocaleString('en-IN')}\nQuantity: ${receipt.quantity}\nHandover Date: ${receipt.handoverDate}\n\nPoultry, Goat & Sheep Farm Companion`;
 
   const blob = await generateDealReceiptPngBlob(receipt, language);
   const file = new File([blob], `KodiMitra-Receipt-${rNo}.png`, {

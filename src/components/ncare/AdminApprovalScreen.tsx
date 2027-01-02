@@ -49,6 +49,7 @@ import { AdminMarketAdsTab } from './AdminMarketAdsTab';
 import { AdminRevenueTab } from './AdminRevenueTab';
 import { AdminSellerVerificationTab } from './AdminSellerVerificationTab';
 import { AdminDealReceiptsTab } from './AdminDealReceiptsTab';
+import { AdminChatReportsTab } from './AdminChatReportsTab';
 
 interface AdminApprovalScreenProps {
   language: Language;
@@ -86,7 +87,7 @@ export function AdminApprovalScreen({
   const [authBusy, setAuthBusy] = useState(false);
 
   // Dashboard state
-  const [adminSection, setAdminSection] = useState<'owners' | 'partners' | 'doctors' | 'market' | 'sellers' | 'receipts' | 'revenue'>('owners');
+  const [adminSection, setAdminSection] = useState<'owners' | 'partners' | 'doctors' | 'market' | 'sellers' | 'receipts' | 'reports' | 'revenue'>('owners');
   const [listings, setListings] = useState<OwnerListing[]>([]);
   const [stats, setStats] = useState<AdminDashboardStats>(EMPTY_STATS);
   const [filter, setFilter] = useState<AdminFilter>('pending');
@@ -404,6 +405,15 @@ export function AdminApprovalScreen({
           </button>
           <button
             type="button"
+            onClick={() => setAdminSection('reports')}
+            className={`min-h-[38px] shrink-0 rounded-xl px-2.5 text-[10.5px] font-extrabold ${
+              adminSection === 'reports' ? 'bg-[#DC2626] text-white' : 'text-[#4B5C50]'
+            }`}
+          >
+            {te ? 'ఫిర్యాదులు' : 'Reports'}
+          </button>
+          <button
+            type="button"
             onClick={() => setAdminSection('revenue')}
             className={`min-h-[38px] shrink-0 rounded-xl px-2.5 text-[10.5px] font-extrabold ${
               adminSection === 'revenue' ? 'bg-[#0B4D2E] text-white' : 'text-[#4B5C50]'
@@ -432,6 +442,10 @@ export function AdminApprovalScreen({
         ) : adminSection === 'receipts' ? (
           <div className="mx-auto mt-3 max-w-[430px]">
             <AdminDealReceiptsTab language={language} />
+          </div>
+        ) : adminSection === 'reports' ? (
+          <div className="mx-auto mt-3 max-w-[430px]">
+            <AdminChatReportsTab language={language} />
           </div>
         ) : adminSection === 'revenue' ? (
           <div className="mx-auto mt-3 max-w-[430px]">
@@ -687,6 +701,15 @@ export function AdminApprovalScreen({
           </button>
           <button
             type="button"
+            onClick={() => setAdminSection('reports')}
+            className={`min-h-[38px] shrink-0 rounded-xl px-2.5 text-[10.5px] font-extrabold ${
+              adminSection === 'reports' ? 'bg-[#DC2626] text-white' : 'text-[#4B5C50]'
+            }`}
+          >
+            {te ? 'ఫిర్యాదులు' : 'Reports'}
+          </button>
+          <button
+            type="button"
             onClick={() => setAdminSection('revenue')}
             className={`min-h-[38px] shrink-0 rounded-xl px-2.5 text-[10.5px] font-extrabold ${
               adminSection === 'revenue' ? 'bg-[#0B4D2E] text-white' : 'text-[#4B5C50]'
@@ -706,6 +729,8 @@ export function AdminApprovalScreen({
           <AdminSellerVerificationTab language={language} />
         ) : adminSection === 'receipts' ? (
           <AdminDealReceiptsTab language={language} />
+        ) : adminSection === 'reports' ? (
+          <AdminChatReportsTab language={language} />
         ) : adminSection === 'revenue' ? (
           <AdminRevenueTab language={language} />
         ) : (

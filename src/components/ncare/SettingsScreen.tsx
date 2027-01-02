@@ -11,6 +11,7 @@ import {
   Info,
   LogOut,
   MapPin,
+  MessageSquare,
   PhoneCall,
   ReceiptText,
   Settings,
@@ -18,6 +19,7 @@ import {
   Store,
   Trash2,
   User,
+  Volume2,
   X,
 } from 'lucide-react';
 import { ASSETS } from '../../data/ncareData';
@@ -129,7 +131,6 @@ export function SettingsScreen({
   settings,
   farmerProfile,
   userId,
-  isAdmin = false,
   onOpenAdminGate,
   onChangeSettings,
   onUpdateProfile,
@@ -656,6 +657,21 @@ export function SettingsScreen({
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
             </button>
 
+            {/* Row 0c: My Chats */}
+            <button
+              type="button"
+              onClick={() => onNavigate('my-chats')}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+            >
+              <div className="flex items-center gap-3.5">
+                <MessageSquare className="h-5 w-5 shrink-0 text-[#0B4D2E]" strokeWidth={2} />
+                <p className="text-[15px] font-bold text-[#0B4D2E]">
+                  {te ? 'నా చాట్‌లు' : 'My Chats'}
+                </p>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
+            </button>
+
             {/* Row 1: Settings */}
             <button
               type="button"
@@ -681,6 +697,21 @@ export function SettingsScreen({
                 <Bell className="h-5 w-5 shrink-0 fill-[#52525B] text-[#52525B]" strokeWidth={1.8} />
                 <p className="text-[15px] font-bold text-[#1A1F1C]">
                   {t(settings.language, 'alertsTitle')}
+                </p>
+              </div>
+              <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
+            </button>
+
+            {/* Row 2b: Reminder Settings */}
+            <button
+              type="button"
+              onClick={() => onNavigate('reminder-settings')}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#FFFBF0]"
+            >
+              <div className="flex items-center gap-3.5">
+                <Volume2 className="h-5 w-5 shrink-0 text-[#0B4D2E]" strokeWidth={2} />
+                <p className="text-[15px] font-bold text-[#0B4D2E]">
+                  {te ? 'రిమైండర్ సెట్టింగ్‌లు' : 'Reminder Settings'}
                 </p>
               </div>
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
@@ -764,22 +795,7 @@ export function SettingsScreen({
               <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#6B7280]" />
             </button>
 
-            {/* Row 7: Admin Panel (STRICTLY visible only to verified Admin account) */}
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={() => onNavigate('admin-approval')}
-                className="flex min-h-[52px] w-full items-center justify-between gap-3 py-1.5 text-left transition-colors active:bg-[#F0FDF4]"
-              >
-                <div className="flex items-center gap-3.5">
-                  <ShieldCheck className="h-5 w-5 shrink-0 text-[#14532D]" strokeWidth={2} />
-                  <p className="text-[15px] font-bold text-[#14532D]">
-                    {t(settings.language, 'adminPanelTitle')}
-                  </p>
-                </div>
-                <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#14532D]" />
-              </button>
-            )}
+            {/* Row 7: Admin Panel hidden from Settings UI — open via 5 taps on About logo or ?admin=1 */}
 
             {/* Row 8: Logout / Login */}
             <button
@@ -1088,7 +1104,11 @@ export function SettingsScreen({
               <div className="space-y-3 rounded-2xl bg-white p-4 text-center text-sm text-[#374151]">
                 <img
                   src={ASSETS.logoEmblem}
-                  alt={te ? 'KodiMitra - నాటుకోడి కేర్' : 'KodiMitra - Nattu Kodi Care'}
+                  alt={
+                    te
+                      ? 'KodiMitra - కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+                      : 'KodiMitra - Poultry, Goat & Sheep Farm Companion'
+                  }
                   onClick={() => {
                     const next = logoTapCount + 1;
                     if (next >= 5) {
@@ -1105,14 +1125,36 @@ export function SettingsScreen({
                   <span className="text-[#0B4D2E]">Kodi</span>
                   <span className="text-[#F97316]">Mitra</span>
                 </p>
-                <p className="text-xs font-bold text-[#14532D]">
-                  {te ? 'నాటుకోడి కేర్' : 'Nattu Kodi Care'}
-                </p>
-                <p className="text-xs text-[#6B7280]">
+                <p className="text-xs font-extrabold text-[#0B4D2E]">
                   {te
-                    ? 'తెలంగాణ నాటు కోళ్ల రైతుల కోసం రూపొందించిన ఆఫ్‌లైన్-రెడీ యాప్. మీ బ్యాచ్‌లు, టీకాలు, గుడ్లు, లాభనష్టాలు మరియు AI స్కాన్‌లను సులభంగా నిర్వహించండి.'
-                    : 'Offline-first farm care companion built for rural Telangana country chicken farmers.'}
+                    ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+                    : 'Poultry, Goat & Sheep Farm Companion'}
                 </p>
+                <p className="text-xs font-semibold leading-relaxed text-[#4B5C50]">
+                  {te
+                    ? 'కోళ్లు, బాతులు, కౌజు పిట్టలు, టర్కీ, గిన్నె కోళ్లు, మేకలు, గొర్రెల పెంపకందారుల కోసం.'
+                    : 'For poultry, duck, quail, turkey, guinea fowl, goat and sheep farmers.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const shareText = te
+                      ? `KodiMitra\nకోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు\n${window.location.origin}`
+                      : `KodiMitra\nPoultry, Goat & Sheep Farm Companion\n${window.location.origin}`;
+                    if (navigator.share) {
+                      void navigator.share({
+                        title: 'KodiMitra',
+                        text: shareText,
+                        url: window.location.origin,
+                      }).catch(() => undefined);
+                    } else if (navigator.clipboard?.writeText) {
+                      void navigator.clipboard.writeText(shareText).catch(() => undefined);
+                    }
+                  }}
+                  className="mx-auto inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[#F97316] px-5 text-xs font-extrabold text-white shadow-sm active:scale-[0.98]"
+                >
+                  {te ? 'యాప్ షేర్ చేయండి' : 'Share App'}
+                </button>
               </div>
             )}
 

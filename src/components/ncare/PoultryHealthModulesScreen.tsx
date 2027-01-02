@@ -189,8 +189,10 @@ export function PoultryHealthModulesScreen({
               <span className="text-[#0B4D2E]">Kodi</span>
               <span className="text-[#F97316]">Mitra</span>
             </p>
-            <p className="mt-1 text-[10px] font-bold tracking-[0.22em] text-[#14532D]/80">
-              {te ? 'నాటుకోడి కేర్' : 'NATTU KODI CARE'}
+            <p className="mt-1 text-[10px] font-bold tracking-[0.04em] text-[#14532D]/80">
+              {te
+                ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+                : 'Poultry, Goat & Sheep Farm Companion'}
             </p>
           </div>
         </div>
@@ -261,10 +263,10 @@ export function PoultryHealthModulesScreen({
       </div>
 
       {/* Subtle Brand Footer */}
-      <p className="relative z-10 mt-5 text-center text-[9.5px] font-bold tracking-[0.2em] text-[#14532D]/55">
+      <p className="relative z-10 mt-5 text-center text-[10px] font-bold tracking-[0.06em] text-[#14532D]/60">
         {te
-          ? 'KODIMITRA • నాటు • సహజం • నమ్మకం'
-          : 'KODIMITRA • NATIVE • NATURAL • TRUSTED'}
+          ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+          : 'Poultry, Goat & Sheep Farm Companion'}
       </p>
     </div>
   );
@@ -284,6 +286,7 @@ interface PoultryHealthModuleDetailScreenProps {
   onOpenVaccination?: () => void;
   onOpenModule?: (moduleId: PoultryHealthModuleId) => void;
   onOpenScanner?: () => void;
+  onOpenReminderSettings?: () => void;
 }
 
 export function PoultryHealthModuleDetailScreen({
@@ -300,6 +303,7 @@ export function PoultryHealthModuleDetailScreen({
   onOpenVaccination,
   onOpenModule,
   onOpenScanner,
+  onOpenReminderSettings,
 }: PoultryHealthModuleDetailScreenProps) {
   const te = language === 'te';
 
@@ -350,7 +354,13 @@ export function PoultryHealthModuleDetailScreen({
   }
 
   if (moduleId === 'health-reminders') {
-    return <HealthRemindersScreen language={language} onBack={onBack} />;
+    return (
+      <HealthRemindersScreen
+        language={language}
+        onBack={onBack}
+        onOpenSettings={onOpenReminderSettings}
+      />
+    );
   }
 
   if (moduleId === 'vet-connect') {

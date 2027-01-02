@@ -399,7 +399,7 @@ export function buildWeatherWhatsAppText(weather: LiveWeatherData, te: boolean):
       `💧 తేమ: ${weather.humidity}% | 🌧️ వర్షం అవకాశం: ${weather.rainProbToday}%\n\n` +
       `⚠️ *${advice.titleTe}*\n` +
       `${tips}\n\n` +
-      `_KodiMitra · నాటుకోడి కేర్_`
+      `_KodiMitra · కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు_`
     );
   }
 
@@ -410,6 +410,6 @@ export function buildWeatherWhatsAppText(weather: LiveWeatherData, te: boolean):
     `💧 Humidity: ${weather.humidity}% | 🌧️ Rain chance: ${weather.rainProbToday}%\n\n` +
     `⚠️ *${advice.titleEn}*\n` +
     `${tips}\n\n` +
-    `_KodiMitra · Nattu Kodi Care_`
+    `_KodiMitra · Poultry, Goat & Sheep Farm Companion_`
   );
 }

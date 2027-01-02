@@ -8,6 +8,7 @@ import {
   Map as MapIcon,
   MapPin,
   MessageCircle,
+  MessageSquare,
   Phone,
   Plus,
   Search,
@@ -28,12 +29,14 @@ import {
   buildWhatsAppUrl,
   calcDistanceKm,
   formatPriceUnit,
+  getMarketGroup,
   MARKET_BADGES,
   MARKET_BREED_OPTIONS,
-  MARKET_CATEGORIES,
+  MARKET_GROUP_CHIPS,
   MARKET_LOCATION_PRESETS,
   PANDEM_TYPE_OPTIONS,
   resolveAdCoords,
+  type MarketGroup,
 } from '../../data/marketAdsData';
 import { t } from '../../i18n/translations';
 import type {
@@ -70,6 +73,8 @@ interface MarketScreenProps {
   marketRates?: MarketRateSubmission[];
   sellerRatings?: SellerRating[];
   verifiedSellersMap?: Record<string, VerifiedSellerPublic>;
+  unreadChatsCount?: number;
+  onOpenMyChats?: () => void;
   onSubmitMarketRate?: (rate: Omit<MarketRateSubmission, 'id' | 'ownerUid'>) => void;
 }
 
@@ -102,12 +107,15 @@ export function MarketScreen({
   marketRates = [],
   sellerRatings = [],
   verifiedSellersMap = {},
+  unreadChatsCount = 0,
+  onOpenMyChats,
   onSubmitMarketRate,
 }: MarketScreenProps) {
   const te = language === 'te';
   const [marketTab, setMarketTab] = useState<'sell' | 'buy'>('sell');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<'all' | MarketAdCategory>('all');
+  const [selectedGroup, setSelectedGroup] = useState<'all' | MarketGroup>('all');
   const [selectedBreed, setSelectedBreed] = useState<string>('all');
   const [selectedLocation, setSelectedLocation] = useState<string>('all'); // specific village/town filter
   const [centerLabel, setCenterLabel] = useState<string>('');
@@ -261,6 +269,7 @@ export function MarketScreen({
       .filter((ad) =>
         onlyVerified ? Boolean(ad.ownerUid && verifiedSellersMap[ad.ownerUid]) : true
       )
+      .filter((ad) => (selectedGroup === 'all' ? true : getMarketGroup(ad.category) === selectedGroup))
       .filter((ad) => (selectedCategory === 'all' ? true : ad.category === selectedCategory))
       .filter((ad) => (selectedBreed === 'all' ? true : ad.breed === selectedBreed))
       .filter((ad) => (selectedLocation === 'all' ? true : ad.village === selectedLocation))
@@ -318,6 +327,7 @@ export function MarketScreen({
     savedAdIds,
     query,
     selectedCategory,
+    selectedGroup,
     selectedBreed,
     selectedLocation,
     radiusKm,
@@ -460,7 +470,9 @@ export function MarketScreen({
               </span>
             )}
             <p className="mt-0.5 text-[10px] font-semibold text-[#4B5C50]">
-              {ad.age} · {ad.weight}
+              {te ? `పరిమాణం: ${ad.quantity}` : `Qty: ${ad.quantity}`}
+              {ad.age ? ` · ${ad.age}` : ''}
+              {ad.weight ? ` · ${ad.weight}` : ''}
             </p>
             {ratingInfo && (
               <p className="mt-0.5 inline-flex items-center gap-0.5 text-[9.5px] font-extrabold text-[#92400E]">
@@ -552,6 +564,21 @@ export function MarketScreen({
             {te ? 'ప్రాంతాలు' : 'areas'}
           </span>
           <div className="flex shrink-0 items-center gap-1.5">
+            {onOpenMyChats && (
+              <button
+                type="button"
+                onClick={onOpenMyChats}
+                aria-label={te ? 'నా చాట్‌లు' : 'My Chats'}
+                className="relative inline-flex min-h-[32px] min-w-[32px] items-center justify-center rounded-full border border-[#0B4D2E]/25 bg-white px-2 text-[#0B4D2E] shadow-xs active:bg-[#E8F5E9]"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                {unreadChatsCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#F97316] px-1 text-[9px] font-extrabold text-white">
+                    {unreadChatsCount > 99 ? '99+' : unreadChatsCount}
+                  </span>
+                )}
+              </button>
+            )}
             {onOpenOwnerSell && (
               <button
                 type="button"
@@ -961,23 +988,41 @@ export function MarketScreen({
           </div>
         )}
 
-        {/* Horizontal Category Chips */}
+        {/* Horizontal Category Chips: All, Birds, Eggs, Chicks, Verified Sellers */}
         <div className="-mx-3.5 flex gap-2 overflow-x-auto px-3.5 pb-1">
-          {MARKET_CATEGORIES.map((cat) => {
-            const active = selectedCategory === cat.id;
+          {MARKET_GROUP_CHIPS.map((chip) => {
+            const active =
+              chip.id === 'verified'
+                ? onlyVerified
+                : chip.id === 'all'
+                  ? selectedGroup === 'all' && selectedCategory === 'all' && !onlyVerified
+                  : selectedGroup === chip.id;
             return (
               <button
-                key={cat.id}
+                key={chip.id}
                 type="button"
-                onClick={() => setSelectedCategory(cat.id)}
-                className={`flex shrink-0 flex-col items-center justify-center rounded-2xl border px-3.5 py-2 text-center transition-colors ${
+                onClick={() => {
+                  if (chip.id === 'verified') {
+                    setOnlyVerified((v) => !v);
+                    return;
+                  }
+                  if (chip.id === 'all') {
+                    setSelectedGroup('all');
+                    setSelectedCategory('all');
+                    setOnlyVerified(false);
+                    return;
+                  }
+                  setSelectedGroup(chip.id);
+                  setSelectedCategory('all');
+                }}
+                className={`flex shrink-0 items-center justify-center rounded-2xl border px-3.5 py-2 text-center transition-colors ${
                   active
-                    ? 'border-[#14532D] bg-[#14532D] text-white shadow-xs'
-                    : 'border-[#EAE0C8] bg-white text-[#1A1F1C]'
+                    ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white shadow-xs'
+                    : 'border-[#EAE0C8] bg-white text-[#0B4D2E]'
                 }`}
               >
                 <span className="text-[12px] font-extrabold leading-tight">
-                  {cat.emoji} {te ? cat.te : cat.en}
+                  {te ? chip.te : chip.en}
                 </span>
               </button>
             );
@@ -1103,11 +1148,13 @@ export function MarketScreen({
                 onClick={() => {
                   setQuery('');
                   setSelectedCategory('all');
+                  setSelectedGroup('all');
                   setSelectedBreed('all');
                   setSelectedLocation('all');
                   setSelectedBadge('all');
                   setSelectedPandemType('all');
                   setOnlySaved(false);
+                  setOnlyVerified(false);
                   setRadiusKm(999);
                   setMaxPrice(3000);
                 }}

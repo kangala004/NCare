@@ -255,6 +255,11 @@ export function DealReceiptViewModal({
               ? 'ఈ రసీదు కొనుగోలుదారు మరియు విక్రేత మధ్య జరిగిన ఒప్పందానికి రుజువు మాత్రమే. KodiMitra ఈ చెల్లింపును వసూలు చేయలేదు.'
               : 'This receipt is a record of the deal between buyer and seller. KodiMitra did not collect this payment.'}
           </p>
+          <p className="text-center text-[10px] font-extrabold text-[#0B4D2E]">
+            {te
+              ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+              : 'Poultry, Goat & Sheep Farm Companion'}
+          </p>
         </div>
 
         {toast && (

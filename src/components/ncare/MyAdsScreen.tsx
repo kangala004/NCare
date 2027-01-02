@@ -19,6 +19,7 @@ import {
   rejectDealReceipt,
   subscribeMyDealReceipts,
 } from '../../utils/dealReceiptSync';
+import { broadcastAdSoldOutToChats } from '../../utils/listingChatSync';
 
 interface MyAdsScreenProps {
   ads: MarketAd[];
@@ -72,6 +73,7 @@ export function MyAdsScreen({
     setReceiptBusyId(rec.id);
     try {
       const rNo = await confirmDealReceipt(uid, rec);
+      void broadcastAdSoldOutToChats(uid, rec.adId).catch(() => {});
       onMarkAdSold?.(rec.adId);
       setReceiptToast(
         te
@@ -129,9 +131,8 @@ export function MyAdsScreen({
           </button>
           <div className="min-w-0">
             <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#14532D]">
-              నా ప్రకటనలు
+              {te ? 'నా ప్రకటనలు' : 'My Ads'}
             </h1>
-            <p className="text-[11px] font-semibold text-[#4B5C50]">My Ads</p>
           </div>
         </div>
 
@@ -229,7 +230,7 @@ export function MyAdsScreen({
                 : 'text-[#4B5C50]'
             }`}
           >
-            Active ({activeCount})
+            {te ? `సక్రియం (${activeCount})` : `Active (${activeCount})`}
           </button>
           <button
             type="button"
@@ -240,7 +241,7 @@ export function MyAdsScreen({
                 : 'text-[#4B5C50]'
             }`}
           >
-            Sold ({soldCount})
+            {te ? `అమ్ముడైనవి (${soldCount})` : `Sold (${soldCount})`}
           </button>
         </div>
 
@@ -252,13 +253,17 @@ export function MyAdsScreen({
             </p>
             <p className="mt-2 text-sm font-extrabold text-[#14532D]">
               {tab === 'active'
-                ? 'ఇంకా సక్రియ ప్రకటనలు లేవు'
-                : 'అమ్ముడైన ప్రకటనలు లేవు'}
+                ? te ? 'ఇంకా సక్రియ ప్రకటనలు లేవు' : 'No active listings yet'
+                : te ? 'అమ్ముడైన ప్రకటనలు లేవు' : 'No sold listings yet'}
             </p>
             <p className="mt-0.5 text-xs text-[#6B7280]">
               {tab === 'active'
-                ? 'Post your first native chicken or eggs ad below.'
-                : 'Ads you mark as Sold will appear here.'}
+                ? te
+                  ? 'మీ మొదటి నాటు కోడి లేదా గుడ్ల ప్రకటనను పోస్ట్ చేయండి.'
+                  : 'Post your first native chicken or eggs ad below.'
+                : te
+                  ? 'అమ్ముడైందిగా మార్చిన ప్రకటనలు ఇక్కడ కనిపిస్తాయి.'
+                  : 'Ads you mark as Sold will appear here.'}
             </p>
           </div>
         ) : (
@@ -286,7 +291,7 @@ export function MyAdsScreen({
                       {isSold && (
                         <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                           <span className="-rotate-12 rounded-md border border-white bg-[#DC2626] px-2 py-0.5 text-[10px] font-extrabold tracking-widest text-white shadow">
-                            SOLD
+                            {te ? 'అమ్ముడైంది' : 'SOLD'}
                           </span>
                         </div>
                       )}
@@ -295,7 +300,7 @@ export function MyAdsScreen({
                     <div className="min-w-0 flex-1">
                       <div className="flex items-start justify-between gap-2">
                         <span className="truncate text-[10.5px] font-bold text-[#4B5C50]">
-                          {cat.emoji} {cat.te} · {cat.en}
+                          {cat.emoji} {te ? cat.te : cat.en}
                         </span>
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 text-[9.5px] font-extrabold ${
@@ -304,25 +309,25 @@ export function MyAdsScreen({
                               : 'bg-[#E8F5E9] text-[#14532D]'
                           }`}
                         >
-                          {isSold ? 'Sold' : 'Active'}
+                          {isSold ? (te ? 'అమ్ముడైంది' : 'Sold') : (te ? 'సక్రియం' : 'Active')}
                         </span>
                       </div>
 
                       <h2 className="mt-0.5 line-clamp-1 text-[15px] font-extrabold text-[#14532D]">
-                        {ad.titleTe}
+                        {te ? ad.titleTe : ad.titleEn || ad.titleTe}
                       </h2>
 
                       <p className="mt-0.5 text-[16px] font-extrabold text-[#FF7A00] tabular-nums">
                         ₹{ad.price.toLocaleString('en-IN')}{' '}
                         <span className="text-[10.5px] font-bold text-[#92400E]">
-                          {unit.en}
+                          {te ? unit.te : unit.en}
                         </span>
                       </p>
 
                       <p className="mt-1 flex items-center gap-1 truncate text-[11px] font-semibold text-[#6B7280]">
                         <MapPin className="h-3 w-3 shrink-0 text-[#FF7A00]" />
                         <span className="truncate">
-                          {ad.village} · {ad.distanceKm} km away
+                          {ad.village} · {ad.distanceKm} {te ? 'కి.మీ' : 'km'}
                         </span>
                       </p>
                     </div>
@@ -336,7 +341,7 @@ export function MyAdsScreen({
                       className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#14532D]/20 bg-[#FFFDF7] text-[11px] font-extrabold text-[#14532D]"
                     >
                       <Pencil className="h-3.5 w-3.5" />
-                      <span>Edit</span>
+                      <span>{te ? 'మార్చు' : 'Edit'}</span>
                     </button>
 
                     <button
@@ -349,12 +354,12 @@ export function MyAdsScreen({
                       {isSold ? (
                         <>
                           <RotateCcw className="h-3.5 w-3.5 shrink-0" />
-                          <span>Re-Activate</span>
+                          <span>{te ? 'మళ్లీ యాక్టివ్' : 'Re-Activate'}</span>
                         </>
                       ) : (
                         <>
                           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                          <span className="truncate">Mark as Sold</span>
+                          <span className="truncate">{te ? 'అమ్ముడైంది' : 'Mark as Sold'}</span>
                         </>
                       )}
                     </button>
@@ -366,7 +371,7 @@ export function MyAdsScreen({
                         className="flex min-h-[38px] items-center justify-center gap-1 rounded-xl border border-[#FCA5A5] bg-[#FEF2F2] text-[11px] font-extrabold text-[#B91C1C]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        <span>Delete</span>
+                        <span>{te ? 'తొలగించు' : 'Delete'}</span>
                       </button>
                     ) : (
                       <button

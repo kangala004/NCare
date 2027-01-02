@@ -46,6 +46,7 @@ export const HEALTH_KEY_TO_FIELD = {
   svfarms_vet_bookings: 'vetBookings',
   svfarms_vet_registration: 'vetRegistration',
   svfarms_safety_checklist: 'safetyChecklist',
+  kodimitra_reminder_settings_v1: 'reminderSettings',
 } as const;
 
 export type HealthStorageKey = keyof typeof HEALTH_KEY_TO_FIELD;
@@ -71,6 +72,7 @@ const MAP_FIELDS = new Set<HealthDocField>([
   'healthAlerts',
   'vetRegistration',
   'safetyChecklist',
+  'reminderSettings',
 ]);
 
 const LEGACY_CORE_STORE_KEYS = [

@@ -21,6 +21,8 @@ export type ScreenId =
   | 'ad-detail'
   | 'my-ads'
   | 'my-deal-receipts'
+  | 'my-chats'
+  | 'listing-chat'
   | 'ad-post'
   | 'owner-sell'
   | 'admin-approval'
@@ -31,6 +33,8 @@ export type ScreenId =
   | 'partner-register'
   | 'partner-detail'
   | 'my-partner-profile'
+  | 'reminder-settings'
+  | 'farm-guide'
   | 'settings';
 
 export type BreedKey =
@@ -247,6 +251,10 @@ export interface MarketAd {
   age: string;
   weight: string;
   quantity: number;
+  gender?: 'Male' | 'Female' | 'Mixed';
+  eggType?: 'Table Eggs' | 'Hatching Eggs';
+  ageInDays?: number;
+  minOrder?: number;
   village: string;
   mandal: string;
   distanceKm: number;
@@ -775,4 +783,57 @@ export interface DealReceiptRequestInput {
   handoverDate: string;
   paymentMethod: DealReceiptPaymentMethod;
   note?: string;
+}
+
+// =========================================================================
+// LISTING CHAT SYSTEM (Per-Ad Buyer-Seller Chat: Text, Photo, Voice Note)
+// =========================================================================
+
+export type ListingChatMessageType = 'text' | 'photo' | 'voice' | 'system';
+
+export interface ListingChatThread {
+  id: string; // `${adId}__${buyerUid}`
+  adId: string;
+  adTitleEn: string;
+  adTitleTe: string;
+  adPhoto: string;
+  adPrice: number;
+  adStatus: 'active' | 'sold';
+  buyerUid: string;
+  buyerName: string;
+  sellerUid: string;
+  sellerName: string;
+  sellerVerified: boolean;
+  lastMessageText: string;
+  lastMessageAtMs: number;
+  lastSenderUid: string;
+  unreadByBuyer: number;
+  unreadBySeller: number;
+  blockedByUids: string[];
+  hiddenForUids: string[];
+  reported: boolean;
+}
+
+export interface ListingChatMessage {
+  id: string;
+  senderUid: string;
+  msgType: ListingChatMessageType;
+  text: string;
+  mediaDataUrl?: string;
+  audioDurationSec?: number;
+  hiddenForUids: string[];
+  createdAtMs: number;
+}
+
+export interface ListingChatReport {
+  id: string;
+  chatId: string;
+  adId: string;
+  reportedByUid: string;
+  reportedUserUid: string;
+  reportedUserName: string;
+  reason: string;
+  status: 'open' | 'reviewed';
+  createdAtDate: string;
+  createdAtMs: number;
 }

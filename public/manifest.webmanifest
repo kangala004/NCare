@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "KodiMitra - Nattu Kodi Care",
+  "name": "KodiMitra - Poultry, Goat & Sheep Farm Companion",
   "short_name": "KodiMitra",
-  "description": "Offline-first Telugu care app for native country chicken farmers in Telangana.",
+  "description": "Poultry, Goat & Sheep Farm Companion — KodiMitra.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

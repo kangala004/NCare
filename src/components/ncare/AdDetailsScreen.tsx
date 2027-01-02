@@ -9,6 +9,7 @@ import {
   LocateFixed,
   MapPin,
   MessageCircle,
+  MessageSquare,
   Navigation,
   Phone,
   ReceiptText,
@@ -49,6 +50,7 @@ interface AdDetailsScreenProps {
   sellerRatings?: SellerRating[];
   verifiedSeller?: VerifiedSellerPublic | null;
   onOpenLogin?: () => void;
+  onOpenChat?: (ad: MarketAd) => void;
   onRateSeller?: (sellerUid: string, rating: number, comment: string) => void;
   onToggleSave?: () => void;
   onToggleSold?: (adId: string) => void;
@@ -67,6 +69,7 @@ export function AdDetailsScreen({
   sellerRatings = [],
   verifiedSeller = null,
   onOpenLogin,
+  onOpenChat,
   onRateSeller,
   onToggleSave,
   onToggleSold,
@@ -331,6 +334,40 @@ export function AdDetailsScreen({
             { teLabel: 'రకం', enLabel: 'Type', value: ad.badge },
             ...(ad.breed
               ? [{ teLabel: 'జాతి', enLabel: 'Breed', value: ad.breed }]
+              : []),
+            ...(ad.gender
+              ? [{
+                  teLabel: 'లింగం',
+                  enLabel: 'Gender',
+                  value: ad.gender === 'Male'
+                    ? te ? 'పుంజు' : 'Male'
+                    : ad.gender === 'Female'
+                      ? te ? 'పెట్ట' : 'Female'
+                      : te ? 'మిశ్రమం' : 'Mixed',
+                }]
+              : []),
+            ...(ad.eggType
+              ? [{
+                  teLabel: 'గుడ్డు రకం',
+                  enLabel: 'Egg Type',
+                  value: ad.eggType === 'Table Eggs'
+                    ? te ? 'వంట గుడ్లు' : 'Table Eggs'
+                    : te ? 'పొదిగించే గుడ్లు' : 'Hatching Eggs',
+                }]
+              : []),
+            ...(ad.ageInDays
+              ? [{
+                  teLabel: 'వయసు (రోజులు)',
+                  enLabel: 'Age (Days)',
+                  value: te ? `${ad.ageInDays} రోజులు` : `${ad.ageInDays} Days`,
+                }]
+              : []),
+            ...(ad.minOrder
+              ? [{
+                  teLabel: 'కనీస ఆర్డర్',
+                  enLabel: 'Min Order',
+                  value: String(ad.minOrder),
+                }]
               : []),
             ...(ad.pandemType
               ? [{ teLabel: 'పందెం రకం', enLabel: 'Pandem Type', value: ad.pandemType }]
@@ -633,13 +670,10 @@ export function AdDetailsScreen({
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-[#C2410C]" />
             <div className="min-w-0 flex-1">
               <p className="text-[13px] font-extrabold text-[#9A3412]">
-                అడ్వాన్స్ డబ్బు పంపవద్దు. నేరుగా చూసి కొనండి.
+                {te
+                  ? 'అడ్వాన్స్ డబ్బు పంపవద్దు. నేరుగా చూసి కొనండి.'
+                  : 'Do not send advance money. Inspect birds in person before buying.'}
               </p>
-              {!te && (
-                <p className="mt-0.5 text-[11px] font-bold leading-snug text-[#7C2D12]">
-                  Do not send advance money. Inspect birds in person before buying.
-                </p>
-              )}
             </div>
           </div>
 
@@ -716,21 +750,35 @@ export function AdDetailsScreen({
                 {receiptToast}
               </div>
             )}
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (!cloudSignedIn || !currentUid) {
+                    onOpenLogin?.();
+                    return;
+                  }
+                  onOpenChat?.(ad);
+                }}
+                className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#F97316] px-2 text-[13px] font-extrabold text-white shadow-sm active:scale-[0.99]"
+              >
+                <MessageSquare className="h-4 w-4 shrink-0" />
+                <span>{te ? 'చాట్' : 'Chat'}</span>
+              </button>
               <a
                 href={buildTelUrl(ad.ownerPhone)}
-                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#14532D] text-[13.5px] font-extrabold text-white shadow-sm"
+                className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#0B4D2E] px-2 text-[13px] font-extrabold text-white shadow-sm"
               >
-                <Phone className="h-4.5 w-4.5" />
-                <span>{te ? 'కాల్ చేయి' : 'Call'}</span>
+                <Phone className="h-4 w-4 shrink-0" />
+                <span>{te ? 'కాల్' : 'Call'}</span>
               </a>
               <a
                 href={buildWhatsAppUrl(ad)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex min-h-[46px] items-center justify-center gap-2 rounded-2xl bg-[#FF7A00] text-[13.5px] font-extrabold text-white shadow-sm"
+                className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#16A34A] px-2 text-[13px] font-extrabold text-white shadow-sm"
               >
-                <MessageCircle className="h-4.5 w-4.5" />
+                <MessageCircle className="h-4 w-4 shrink-0" />
                 <span>{te ? 'వాట్సాప్' : 'WhatsApp'}</span>
               </a>
             </div>

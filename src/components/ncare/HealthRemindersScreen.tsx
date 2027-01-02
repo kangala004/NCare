@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Bell,
   BellRing,
+  BatteryCharging,
   Bug,
   CalendarClock,
   CheckCircle2,
@@ -13,69 +14,47 @@ import {
   Pencil,
   Pill,
   Plus,
+  Settings,
+  ShieldAlert,
   Sparkles,
   Stethoscope,
   Syringe,
   Trash2,
+  Volume2,
+  Wheat,
   X,
 } from 'lucide-react';
 import type { Language } from '../../types';
-import { persistHealthKey } from '../../utils/healthSync';
+import {
+  SHARED_REMINDERS_KEY,
+  SEEDED_FLAG_KEY,
+  addDaysISO,
+  applyMarkReminderDone,
+  buildSampleVoiceText,
+  formatReminderTimeLabel,
+  getTodayISO,
+  loadReminderSettings,
+  loadStoredReminders,
+  parseReminderTargetMs,
+  saveReminderSettings,
+  saveStoredReminders,
+  showReminderTextNotification,
+  snoozeReminder30MinGlobal,
+  speakReminderVoice,
+  stopReminderVoice,
+  type HealthReminder,
+  type NotifyBeforeOption,
+  type ReminderType,
+  type RepeatOption,
+} from '../../utils/voiceReminderEngine';
 
-export const SHARED_REMINDERS_KEY = 'svfarms_health_reminders';
-const SEEDED_FLAG_KEY = 'svfarms_health_reminders_seeded_v1';
+export { SHARED_REMINDERS_KEY };
+
 const LEGACY_VAC_REMINDERS_KEY = 'sv_farms_health_reminders_v1';
 const VAC_BATCH_KEY = 'sv_farms_ph_batch_v1';
 const TREATMENT_RECORDS_KEY = 'sv_farms_treatment_records_v1';
-const HEALTH_ALERTS_KEY = 'sv_farms_health_alerts_v1';
 
-type ReminderType =
-  | 'vaccination'
-  | 'medicine'
-  | 'deworming'
-  | 'shed-cleaning'
-  | 'water-tank'
-  | 'litter-change'
-  | 'vet-visit'
-  | 'egg-check'
-  | 'custom';
-
-type RepeatOption =
-  | 'once'
-  | 'daily'
-  | 'weekly'
-  | 'every-15-days'
-  | 'monthly'
-  | 'every-3-months';
-
-type NotifyBeforeOption = 'same-time' | '1-hour' | '1-day';
-
-type FilterChipKey =
-  | 'all'
-  | 'today'
-  | 'upcoming'
-  | 'vaccination'
-  | 'medicine'
-  | 'cleaning'
-  | 'deworming'
-  | 'done';
-
-interface HealthReminder {
-  id: string;
-  type: ReminderType;
-  titleEn: string;
-  titleTe?: string;
-  date: string; // YYYY-MM-DD
-  time: string; // HH:MM
-  repeat: RepeatOption;
-  batchName: string;
-  notes?: string;
-  notifyBefore: NotifyBeforeOption;
-  done: boolean;
-  doneDate?: string;
-  isSample?: boolean;
-  sourceRef?: string;
-}
+type MainTabKey = 'upcoming' | 'completed' | 'missed';
 
 const REMINDER_TYPES: Array<{
   value: ReminderType;
@@ -85,63 +64,35 @@ const REMINDER_TYPES: Array<{
   tone: 'green' | 'orange';
 }> = [
   { value: 'vaccination', en: 'Vaccination', te: 'టీకా', icon: Syringe, tone: 'orange' },
-  { value: 'medicine', en: 'Medicine Course', te: 'మందు కోర్సు', icon: Pill, tone: 'orange' },
-  { value: 'deworming', en: 'Deworming', te: 'పురుగుల మందు', icon: Bug, tone: 'orange' },
+  { value: 'medicine', en: 'Medicine', te: 'మందు', icon: Pill, tone: 'orange' },
+  { value: 'feed', en: 'Feed', te: 'దాణా', icon: Wheat, tone: 'green' },
+  { value: 'egg-check', en: 'Egg Collection', te: 'గుడ్ల సేకరణ', icon: Egg, tone: 'orange' },
+  { value: 'vet-visit', en: 'Doctor Appointment', te: 'వైద్యుని అపాయింట్‌మెంట్', icon: Stethoscope, tone: 'green' },
+  { value: 'custom', en: 'Custom Reminder', te: 'కస్టమ్ రిమైండర్', icon: Bell, tone: 'green' },
+  { value: 'deworming', en: 'Deworming', te: 'నులిపురుగుల మందు', icon: Bug, tone: 'orange' },
   { value: 'shed-cleaning', en: 'Shed Cleaning', te: 'షెడ్ శుభ్రత', icon: Sparkles, tone: 'green' },
   { value: 'water-tank', en: 'Water Tank Cleaning', te: 'నీటి ట్యాంక్ శుభ్రత', icon: Droplets, tone: 'green' },
   { value: 'litter-change', en: 'Litter Change', te: 'పొట్టు మార్చడం', icon: Sparkles, tone: 'green' },
-  { value: 'vet-visit', en: 'Vet Visit', te: 'వెట్ సందర్శన', icon: Stethoscope, tone: 'green' },
-  { value: 'egg-check', en: 'Egg Collection Check', te: 'గుడ్ల తనిఖీ', icon: Egg, tone: 'orange' },
-  { value: 'custom', en: 'Custom', te: 'ఇతర రిమైండర్', icon: Bell, tone: 'green' },
 ];
 
 const REPEAT_OPTIONS: Array<{ value: RepeatOption; en: string; te: string }> = [
   { value: 'once', en: 'Once', te: 'ఒకసారి' },
-  { value: 'daily', en: 'Daily', te: 'ప్రతి రోజు' },
-  { value: 'weekly', en: 'Weekly', te: 'వారానికి' },
+  { value: 'daily', en: 'Daily', te: 'ప్రతిరోజూ' },
+  { value: 'weekly', en: 'Weekly', te: 'వారానికొకసారి' },
   { value: 'every-15-days', en: 'Every 15 Days', te: '15 రోజులకు' },
   { value: 'monthly', en: 'Monthly', te: 'నెలకు' },
   { value: 'every-3-months', en: 'Every 3 Months', te: '3 నెలలకు' },
 ];
 
 const NOTIFY_OPTIONS: Array<{ value: NotifyBeforeOption; en: string; te: string }> = [
-  { value: 'same-time', en: 'Same time', te: 'అదే సమయానికి' },
+  { value: 'same-time', en: 'At reminder time', te: 'అదే సమయానికి' },
   { value: '1-hour', en: '1 hour before', te: '1 గంట ముందు' },
   { value: '1-day', en: '1 day before', te: '1 రోజు ముందు' },
 ];
 
-const FILTER_CHIPS: Array<{ key: FilterChipKey; en: string; te: string }> = [
-  { key: 'all', en: 'All', te: 'అన్నీ' },
-  { key: 'today', en: 'Today', te: 'ఈరోజు' },
-  { key: 'upcoming', en: 'Upcoming', te: 'రాబోయేవి' },
-  { key: 'vaccination', en: 'Vaccination', te: 'టీకాలు' },
-  { key: 'medicine', en: 'Medicine', te: 'మందులు' },
-  { key: 'cleaning', en: 'Cleaning', te: 'శుభ్రత' },
-  { key: 'deworming', en: 'Deworming', te: 'పురుగు మందు' },
-  { key: 'done', en: 'Done', te: 'పూర్తయినవి' },
-];
-
-function getTodayISO(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-function addDaysISO(iso: string, days: number): string {
-  const d = new Date(`${iso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return iso;
-  d.setDate(d.getDate() + days);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
-
 function getNextSundayISO(): string {
   const now = new Date();
-  const dayOfWeek = now.getDay(); // 0 = Sun
+  const dayOfWeek = now.getDay();
   const delta = dayOfWeek === 0 ? 7 : 7 - dayOfWeek;
   return addDaysISO(getTodayISO(), delta);
 }
@@ -153,25 +104,15 @@ function diffDaysFromToday(iso: string): number {
   return Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
 }
 
-function formatShortDate(iso: string): string {
+function formatShortDate(iso: string, te: boolean): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   const d = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short' });
-}
-
-function formatTime12h(hhmm: string): string {
-  const [hStr, mStr] = (hhmm || '08:00').split(':');
-  const h = Number(hStr);
-  const m = Number(mStr);
-  if (Number.isNaN(h) || Number.isNaN(m)) return hhmm;
-  const ampm = h >= 12 ? 'PM' : 'AM';
-  const h12 = h % 12 === 0 ? 12 : h % 12;
-  return `${h12}:${String(m).padStart(2, '0')} ${ampm}`;
+  return d.toLocaleDateString(te ? 'te-IN' : 'en-GB', { day: '2-digit', month: 'short' });
 }
 
 function getTypeMeta(type: ReminderType) {
-  return REMINDER_TYPES.find((t) => t.value === type) || REMINDER_TYPES[REMINDER_TYPES.length - 1];
+  return REMINDER_TYPES.find((t) => t.value === type) || REMINDER_TYPES[5];
 }
 
 function getRepeatLabel(repeat: RepeatOption, te: boolean): string {
@@ -220,26 +161,19 @@ function loadLatestTreatmentSuggestion(existing: HealthReminder[]): PendingMedic
   }
 }
 
+function isReminderMissed(r: HealthReminder, nowMs: number): boolean {
+  if (r.done) return false;
+  if (r.missed) return true;
+  const targetMs = parseReminderTargetMs(r);
+  return nowMs > targetMs + 20 * 60_000;
+}
+
 function loadAndMergeReminders(): HealthReminder[] {
   const today = getTodayISO();
-  let list: HealthReminder[] = [];
-  let hasStored = false;
-
-  try {
-    const raw = window.localStorage.getItem(SHARED_REMINDERS_KEY);
-    if (raw) {
-      hasStored = true;
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        list = parsed as HealthReminder[];
-      }
-    }
-  } catch {
-    list = [];
-  }
-
-  // First-time sample seeding only if never seeded before and storage empty
+  let list = loadStoredReminders();
+  const hasStored = Boolean(window.localStorage.getItem(SHARED_REMINDERS_KEY));
   const alreadySeeded = window.localStorage.getItem(SEEDED_FLAG_KEY) === '1';
+
   if (!hasStored && !alreadySeeded && list.length === 0) {
     list = [
       {
@@ -251,8 +185,10 @@ function loadAndMergeReminders(): HealthReminder[] {
         time: '07:00',
         repeat: 'weekly',
         batchName: 'All Birds',
-        notes: 'Scrub tank and drinkers with clean water.',
-        notifyBefore: '1-hour',
+        notes: '',
+        notifyBefore: 'same-time',
+        voiceEnabled: true,
+        textEnabled: true,
         done: false,
         isSample: true,
       },
@@ -265,8 +201,10 @@ function loadAndMergeReminders(): HealthReminder[] {
         time: '08:00',
         repeat: 'weekly',
         batchName: 'All Birds',
-        notes: 'Sweep feathers, dry litter, disinfect corners.',
-        notifyBefore: '1-day',
+        notes: '',
+        notifyBefore: 'same-time',
+        voiceEnabled: true,
+        textEnabled: true,
         done: false,
         isSample: true,
       },
@@ -279,21 +217,22 @@ function loadAndMergeReminders(): HealthReminder[] {
         time: '08:00',
         repeat: 'every-3-months',
         batchName: 'All Birds',
-        notes: 'Consult Vet for weight-based dose.',
-        notifyBefore: '1-day',
+        notes: '',
+        notifyBefore: 'same-time',
+        voiceEnabled: true,
+        textEnabled: true,
         done: false,
         isSample: true,
       },
     ];
   }
 
-  // Auto-import vaccination reminders written by VaccinationHealthScreen
+  // Preserve auto-imported vaccination reminders written by VaccinationHealthScreen
   try {
     const rawVac = window.localStorage.getItem(LEGACY_VAC_REMINDERS_KEY);
     if (rawVac) {
       const vacItems = JSON.parse(rawVac);
       if (Array.isArray(vacItems)) {
-        let changed = false;
         for (const v of vacItems) {
           const ref = `vac:${v.id || `${v.scheduleId}-${v.dueDate}`}`;
           if (!list.some((item) => item.sourceRef === ref)) {
@@ -306,16 +245,14 @@ function loadAndMergeReminders(): HealthReminder[] {
               time: '08:00',
               repeat: 'once',
               batchName: getSavedVaccinationBatchName() || 'All Birds',
-              notes: `Due date: ${v.dueDate || today}`,
-              notifyBefore: '1-day',
+              notes: v.dueDate ? `${v.dueDate}` : '',
+              notifyBefore: 'same-time',
+              voiceEnabled: true,
+              textEnabled: true,
               done: false,
               sourceRef: ref,
             });
-            changed = true;
           }
-        }
-        if (changed) {
-          // Persisted via healthSync when user makes an authenticated change
         }
       }
     }
@@ -326,21 +263,64 @@ function loadAndMergeReminders(): HealthReminder[] {
   return list;
 }
 
+function ToggleRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-xl border border-[#0B4D2E]/15 bg-[#FFFDF0] px-3 py-2.5">
+      <div className="min-w-0">
+        <p className="text-xs font-extrabold text-[#0B4D2E]">{label}</p>
+        {hint && <p className="text-[10.5px] font-semibold text-[#4B5C50]">{hint}</p>}
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={label}
+        onClick={() => onChange(!checked)}
+        className={`relative inline-flex h-6.5 w-11 shrink-0 items-center rounded-full transition-colors ${
+          checked ? 'bg-[#0B4D2E]' : 'bg-[#D1D5DB]'
+        }`}
+      >
+        <span
+          className={`inline-block h-4.5 w-4.5 transform rounded-full bg-white shadow transition-transform ${
+            checked ? 'translate-x-5.5' : 'translate-x-1'
+          }`}
+        />
+      </button>
+    </div>
+  );
+}
+
 interface HealthRemindersScreenProps {
   language: Language;
   onBack: () => void;
+  onOpenSettings?: () => void;
 }
 
-export function HealthRemindersScreen({ language, onBack }: HealthRemindersScreenProps) {
+export function HealthRemindersScreen({
+  language,
+  onBack,
+  onOpenSettings,
+}: HealthRemindersScreenProps) {
   const te = language === 'te';
   const [reminders, setReminders] = useState<HealthReminder[]>(() => loadAndMergeReminders());
-  const [activeFilter, setActiveFilter] = useState<FilterChipKey>('all');
+  const [activeTab, setActiveTab] = useState<MainTabKey>('upcoming');
   const [toast, setToast] = useState('');
+  const [showReliabilityNotice, setShowReliabilityNotice] = useState(false);
 
   // Modal state for Add / Edit
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [formType, setFormType] = useState<ReminderType>('shed-cleaning');
+  const [formType, setFormType] = useState<ReminderType>('vaccination');
   const [formTitleEn, setFormTitleEn] = useState('');
   const [formTitleTe, setFormTitleTe] = useState('');
   const [formDate, setFormDate] = useState(getTodayISO());
@@ -348,7 +328,9 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
   const [formRepeat, setFormRepeat] = useState<RepeatOption>('once');
   const [formBatch, setFormBatch] = useState('All Birds');
   const [formNotes, setFormNotes] = useState('');
-  const [formNotify, setFormNotify] = useState<NotifyBeforeOption>('1-day');
+  const [formNotify, setFormNotify] = useState<NotifyBeforeOption>('same-time');
+  const [formVoiceEnabled, setFormVoiceEnabled] = useState(true);
+  const [formTextEnabled, setFormTextEnabled] = useState(true);
 
   // Delete confirmation modal
   const [deleteTarget, setDeleteTarget] = useState<HealthReminder | null>(null);
@@ -381,10 +363,13 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
       setReminders(loadAndMergeReminders());
     };
     window.addEventListener('svfarms-health-synced', onSynced);
-    return () => window.removeEventListener('svfarms-health-synced', onSynced);
+    window.addEventListener('svfarms-reminders-updated', onSynced);
+    return () => {
+      window.removeEventListener('svfarms-health-synced', onSynced);
+      window.removeEventListener('svfarms-reminders-updated', onSynced);
+    };
   }, []);
 
-  // Persist to Firestore (via healthSync) + keep Health Alert summary updated
   useEffect(() => {
     if (!didMountRef.current) {
       didMountRef.current = true;
@@ -394,99 +379,60 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
       skipPersistRef.current = false;
       return;
     }
-    if (!persistHealthKey('svfarms_health_reminders', reminders)) return;
-    persistHealthKey('svfarms_health_reminders_seeded_v1', true);
-    try {
-      const pendingTodayCount = reminders.filter(
-        (r) => !r.done && diffDaysFromToday(r.date) <= 0
-      ).length;
-      const rawAlert = window.localStorage.getItem(HEALTH_ALERTS_KEY);
-      const alertObj = rawAlert ? JSON.parse(rawAlert) : {};
-      persistHealthKey('sv_farms_health_alerts_v1', {
-        ...(alertObj && typeof alertObj === 'object' ? alertObj : {}),
-        dueRemindersCount: pendingTodayCount,
-        updatedAt: new Date().toISOString(),
-      });
-      window.dispatchEvent(new Event('svfarms-reminders-updated'));
-    } catch {
-      // ignore storage errors
-    }
+    saveStoredReminders(reminders, true);
   }, [reminders]);
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(''), 2500);
+    window.setTimeout(() => setToast(''), 2600);
   };
 
-  const todayPending = useMemo(
-    () =>
-      reminders
-        .filter((r) => !r.done && diffDaysFromToday(r.date) === 0)
-        .sort((a, b) => a.time.localeCompare(b.time)),
-    [reminders]
-  );
+  const nowMs = Date.now();
 
-  const filteredReminders = useMemo(() => {
-    return reminders.filter((r) => {
-      const diff = diffDaysFromToday(r.date);
-      if (activeFilter === 'today') return !r.done && diff === 0;
-      if (activeFilter === 'upcoming') return !r.done && diff > 0;
-      if (activeFilter === 'vaccination') return r.type === 'vaccination';
-      if (activeFilter === 'medicine') return r.type === 'medicine';
-      if (activeFilter === 'cleaning') {
-        return r.type === 'shed-cleaning' || r.type === 'water-tank' || r.type === 'litter-change';
-      }
-      if (activeFilter === 'deworming') return r.type === 'deworming';
-      if (activeFilter === 'done') return r.done;
-      return true;
-    });
-  }, [reminders, activeFilter]);
-
-  const grouped = useMemo(() => {
-    const overdue: HealthReminder[] = [];
-    const today: HealthReminder[] = [];
+  const tabBuckets = useMemo(() => {
     const upcoming: HealthReminder[] = [];
-    const done: HealthReminder[] = [];
+    const completed: HealthReminder[] = [];
+    const missed: HealthReminder[] = [];
 
-    for (const r of filteredReminders) {
+    for (const r of reminders) {
       if (r.done) {
-        done.push(r);
+        completed.push(r);
+      } else if (isReminderMissed(r, nowMs)) {
+        missed.push(r);
       } else {
-        const diff = diffDaysFromToday(r.date);
-        if (diff < 0) overdue.push(r);
-        else if (diff === 0) today.push(r);
-        else upcoming.push(r);
+        upcoming.push(r);
       }
     }
 
-    overdue.sort((a, b) => a.date.localeCompare(b.date));
-    today.sort((a, b) => a.time.localeCompare(b.time));
-    upcoming.sort((a, b) => a.date.localeCompare(b.date));
-    done.sort((a, b) => (b.doneDate || b.date).localeCompare(a.doneDate || a.date));
+    upcoming.sort((a, b) => parseReminderTargetMs(a) - parseReminderTargetMs(b));
+    missed.sort((a, b) => parseReminderTargetMs(b) - parseReminderTargetMs(a));
+    completed.sort((a, b) => (b.doneAtMs || 0) - (a.doneAtMs || 0));
 
-    return { overdue, today, upcoming, done };
-  }, [filteredReminders]);
+    return { upcoming, completed, missed };
+  }, [reminders, nowMs]);
 
-  const markDone = (id: string) => {
-    setReminders((prev) =>
-      prev.map((r) =>
-        r.id === id ? { ...r, done: true, doneDate: getTodayISO() } : r
-      )
-    );
-    showToast(te ? 'పూర్తయింది!' : 'Marked Done!');
+  const todayPendingCount = useMemo(
+    () =>
+      reminders.filter((r) => !r.done && !isReminderMissed(r, nowMs) && diffDaysFromToday(r.date) <= 0)
+        .length,
+    [reminders, nowMs]
+  );
+
+  const handleMarkDone = (id: string) => {
+    stopReminderVoice();
+    setReminders((prev) => applyMarkReminderDone(prev, id));
+    showToast(te ? 'రిమైండర్ పూర్తయింది' : 'Reminder completed');
   };
 
-  const snoozeTomorrow = (id: string) => {
-    const tomorrow = addDaysISO(getTodayISO(), 1);
-    setReminders((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, date: tomorrow } : r))
-    );
-    showToast(te ? 'రేపటికి వాయిదా పడింది' : 'Snoozed to tomorrow');
+  const handleSnooze30 = (id: string) => {
+    snoozeReminder30MinGlobal(id);
+    setReminders(loadStoredReminders());
+    showToast(te ? '30 నిమిషాలు వాయిదా పడింది' : 'Snoozed for 30 minutes');
   };
 
   const openAddModal = () => {
     setEditingId(null);
-    setFormType('shed-cleaning');
+    setFormType('vaccination');
     setFormTitleEn('');
     setFormTitleTe('');
     setFormDate(getTodayISO());
@@ -494,7 +440,9 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
     setFormRepeat('once');
     setFormBatch(batchOptions[0]);
     setFormNotes('');
-    setFormNotify('1-day');
+    setFormNotify('same-time');
+    setFormVoiceEnabled(true);
+    setFormTextEnabled(true);
     setShowFormModal(true);
   };
 
@@ -508,15 +456,63 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
     setFormRepeat(r.repeat);
     setFormBatch(r.batchName || 'All Birds');
     setFormNotes(r.notes || '');
-    setFormNotify(r.notifyBefore || '1-day');
+    setFormNotify(r.notifyBefore || 'same-time');
+    setFormVoiceEnabled(r.voiceEnabled !== false);
+    setFormTextEnabled(r.textEnabled !== false);
     setShowFormModal(true);
   };
 
-  const handleSaveForm = (e: FormEvent) => {
+  const handleTestVoice = () => {
+    const settings = loadReminderSettings();
+    const text = buildSampleVoiceText(language);
+    speakReminderVoice(text, language, Math.max(settings.voiceVolume, 20), { playChime: true });
+    showToast(te ? 'నమూనా వాయిస్ ప్లే అవుతోంది' : 'Playing sample voice');
+  };
+
+  const handleEnableNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifStatus('unsupported');
+      return;
+    }
+    try {
+      const result = await window.Notification.requestPermission();
+      setNotifStatus(result);
+      if (result === 'granted') {
+        const sampleReminder: HealthReminder = {
+          id: 'perm-test',
+          type: 'vaccination',
+          titleEn: 'Alerts Enabled',
+          titleTe: 'అలర్ట్‌లు ఆన్ అయ్యాయి',
+          date: getTodayISO(),
+          time: '08:00',
+          repeat: 'once',
+          batchName: 'All Birds',
+          notifyBefore: 'same-time',
+          done: false,
+          voiceEnabled: true,
+          textEnabled: true,
+        };
+        void showReminderTextNotification(sampleReminder, language, { silent: true });
+        showToast(te ? 'నోటిఫికేషన్లు ఆన్ అయ్యాయి' : 'Notifications enabled');
+      } else {
+        showToast(
+          te
+            ? 'అనుమతి లేకుండా వాయిస్ రిమైండర్ పనిచేయదు.'
+            : 'Voice reminder will not work without permission.'
+        );
+      }
+    } catch {
+      showToast(te ? 'అనుమతి కోరడం సాధ్యం కాలేదు' : 'Could not request permission');
+    }
+  };
+
+  const handleSaveForm = async (e: FormEvent) => {
     e.preventDefault();
     const meta = getTypeMeta(formType);
     const titleEn = formTitleEn.trim() || meta.en;
     const titleTe = formTitleTe.trim() || meta.te;
+
+    const isNew = !editingId;
 
     if (editingId) {
       setReminders((prev) =>
@@ -533,6 +529,16 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
                 batchName: formBatch,
                 notes: formNotes.trim(),
                 notifyBefore: formNotify,
+                voiceEnabled: formVoiceEnabled,
+                textEnabled: formTextEnabled,
+                done: false,
+                missed: false,
+                snoozedUntilMs: undefined,
+                textNotifiedForTargetMs: undefined,
+                textNotifiedAtMs: undefined,
+                voiceAttempts: 0,
+                voiceTargetMs: undefined,
+                lastVoiceAtMs: undefined,
               }
             : r
         )
@@ -550,19 +556,41 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
         batchName: formBatch,
         notes: formNotes.trim(),
         notifyBefore: formNotify,
+        voiceEnabled: formVoiceEnabled,
+        textEnabled: formTextEnabled,
         done: false,
+        missed: false,
+        voiceAttempts: 0,
       };
       setReminders((prev) => [next, ...prev]);
-      showToast(te ? 'రిమైండర్ చేర్చబడింది' : 'Reminder added');
+      showToast(te ? 'రిమైండర్ సేవ్ అయింది' : 'Reminder saved');
     }
     setShowFormModal(false);
+
+    // First-time reminder creation automatically requests notification permission + shows battery/exact alarm tip
+    if (isNew) {
+      const settings = loadReminderSettings();
+      if (!settings.permissionPrompted) {
+        saveReminderSettings({ ...settings, permissionPrompted: true }, true);
+        setShowReliabilityNotice(true);
+      }
+      if (typeof window !== 'undefined' && 'Notification' in window && window.Notification.permission === 'default') {
+        try {
+          const result = await window.Notification.requestPermission();
+          setNotifStatus(result);
+        } catch {
+          // ignore
+        }
+      }
+    }
   };
 
   const handleConfirmDelete = () => {
     if (!deleteTarget) return;
+    stopReminderVoice();
     setReminders((prev) => prev.filter((r) => r.id !== deleteTarget.id));
     setDeleteTarget(null);
-    showToast(te ? 'తొలగించబడింది' : 'Reminder deleted');
+    showToast(te ? 'రిమైండర్ తొలగించబడింది' : 'Reminder deleted');
   };
 
   const handleAddMedicineSuggestion = () => {
@@ -576,89 +604,80 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
       date: getTodayISO(),
       time: '08:00',
       repeat: 'daily',
-      batchName: savedBatchName || `${medSuggestion.birdsCount} ${medSuggestion.birdType}`,
-      notes: `Dose: ${medSuggestion.dose}`,
+      batchName: savedBatchName || 'All Birds',
+      notes: medSuggestion.dose ? `${medSuggestion.dose}` : '',
       notifyBefore: 'same-time',
+      voiceEnabled: true,
+      textEnabled: true,
       done: false,
+      missed: false,
+      voiceAttempts: 0,
       sourceRef: ref,
     };
     setReminders((prev) => [newRem, ...prev]);
-    showToast(te ? 'రోజువారీ మందు రిమైండర్ చేర్చబడింది' : 'Daily medicine reminder added!');
+    showToast(te ? 'రోజువారీ మందు రిమైండర్ చేర్చబడింది' : 'Daily medicine reminder added');
   };
 
-  const handleEnableNotifications = async () => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setNotifStatus('unsupported');
-      showToast(
-        te ? 'బ్రౌజర్ నోటిఫికేషన్లకు మద్దతు లేదు' : 'Browser does not support notifications'
-      );
-      return;
-    }
-    try {
-      const result = await window.Notification.requestPermission();
-      setNotifStatus(result);
-      if (result === 'granted') {
-        new window.Notification(te ? 'KodiMitra - రిమైండర్లు' : 'KodiMitra - Health Reminders', {
-          body: te
-            ? 'రిమైండర్ నోటిఫికేషన్లు ఆన్ అయ్యాయి.'
-            : 'Notifications are now enabled!',
-        });
-        showToast(te ? 'నోటిఫికేషన్లు ఆన్ అయ్యాయి' : 'Notifications enabled!');
-      }
-    } catch {
-      showToast(te ? 'అనుమతి కోరలేకపోయాము' : 'Could not request permission');
-    }
-  };
-
-  const renderReminderCard = (r: HealthReminder, group: 'overdue' | 'today' | 'upcoming' | 'done') => {
+  const renderReminderCard = (r: HealthReminder, tab: MainTabKey) => {
     const meta = getTypeMeta(r.type);
     const Icon = meta.icon;
-    const diff = diffDaysFromToday(r.date);
-    const lateDays = Math.abs(diff);
-
-    const borderClass =
-      group === 'overdue'
-        ? 'border-[#DC2626]/30 border-l-[5px] border-l-[#DC2626]'
-        : group === 'today'
-          ? 'border-[#F97316]/35 border-l-[5px] border-l-[#F97316]'
-          : group === 'done'
-            ? 'border-[#0B4D2E]/10 opacity-85'
-            : 'border-[#16A34A]/25';
-
-    const statusBadge =
-      group === 'overdue'
-        ? {
-            label: te ? `${lateDays} రోజులు ఆలస్యం` : `${lateDays} days late`,
-            cls: 'bg-[#DC2626] text-white',
-          }
-        : group === 'today'
-          ? { label: te ? 'ఈరోజు' : 'Today', cls: 'bg-[#F97316] text-white' }
-          : group === 'done'
-            ? {
-                label: te
-                  ? `పూర్తయింది ${r.doneDate ? formatShortDate(r.doneDate) : ''}`
-                  : `Done ${r.doneDate ? formatShortDate(r.doneDate) : ''}`,
-                cls: 'bg-[#64748B] text-white',
-              }
-            : {
-                label: te ? `${diff} రోజుల్లో` : `In ${diff}d`,
-                cls: 'bg-[#16A34A] text-white',
-              };
-    const displayTitle = te ? r.titleTe || r.titleEn : r.titleEn;
+    const voiceOn = r.voiceEnabled !== false;
+    const isMissed = tab === 'missed';
+    const isDone = tab === 'completed';
+    const isToday = !isMissed && !isDone && diffDaysFromToday(r.date) === 0;
+    const displayTitle = te ? r.titleTe || meta.te : r.titleEn || meta.en;
     const displayBatch =
       r.batchName === 'All Birds' ? (te ? 'అన్ని కోళ్లు' : 'All Birds') : r.batchName;
+    const snoozeActive = Boolean(r.snoozedUntilMs && r.snoozedUntilMs > Date.now());
+    const snoozeClock = snoozeActive
+      ? (() => {
+          const d = new Date(r.snoozedUntilMs as number);
+          const hh = String(d.getHours()).padStart(2, '0');
+          const mm = String(d.getMinutes()).padStart(2, '0');
+          return formatReminderTimeLabel(`${hh}:${mm}`, language);
+        })()
+      : null;
+
+    // Missed cards MUST be ORANGE, NOT red!
+    const cardSurface = isMissed
+      ? 'border-[#F97316]/45 border-l-[5px] border-l-[#F97316] bg-[#FFF7ED]'
+      : isToday
+        ? 'border-[#F97316]/35 border-l-[5px] border-l-[#F97316] bg-white'
+        : isDone
+          ? 'border-[#0B4D2E]/12 bg-white opacity-90'
+          : 'border-[#0B4D2E]/14 bg-white';
+
+    const statusBadge = isMissed
+      ? {
+          label: te ? 'తప్పిపోయింది' : 'Missed',
+          cls: 'bg-[#F97316] text-white',
+        }
+      : isDone
+        ? {
+            label: te ? 'పూర్తయింది' : 'Completed',
+            cls: 'bg-[#0B4D2E] text-white',
+          }
+        : isToday
+          ? {
+              label: te ? 'ఈరోజు' : 'Today',
+              cls: 'bg-[#F97316] text-white',
+            }
+          : {
+              label: te ? 'రాబోయేది' : 'Upcoming',
+              cls: 'bg-[#ECFDF3] text-[#0B4D2E]',
+            };
 
     return (
       <div
         key={r.id}
-        className={`rounded-[18px] border bg-white p-3.5 shadow-[0_3px_10px_rgba(11,77,46,0.06)] ${borderClass}`}
+        className={`rounded-[20px] border p-3.5 shadow-[0_3px_12px_rgba(11,77,46,0.06)] ${cardSurface}`}
       >
         <div className="flex items-start gap-2.5">
           <div
             className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
-              meta.tone === 'orange'
-                ? 'bg-[#F97316]/18 text-[#F97316]'
-                : 'bg-[#16A34A]/15 text-[#0B4D2E]'
+              isMissed || meta.tone === 'orange'
+                ? 'bg-[#F97316]/20 text-[#C2410C]'
+                : 'bg-[#ECFDF3] text-[#0B4D2E]'
             }`}
           >
             <Icon className="h-5 w-5" strokeWidth={2.2} />
@@ -666,73 +685,103 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`rounded-full px-2 py-0.5 text-[9.5px] font-extrabold ${statusBadge.cls}`}>
+              <span className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold ${statusBadge.cls}`}>
                 {statusBadge.label}
               </span>
+              {voiceOn && (
+                <span className="inline-flex items-center gap-1 rounded-lg bg-[#0B4D2E]/10 px-2 py-0.5 text-[10px] font-extrabold text-[#0B4D2E]">
+                  <Volume2 className="h-3 w-3" />
+                  {te ? 'వాయిస్ ఆన్' : 'Voice ON'}
+                </span>
+              )}
+              {typeof r.voiceAttempts === 'number' && r.voiceAttempts > 0 && !isDone && (
+                <span className="rounded-lg bg-[#FFF7ED] border border-[#F97316]/35 px-2 py-0.5 text-[10px] font-extrabold text-[#C2410C] tabular-nums">
+                  {te ? `${r.voiceAttempts}/3 సార్లు` : `${r.voiceAttempts}/3`}
+                </span>
+              )}
               {r.isSample && (
-                <span className="rounded-full bg-[#FFFDF0] px-2 py-0.5 text-[9px] font-bold text-[#4B5C50] border border-[#0B4D2E]/15">
+                <span className="rounded-lg border border-[#0B4D2E]/15 bg-[#FFFDF0] px-2 py-0.5 text-[9.5px] font-bold text-[#4B5C50]">
                   {te ? 'నమూనా' : 'Sample'}
                 </span>
               )}
             </div>
 
-            <p className="mt-1 text-[14px] font-extrabold leading-tight text-[#0B4D2E]">
+            <p className={`mt-1.5 text-[14.5px] font-extrabold leading-tight ${isMissed ? 'text-[#C2410C]' : 'text-[#0B4D2E]'}`}>
               {displayTitle}
             </p>
 
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] font-bold text-[#4B5C50]">
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-bold text-[#4B5C50]">
               <span className="inline-flex items-center gap-1">
-                <CalendarClock className="h-3 w-3 text-[#0B4D2E]" />
-                {formatShortDate(r.date)} · {formatTime12h(r.time)}
+                <CalendarClock className={`h-3.5 w-3.5 ${isMissed ? 'text-[#F97316]' : 'text-[#0B4D2E]'}`} />
+                {formatShortDate(r.date, te)} · {formatReminderTimeLabel(r.time, language)}
               </span>
               <span>• {getRepeatLabel(r.repeat, te)}</span>
               <span>• {displayBatch}</span>
             </div>
 
-            {r.notes && (
-              <p className="mt-1 text-[10.5px] font-semibold text-[#4B5C50]/90">
-                {r.notes}
+            {snoozeClock && (
+              <p className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#C2410C]">
+                <Clock className="h-3 w-3" />
+                {te ? `వాయిదా సమయం: ${snoozeClock}` : `Snoozed until ${snoozeClock}`}
               </p>
+            )}
+
+            {r.notes && (
+              <p className="mt-1 text-[11px] font-semibold text-[#4B5C50]">{r.notes}</p>
             )}
           </div>
         </div>
 
-        {/* Actions */}
-        <div className="mt-2.5 flex items-center justify-end gap-1.5 border-t border-[#0B4D2E]/8 pt-2">
-          {!r.done && (
-            <button
-              type="button"
-              onClick={() => markDone(r.id)}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-[#16A34A] px-2.5 text-[10.5px] font-extrabold text-white active:scale-95"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              <span>{te ? 'పూర్తి' : 'Done'}</span>
-            </button>
+        {/* Actions: Done, Snooze 30 min, Edit, Delete */}
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-1.5 border-t border-[#0B4D2E]/10 pt-2.5">
+          {!isDone && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleSnooze30(r.id)}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#F97316]/35 bg-white px-2.5 text-[10.5px] font-extrabold text-[#C2410C] active:scale-95"
+              >
+                <Clock className="h-3.5 w-3.5" />
+                <span>{te ? '30 నిమి. వాయిదా' : 'Snooze 30 min'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleMarkDone(r.id)}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl bg-[#0B4D2E] px-2.5 text-[10.5px] font-extrabold text-white active:scale-95"
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                <span>{te ? 'పూర్తి' : 'Done'}</span>
+              </button>
+            </>
           )}
           <button
             type="button"
             onClick={() => openEditModal(r)}
             aria-label={te ? 'రిమైండర్ సవరించండి' : 'Edit reminder'}
-            className="flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-[#0B4D2E]/15 bg-[#FFFDF0] text-[#0B4D2E] active:scale-95"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#0B4D2E]/15 bg-[#FFFDF0] px-2.5 text-[10.5px] font-extrabold text-[#0B4D2E] active:scale-95"
           >
             <Pencil className="h-3.5 w-3.5" />
+            <span>{te ? 'మార్చు' : 'Edit'}</span>
           </button>
           <button
             type="button"
             onClick={() => setDeleteTarget(r)}
             aria-label={te ? 'రిమైండర్ తొలగించండి' : 'Delete reminder'}
-            className="flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-[#DC2626]/20 bg-[#FEF2F2] text-[#DC2626] active:scale-95"
+            className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[#0B4D2E]/15 bg-white px-2.5 text-[10.5px] font-extrabold text-[#4B5C50] active:scale-95"
           >
             <Trash2 className="h-3.5 w-3.5" />
+            <span>{te ? 'తొలగించు' : 'Delete'}</span>
           </button>
         </div>
       </div>
     );
   };
 
+  const activeList = tabBuckets[activeTab];
+
   return (
-    <div className="relative min-h-[calc(100vh-140px)] space-y-3.5 overflow-x-hidden rounded-[22px] bg-[#FFFDF0] pb-20 pt-1">
-      {/* Top Row: Back, Title, Bell Badge */}
+    <div className="relative min-h-[calc(100vh-140px)] space-y-3.5 overflow-x-hidden rounded-[22px] bg-[#FFFDF0] pb-24 pt-1">
+      {/* Header Row */}
       <div className="flex items-center gap-2 px-1">
         <button
           type="button"
@@ -744,80 +793,114 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
         </button>
 
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[19px] font-extrabold leading-tight text-[#0B4D2E]">
-            {te ? 'రిమైండర్లు' : 'Health Reminders'}
+          <h1 className="truncate text-[18.5px] font-extrabold leading-tight text-[#0B4D2E]">
+            {te ? 'వాయిస్ రిమైండర్లు' : 'Reminders'}
           </h1>
         </div>
 
+        {onOpenSettings && (
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            aria-label={te ? 'రిమైండర్ సెట్టింగ్‌లు' : 'Reminder Settings'}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#0B4D2E]/15 bg-white text-[#0B4D2E] shadow-xs active:scale-95"
+          >
+            <Settings className="h-5 w-5" />
+          </button>
+        )}
+
         <div
-          className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#0B4D2E] shadow-xs border border-[#0B4D2E]/12"
+          className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#0B4D2E]/15 bg-white text-[#0B4D2E] shadow-xs"
           aria-label={
             te
-              ? `ఈరోజు ${todayPending.length} రిమైండర్లు`
-              : `${todayPending.length} reminders today`
+              ? `ఈరోజు ${todayPendingCount} రిమైండర్లు`
+              : `${todayPendingCount} reminders due today`
           }
         >
           <BellRing className="h-5 w-5" />
-          {todayPending.length > 0 && (
+          {todayPendingCount > 0 && (
             <span className="absolute -right-0.5 -top-0.5 flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#F97316] px-1 text-[10px] font-extrabold text-white">
-              {todayPending.length}
+              {todayPendingCount}
             </span>
           )}
         </div>
       </div>
 
-      {/* Browser Notification Permission Card */}
-      <section className="rounded-[16px] border border-[#0B4D2E]/12 bg-white px-3.5 py-2.5 shadow-xs">
+      {/* Permission Warning Card */}
+      <section
+        className={`rounded-[18px] border px-3.5 py-3 shadow-xs ${
+          notifStatus === 'granted'
+            ? 'border-[#0B4D2E]/12 bg-white'
+            : 'border-[#F97316]/40 bg-[#FFF7ED]'
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Bell className="h-4 w-4 shrink-0 text-[#F97316]" />
-            <span className="text-[11.5px] font-extrabold text-[#0B4D2E]">
-              {notifStatus === 'granted'
-                ? te
-                  ? 'నోటిఫికేషన్లు ఆన్‌లో ఉన్నాయి'
-                  : 'Notifications Active'
-                : notifStatus === 'denied'
+          <div className="flex min-w-0 items-start gap-2">
+            {notifStatus === 'granted' ? (
+              <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[#0B4D2E]" />
+            ) : (
+              <ShieldAlert className="mt-0.5 h-4.5 w-4.5 shrink-0 text-[#F97316]" />
+            )}
+            <div className="min-w-0">
+              <p
+                className={`text-[12px] font-extrabold leading-snug ${
+                  notifStatus === 'granted' ? 'text-[#0B4D2E]' : 'text-[#C2410C]'
+                }`}
+              >
+                {notifStatus === 'granted'
                   ? te
-                    ? 'నోటిఫికేషన్లు ఆగిపోయాయి'
-                    : 'Notifications Blocked'
-                  : notifStatus === 'unsupported'
-                    ? te
-                      ? 'నోటిఫికేషన్లకు మద్దతు లేదు'
-                      : 'Notifications Not Supported'
-                    : te
-                      ? 'రిమైండర్ అలర్ట్‌లు పొందండి'
-                      : 'Get Alerts'}
-            </span>
+                    ? 'వాయిస్ మరియు టెక్స్ట్ నోటిఫికేషన్లు ఆన్‌లో ఉన్నాయి'
+                    : 'Voice & text notifications are active'
+                  : te
+                    ? 'అనుమతి లేకుండా వాయిస్ రిమైండర్ పనిచేయదు.'
+                    : 'Voice reminder will not work without permission.'}
+              </p>
+            </div>
           </div>
+
           {notifStatus !== 'granted' && notifStatus !== 'unsupported' && (
             <button
               type="button"
               onClick={handleEnableNotifications}
-              className="rounded-xl bg-[#0B4D2E] px-3 py-1.5 text-[10.5px] font-extrabold text-white active:scale-95"
+              className="shrink-0 rounded-xl bg-[#F97316] px-3 py-1.5 text-[11px] font-extrabold text-white active:scale-95"
             >
-              {te ? 'నోటిఫికేషన్లు ఆన్ చేయి' : 'Enable Notifications'}
+              {te ? 'అనుమతి ఇవ్వండి' : 'Allow'}
             </button>
           )}
         </div>
-        {notifStatus === 'denied' && (
-          <p className="mt-1.5 text-[10.5px] font-semibold text-[#991B1B]">
-            {te
-              ? 'ఫోన్ లేదా బ్రౌజర్ సెట్టింగ్‌లు → సైట్ సెట్టింగ్‌లు → నోటిఫికేషన్లలో అనుమతించండి.'
-              : 'Allow notifications in your phone/browser Settings → Site Settings → Notifications.'}
-          </p>
+
+        {(showReliabilityNotice || notifStatus === 'denied') && (
+          <div className="mt-2 space-y-1.5 border-t border-[#F97316]/25 pt-2 text-[11px] font-semibold text-[#0B4D2E]">
+            <p className="flex items-start gap-1.5">
+              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F97316]" />
+              <span>
+                {te
+                  ? 'ఖచ్చితమైన అలారం అనుమతిని ఫోన్ సెట్టింగ్‌లలో ఆన్ ఉంచండి.'
+                  : 'Keep Exact Alarm permission enabled in phone Settings for timely reminders.'}
+              </span>
+            </p>
+            <p className="flex items-start gap-1.5">
+              <BatteryCharging className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F97316]" />
+              <span>
+                {te
+                  ? 'యాప్ మూసివేసినప్పుడు అలర్ట్‌లు ఆగిపోకుండా బ్యాటరీ ఆప్టిమైజేషన్ ఆఫ్ చేయండి.'
+                  : 'Turn off Battery Optimization so reminders are not delayed in the background.'}
+              </span>
+            </p>
+          </div>
         )}
       </section>
 
-      {/* Auto-suggestion from Dosage Calculator Treatment Records */}
+      {/* Auto-suggestion from Dosage Calculator */}
       {medSuggestion && (
-        <section className="rounded-[16px] border border-[#F97316]/35 bg-[#FFF7ED] p-3 shadow-xs">
+        <section className="rounded-[18px] border border-[#F97316]/35 bg-[#FFF7ED] p-3 shadow-xs">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[11px] font-extrabold text-[#9A3412]">
+              <p className="text-[11px] font-extrabold text-[#C2410C]">
                 {te ? 'రోజువారీ మందు రిమైండర్ సూచన' : 'Daily Medicine Reminder Suggestion'}
               </p>
-              <p className="truncate text-[12px] font-extrabold text-[#0B4D2E]">
-                {medSuggestion.medicine} ({medSuggestion.dose})
+              <p className="truncate text-[12.5px] font-extrabold text-[#0B4D2E]">
+                {medSuggestion.medicine}
               </p>
             </div>
             <button
@@ -825,167 +908,99 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
               onClick={handleAddMedicineSuggestion}
               className="shrink-0 rounded-xl bg-[#F97316] px-2.5 py-1.5 text-[10.5px] font-extrabold text-white active:scale-95"
             >
-              {te ? '+ రోజువారీగా చేర్చు' : '+ Add Daily'}
+              {te ? 'చేర్చు' : 'Add Daily'}
             </button>
           </div>
         </section>
       )}
 
-      {/* Section 1: Today Card - Dark Green Header */}
-      <section className="overflow-hidden rounded-[20px] border border-[#0B4D2E]/15 bg-white shadow-[0_4px_14px_rgba(11,77,46,0.08)]">
-        <div className="flex items-center justify-between bg-[#0B4D2E] px-4 py-2.5 text-white">
-          <h2 className="text-[14.5px] font-extrabold">{te ? 'ఈరోజు' : 'Today'}</h2>
-          <span className="rounded-full bg-[#F97316] px-2.5 py-0.5 text-[10.5px] font-extrabold">
-            {te ? `${todayPending.length} ఉన్నాయి` : `${todayPending.length} Due`}
-          </span>
-        </div>
-
-        <div className="p-3.5">
-          {todayPending.length === 0 ? (
-            <div className="flex items-center gap-2.5 rounded-2xl bg-[#ECFDF3] px-3.5 py-3 text-[#0B4D2E]">
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-[#16A34A]" />
-              <p className="text-[12.5px] font-extrabold">
-                {te ? 'ఈరోజు రిమైండర్ లేదు' : 'No reminder today'}
-              </p>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {todayPending.map((r) => {
-                const meta = getTypeMeta(r.type);
-                const Icon = meta.icon;
-                const displayBatch =
-                  r.batchName === 'All Birds' ? (te ? 'అన్ని కోళ్లు' : 'All Birds') : r.batchName;
-                return (
-                  <div
-                    key={r.id}
-                    className="flex flex-col gap-2 rounded-2xl border border-[#F97316]/25 bg-[#FFFDF0] p-3"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F97316]/20 text-[#F97316]">
-                        <Icon className="h-4.5 w-4.5" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[13px] font-extrabold text-[#0B4D2E]">
-                          {te ? r.titleTe || r.titleEn : r.titleEn}
-                        </p>
-                        <p className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#4B5C50]">
-                          <Clock className="h-3 w-3 text-[#F97316]" />
-                          {formatTime12h(r.time)} · {displayBatch}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => markDone(r.id)}
-                        className="min-h-[36px] rounded-xl bg-[#16A34A] text-[11px] font-extrabold text-white active:scale-95"
-                      >
-                        {te ? 'పూర్తయింది' : 'Done'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => snoozeTomorrow(r.id)}
-                        className="min-h-[36px] rounded-xl border border-[#0B4D2E]/20 bg-white text-[11px] font-extrabold text-[#0B4D2E] active:scale-95"
-                      >
-                        {te ? 'రేపటికి వాయిదా' : 'Snooze tomorrow'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Section 2: Filter Chips */}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-        {FILTER_CHIPS.map((chip) => {
-          const active = activeFilter === chip.key;
+      {/* 3 Required Main Tabs: Upcoming, Completed, Missed */}
+      <div className="grid grid-cols-3 gap-2 rounded-[18px] border border-[#0B4D2E]/12 bg-white p-1.5 shadow-xs">
+        {(
+          [
+            { key: 'upcoming', en: 'Upcoming', te: 'రాబోయేవి', count: tabBuckets.upcoming.length },
+            { key: 'completed', en: 'Completed', te: 'పూర్తయినవి', count: tabBuckets.completed.length },
+            { key: 'missed', en: 'Missed', te: 'తప్పిపోయినవి', count: tabBuckets.missed.length },
+          ] as Array<{ key: MainTabKey; en: string; te: string; count: number }>
+        ).map((tab) => {
+          const active = activeTab === tab.key;
+          const isMissedTab = tab.key === 'missed';
           return (
             <button
-              key={chip.key}
+              key={tab.key}
               type="button"
-              onClick={() => setActiveFilter(chip.key)}
-              className={`shrink-0 rounded-2xl border px-3.5 py-2 text-center transition-colors ${
+              onClick={() => setActiveTab(tab.key)}
+              className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl px-1.5 py-1 text-center transition-colors ${
                 active
-                  ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white shadow-xs'
-                  : 'border-[#0B4D2E]/15 bg-white text-[#0B4D2E]'
+                  ? isMissedTab
+                    ? 'bg-[#F97316] text-white shadow-xs'
+                    : 'bg-[#0B4D2E] text-white shadow-xs'
+                  : isMissedTab && tab.count > 0
+                    ? 'bg-[#FFF7ED] text-[#C2410C]'
+                    : 'text-[#0B4D2E]'
               }`}
             >
-              <span className="text-[11px] font-extrabold leading-tight">
-                {te ? chip.te : chip.en}
+              <span className="text-[11.5px] font-extrabold leading-tight">
+                {te ? tab.te : tab.en}
+              </span>
+              <span
+                className={`text-[10px] font-bold tabular-nums ${
+                  active ? 'text-white/90' : isMissedTab && tab.count > 0 ? 'text-[#C2410C]' : 'text-[#4B5C50]'
+                }`}
+              >
+                {tab.count}
               </span>
             </button>
           );
         })}
       </div>
 
-      {/* Section 3: Grouped Reminders List */}
-      <div className="space-y-4">
-        {grouped.overdue.length > 0 && (
-          <div className="space-y-2">
-            <h3 className="flex items-center gap-1.5 px-1 text-[13px] font-extrabold text-[#DC2626]">
-              <AlertTriangle className="h-4 w-4" />
-              <span>
-                {te ? `ఆలస్యమైనవి (${grouped.overdue.length})` : `Overdue (${grouped.overdue.length})`}
-              </span>
-            </h3>
-            {grouped.overdue.map((r) => renderReminderCard(r, 'overdue'))}
-          </div>
-        )}
-
-        {grouped.today.length > 0 && (
-          <div className="space-y-2">
-            <h3 className="px-1 text-[13px] font-extrabold text-[#F97316]">
-              {te ? `ఈరోజు (${grouped.today.length})` : `Today (${grouped.today.length})`}
-            </h3>
-            {grouped.today.map((r) => renderReminderCard(r, 'today'))}
-          </div>
-        )}
-
-        {grouped.upcoming.length > 0 && (
-          <div className="space-y-2">
-            <h3 className="px-1 text-[13px] font-extrabold text-[#16A34A]">
-              {te ? `రాబోయేవి (${grouped.upcoming.length})` : `Upcoming (${grouped.upcoming.length})`}
-            </h3>
-            {grouped.upcoming.map((r) => renderReminderCard(r, 'upcoming'))}
-          </div>
-        )}
-
-        {grouped.done.length > 0 && (
-          <div className="space-y-2">
-            <h3 className="px-1 text-[13px] font-extrabold text-[#64748B]">
-              {te ? `పూర్తయినవి (${grouped.done.length})` : `Done (${grouped.done.length})`}
-            </h3>
-            {grouped.done.map((r) => renderReminderCard(r, 'done'))}
-          </div>
-        )}
-
-        {filteredReminders.length === 0 && (
+      {/* Reminders List */}
+      <div className="space-y-3">
+        {activeList.length > 0 ? (
+          activeList.map((r) => renderReminderCard(r, activeTab))
+        ) : (
           <div className="rounded-[20px] border border-[#0B4D2E]/10 bg-white p-6 text-center shadow-xs">
-            <Bell className="mx-auto h-8 w-8 text-[#0B4D2E]/30" />
+            {activeTab === 'missed' ? (
+              <AlertTriangle className="mx-auto h-8 w-8 text-[#F97316]/60" />
+            ) : activeTab === 'completed' ? (
+              <CheckCircle2 className="mx-auto h-8 w-8 text-[#0B4D2E]/35" />
+            ) : (
+              <Bell className="mx-auto h-8 w-8 text-[#0B4D2E]/30" />
+            )}
             <p className="mt-2 text-sm font-extrabold text-[#0B4D2E]">
-              {te ? 'ఈ విభాగంలో రిమైండర్లు లేవు' : 'No reminders in this filter'}
+              {activeTab === 'upcoming'
+                ? te
+                  ? 'రాబోయే రిమైండర్లు లేవు'
+                  : 'No upcoming reminders'
+                : activeTab === 'completed'
+                  ? te
+                    ? 'పూర్తయిన రిమైండర్లు ఇంకా లేవు'
+                    : 'No completed reminders yet'
+                  : te
+                    ? 'తప్పిపోయిన రిమైండర్లు లేవు'
+                    : 'No missed reminders'}
             </p>
-            <p className="mt-0.5 text-xs font-semibold text-[#4B5C50]">
-              {te
-                ? 'కొత్త రిమైండర్ చేర్చడానికి కింద బటన్ నొక్కండి.'
-                : 'Tap the button below to add a new reminder.'}
-            </p>
+            {activeTab === 'upcoming' && (
+              <p className="mt-1 text-xs font-semibold text-[#4B5C50]">
+                {te
+                  ? 'కొత్త వాయిస్ రిమైండర్ చేర్చడానికి కింద బటన్ నొక్కండి.'
+                  : 'Tap the button below to create a voice reminder.'}
+              </p>
+            )}
           </div>
         )}
       </div>
 
-      {/* Big Orange Bottom Add Button */}
+      {/* Bottom Primary Orange Add Button */}
       <div className="sticky bottom-3 z-20 pt-1">
         <button
           type="button"
           onClick={openAddModal}
-          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-sm font-extrabold text-white shadow-[0_6px_20px_rgba(249,115,22,0.4)] active:scale-[0.98]"
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-[#F97316] text-sm font-extrabold text-white shadow-[0_6px_20px_rgba(249,115,22,0.38)] active:scale-[0.98]"
         >
           <Plus className="h-5 w-5" strokeWidth={2.8} />
-          <span>{te ? 'రిమైండర్ చేర్చు' : 'Add Reminder'}</span>
+          <span>{te ? 'కొత్త రిమైండర్ చేర్చు' : 'Add Reminder'}</span>
         </button>
       </div>
 
@@ -1003,10 +1018,10 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
               <h2 className="text-[18px] font-extrabold text-[#0B4D2E]">
                 {editingId
                   ? te
-                    ? 'రిమైండర్ సవరించండి'
+                    ? 'రిమైండర్ మార్చండి'
                     : 'Edit Reminder'
                   : te
-                    ? 'కొత్త రిమైండర్ చేర్చండి'
+                    ? 'కొత్త రిమైండర్'
                     : 'Add Reminder'}
               </h2>
               <button
@@ -1022,16 +1037,16 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
             <form onSubmit={handleSaveForm} className="mt-3.5 space-y-3">
               <div>
                 <label className="mb-1 block text-xs font-extrabold text-[#0B4D2E]">
-                  {te ? 'రిమైండర్ రకం' : 'Reminder Type'}
+                  {te ? 'రిమైండర్ రకం' : 'Type'}
                 </label>
                 <select
                   value={formType}
                   onChange={(e) => setFormType(e.target.value as ReminderType)}
                   className="min-h-[44px] w-full rounded-xl border border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 text-sm font-bold text-[#0B4D2E]"
                 >
-                  {REMINDER_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {te ? t.te : t.en}
+                  {REMINDER_TYPES.map((item) => (
+                    <option key={item.value} value={item.value}>
+                      {te ? item.te : item.en}
                     </option>
                   ))}
                 </select>
@@ -1039,7 +1054,7 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
 
               <div>
                 <label className="mb-1 block text-xs font-extrabold text-[#0B4D2E]">
-                  {te ? 'రిమైండర్ పేరు' : 'Reminder Title'}
+                  {te ? 'రిమైండర్ పేరు' : 'Title'}
                 </label>
                 <input
                   type="text"
@@ -1047,9 +1062,7 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
                   onChange={(e) =>
                     te ? setFormTitleTe(e.target.value) : setFormTitleEn(e.target.value)
                   }
-                  placeholder={
-                    te ? `ఉదా: ${getTypeMeta(formType).te}` : `e.g. ${getTypeMeta(formType).en}`
-                  }
+                  placeholder={te ? getTypeMeta(formType).te : getTypeMeta(formType).en}
                   className="min-h-[44px] w-full rounded-xl border border-[#0B4D2E]/20 bg-[#FFFDF0] px-3 text-sm font-bold text-[#0B4D2E]"
                 />
               </div>
@@ -1117,9 +1130,43 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
                 </div>
               </div>
 
+              {/* Voice Reminder & Text Reminder toggles (both default ON) */}
+              <div className="space-y-2">
+                <ToggleRow
+                  label={te ? 'వాయిస్ రిమైండర్' : 'Voice Reminder'}
+                  hint={
+                    te
+                      ? '1, 5, 15 నిమిషాలకు వాయిస్ వినిపిస్తుంది (గరిష్టం 3 సార్లు)'
+                      : 'Speaks at 1, 5, 15 min if not Done (max 3 times)'
+                  }
+                  checked={formVoiceEnabled}
+                  onChange={setFormVoiceEnabled}
+                />
+                <ToggleRow
+                  label={te ? 'టెక్స్ట్ రిమైండర్' : 'Text Reminder'}
+                  hint={
+                    te
+                      ? 'సమయానికి పూర్తి మరియు వాయిదా బటన్లతో నోటిఫికేషన్ వస్తుంది'
+                      : 'Shows notification with Done & Snooze 30 min buttons'
+                  }
+                  checked={formTextEnabled}
+                  onChange={setFormTextEnabled}
+                />
+              </div>
+
+              {/* Test Voice Button */}
+              <button
+                type="button"
+                onClick={handleTestVoice}
+                className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-[#F97316] bg-[#FFF7ED] text-xs font-extrabold text-[#C2410C] active:scale-[0.98]"
+              >
+                <Volume2 className="h-4 w-4" />
+                <span>{te ? 'వాయిస్ పరీక్షించు' : 'Test Voice'}</span>
+              </button>
+
               <div>
                 <label className="mb-1 block text-xs font-extrabold text-[#0B4D2E]">
-                  {te ? 'ఎప్పుడు గుర్తుచేయాలి' : 'Notify Before'}
+                  {te ? 'నోటిఫికేషన్ సమయం' : 'Notify'}
                 </label>
                 <select
                   value={formNotify}
@@ -1136,7 +1183,7 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
 
               <div>
                 <label className="mb-1 block text-xs font-extrabold text-[#0B4D2E]">
-                  {te ? 'గమనికలు' : 'Notes'}
+                  {te ? 'గమనిక' : 'Note'}
                 </label>
                 <textarea
                   rows={2}
@@ -1177,14 +1224,14 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
             className="w-full max-w-[340px] rounded-[24px] bg-white p-5 text-center shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <Trash2 className="mx-auto h-8 w-8 text-[#DC2626]" />
+            <Trash2 className="mx-auto h-8 w-8 text-[#F97316]" />
             <h3 className="mt-2 text-[17px] font-extrabold text-[#0B4D2E]">
               {te ? 'రిమైండర్ తొలగించాలా?' : 'Delete Reminder?'}
             </h3>
             <p className="mt-1 text-xs font-bold text-[#4B5C50]">
               {te
-                ? `“${deleteTarget.titleTe || deleteTarget.titleEn}” ని తొలగించాలా?`
-                : `Delete “${deleteTarget.titleEn}”?`}
+                ? `${deleteTarget.titleTe || getTypeMeta(deleteTarget.type).te}`
+                : `${deleteTarget.titleEn || getTypeMeta(deleteTarget.type).en}`}
             </p>
             <div className="mt-4 grid grid-cols-2 gap-2.5">
               <button
@@ -1197,7 +1244,7 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
               <button
                 type="button"
                 onClick={handleConfirmDelete}
-                className="min-h-[44px] rounded-2xl bg-[#DC2626] text-xs font-extrabold text-white"
+                className="min-h-[44px] rounded-2xl bg-[#F97316] text-xs font-extrabold text-white"
               >
                 {te ? 'తొలగించు' : 'Delete'}
               </button>
@@ -1206,7 +1253,6 @@ export function HealthRemindersScreen({ language, onBack }: HealthRemindersScree
         </div>
       )}
 
-      {/* Toast */}
       {toast && (
         <div className="pointer-events-none fixed bottom-20 left-1/2 z-50 w-[max-content] max-w-[90vw] -translate-x-1/2 rounded-full bg-[#0B4D2E] px-4 py-2 text-center text-xs font-extrabold text-white shadow-lg">
           {toast}

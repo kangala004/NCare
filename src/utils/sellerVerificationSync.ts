@@ -17,6 +17,7 @@ import type {
   VerifiedSellerPublic,
 } from '../types';
 import { getTodayISO } from './storage';
+import { INDIAN_STATES_AND_UTS } from '../data/indianStates';
 
 const VERIFICATIONS_COL = 'sellerVerifications';
 const PUBLIC_BADGES_COL = 'verifiedSellers';
@@ -33,11 +34,8 @@ export const SELLER_BREED_OPTIONS: Array<{ key: string; en: string; te: string }
   { key: 'other', en: 'Other', te: 'ఇతరులు' },
 ];
 
-export const SELLER_STATE_OPTIONS: Array<{ key: string; en: string; te: string }> = [
-  { key: 'Telangana', en: 'Telangana', te: 'తెలంగాణ' },
-  { key: 'Andhra Pradesh', en: 'Andhra Pradesh', te: 'ఆంధ్రప్రదేశ్' },
-  { key: 'Other', en: 'Other State', te: 'ఇతర రాష్ట్రం' },
-];
+export const SELLER_STATE_OPTIONS: Array<{ key: string; en: string; te: string }> =
+  INDIAN_STATES_AND_UTS;
 
 export function formatBreedLabel(key: string, te: boolean): string {
   const found = SELLER_BREED_OPTIONS.find((b) => b.key === key || b.en === key);
@@ -46,6 +44,7 @@ export function formatBreedLabel(key: string, te: boolean): string {
 }
 
 export function formatStateLabel(key: string, te: boolean): string {
+  if (key === 'Other') return te ? 'ఇతర రాష్ట్రం' : 'Other State';
   const found = SELLER_STATE_OPTIONS.find((s) => s.key === key || s.en === key);
   if (found) return te ? found.te : found.en;
   return key;

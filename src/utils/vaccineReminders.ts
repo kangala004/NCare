@@ -72,14 +72,14 @@ export function downloadVaccineCalendarAlarm(params: {
   );
   const description = escapeIcsText(
     te
-      ? `KodiMitra - నాటుకోడి కేర్ టీకా రిమైండర్\nబ్యాచ్: ${params.batchName}\nరోజు: ${params.vaccineDay}\nటీకా: ${vaccineName}\nతేదీ: ${params.dueDate} (${formatTime12h(params.remindTime)})`
-      : `KodiMitra - Nattu Kodi Care Vaccine Reminder\nBatch: ${params.batchName}\nDay: ${params.vaccineDay}\nVaccine: ${vaccineName}\nDue Date: ${params.dueDate} at ${formatTime12h(params.remindTime)}`
+      ? `KodiMitra - కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు టీకా రిమైండర్\nబ్యాచ్: ${params.batchName}\nరోజు: ${params.vaccineDay}\nటీకా: ${vaccineName}\nతేదీ: ${params.dueDate} (${formatTime12h(params.remindTime)})`
+      : `KodiMitra - Poultry, Goat & Sheep Farm Companion Vaccine Reminder\nBatch: ${params.batchName}\nDay: ${params.vaccineDay}\nVaccine: ${vaccineName}\nDue Date: ${params.dueDate} at ${formatTime12h(params.remindTime)}`
   );
 
   const ics = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//KodiMitra//Nattu Kodi Care//TE',
+    'PRODID:-//KodiMitra//Poultry Goat and Sheep Farm Companion//TE',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',

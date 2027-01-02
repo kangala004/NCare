@@ -15,6 +15,7 @@ import {
   rejectDealReceipt,
   subscribeMyDealReceipts,
 } from '../../utils/dealReceiptSync';
+import { broadcastAdSoldOutToChats } from '../../utils/listingChatSync';
 import { DealReceiptViewModal } from './DealReceiptViewModal';
 
 interface MyDealReceiptsScreenProps {
@@ -67,6 +68,7 @@ export function MyDealReceiptsScreen({
     setBusyId(record.id);
     try {
       const rNo = await confirmDealReceipt(uid, record);
+      void broadcastAdSoldOutToChats(uid, record.adId).catch(() => {});
       onAdMarkedSold?.(record.adId);
       showToast(
         te

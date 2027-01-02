@@ -98,7 +98,7 @@ export function buildWhatsAppFarmReport(
         ? [`• దాణా స్టాక్: ${store.feedStock.currentKg.toFixed(1)} kg (~${Math.floor(store.feedStock.currentKg / Math.max(0.5, store.feedStock.dailyUseKg))} రోజులు)`]
         : []),
       ``,
-      `KodiMitra — నాటుకోడి కేర్`,
+      `KodiMitra — కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు`,
     ].join('\n');
   }
 
@@ -125,7 +125,7 @@ export function buildWhatsAppFarmReport(
       ? [`• Feed Stock Left: ${store.feedStock.currentKg.toFixed(1)} kg (~${Math.floor(store.feedStock.currentKg / Math.max(0.5, store.feedStock.dailyUseKg))} days)`]
       : []),
     ``,
-    `KodiMitra — Nattu Kodi Care`,
+    `KodiMitra — Poultry, Goat & Sheep Farm Companion`,
   ].join('\n');
 }
 
@@ -133,7 +133,7 @@ export function exportFarmExcelCsv(store: NCareStore) {
   const s = computeFarmSummary(store);
   const lines: string[] = [];
 
-  lines.push(['KodiMitra - Nattu Kodi Care Report', s.today].map(csvCell).join(','));
+  lines.push(['KodiMitra - Poultry, Goat & Sheep Farm Companion Report', s.today].map(csvCell).join(','));
   lines.push('');
 
   // Section 1: Summary
@@ -226,7 +226,7 @@ export function exportFarmExcelCsv(store: NCareStore) {
 export function downloadFarmJsonBackup(store: NCareStore) {
   const today = getTodayISO();
   const payload = {
-    app: 'KodiMitra - Nattu Kodi Care',
+    app: 'KodiMitra - Poultry, Goat & Sheep Farm Companion',
     version: 1,
     exportedAt: new Date().toISOString(),
     data: store,

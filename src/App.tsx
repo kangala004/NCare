@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bell,
+  CheckCircle2,
+  Clock,
   Home,
   Layers,
   LogOut,
   Mic,
   Stethoscope,
   Store,
+  Volume2,
   Wallet,
 } from 'lucide-react';
 import { deleteUser, onAuthStateChanged, signOut, type User } from 'firebase/auth';
@@ -23,6 +26,13 @@ import {
   toggleMarketAdSoldInCloud,
 } from './utils/marketAdsSync';
 import { subscribeVerifiedSellers } from './utils/sellerVerificationSync';
+import {
+  broadcastAdSoldOutToChats,
+  getOrCreateListingChat,
+  subscribeMyListingChats,
+} from './utils/listingChatSync';
+import { ListingChatScreen } from './components/ncare/ListingChatScreen';
+import { MyChatsScreen } from './components/ncare/MyChatsScreen';
 import { MyDealReceiptsScreen } from './components/ncare/MyDealReceiptsScreen';
 import {
   fetchApprovedOwnerListings,
@@ -88,8 +98,21 @@ import {
   PoultryHealthModulesScreen,
   type PoultryHealthModuleId,
 } from './components/ncare/PoultryHealthModulesScreen';
+import { FarmCompleteGuideScreen } from './components/ncare/FarmCompleteGuideScreen';
+import { ReminderSettingsScreen } from './components/ncare/ReminderSettingsScreen';
 import { RoosterLogo } from './components/ncare/RoosterLogo';
 import { SettingsScreen } from './components/ncare/SettingsScreen';
+import {
+  dismissActiveAlertBanner,
+  drainPendingSwActions,
+  evaluateDueReminders,
+  getTypeVoiceLabel,
+  markReminderDoneGlobal,
+  snoozeReminder30MinGlobal,
+  subscribeActiveReminderAlert,
+  syncRemindersToIndexedDB,
+  type ReminderActiveAlert,
+} from './utils/voiceReminderEngine';
 import { SplashLoginScreen } from './components/ncare/SplashLoginScreen';
 import { TeluguVoiceModal } from './components/ncare/TeluguVoiceModal';
 import {
@@ -115,6 +138,7 @@ import type {
   EggTypeKey,
   FarmerProfile,
   IncubatorRecord,
+  ListingChatThread,
   MarketAd,
   MarketRateSubmission,
   MoneyEntry,
@@ -193,6 +217,10 @@ export default function App() {
   const [selectedAdId, setSelectedAdId] = useState<string>('');
   const [editingAdId, setEditingAdId] = useState<string | null>(null);
   const [adDetailBackScreen, setAdDetailBackScreen] = useState<'market' | 'my-ads'>('market');
+  const [activeChatThread, setActiveChatThread] = useState<ListingChatThread | null>(null);
+  const [activeChatId, setActiveChatId] = useState<string>('');
+  const [unreadChatsCount, setUnreadChatsCount] = useState<number>(0);
+  const [chatBackScreen, setChatBackScreen] = useState<ScreenId>('my-chats');
   const [selectedPartner, setSelectedPartner] = useState<{
     partner: PartnerRecord;
     distanceKm: number | null;
@@ -200,6 +228,9 @@ export default function App() {
   const [editingPartner, setEditingPartner] = useState<PartnerRecord | null>(null);
   const [partnerRegisterBackScreen, setPartnerRegisterBackScreen] = useState<ScreenId>('plans-shop');
   const [myPartnerBackScreen, setMyPartnerBackScreen] = useState<ScreenId>('settings');
+  const [reminderSettingsBackScreen, setReminderSettingsBackScreen] =
+    useState<ScreenId>('settings');
+  const [activeReminderAlert, setActiveReminderAlert] = useState<ReminderActiveAlert | null>(null);
   const [pendingScan, setPendingScan] = useState<{
     photoDataUrl: string;
     result: AIScanResultData;
@@ -257,6 +288,82 @@ export default function App() {
       window.removeEventListener('storage', handler);
     };
   }, [refreshPhReminderAlerts, screen]);
+
+  // Global Voice & Text Reminder scheduler + Service Worker Done/Snooze handler
+  useEffect(() => {
+    const unsubscribe = subscribeActiveReminderAlert(setActiveReminderAlert);
+    const activeLang = store.settings.language;
+
+    // Handle action launched via URL query params when app was closed
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const action = params.get('reminderAction');
+      const reminderId = params.get('reminderId');
+      if (action && reminderId) {
+        if (action === 'done') {
+          markReminderDoneGlobal(reminderId);
+        } else if (action === 'snooze30') {
+          snoozeReminder30MinGlobal(reminderId);
+        } else if (action === 'open') {
+          setSelectedHealthModuleId('health-reminders');
+          navigate('poultry-health-module');
+        }
+        params.delete('reminderAction');
+        params.delete('reminderId');
+        const nextQuery = params.toString();
+        const nextUrl = `${window.location.pathname}${nextQuery ? `?${nextQuery}` : ''}${window.location.hash}`;
+        window.history.replaceState({}, '', nextUrl);
+      }
+    } catch {
+      // ignore URL parse issues
+    }
+
+    // Handle action sent from Service Worker when app tab is open
+    const onSwMessage = (event: MessageEvent) => {
+      const data = event.data;
+      if (!data || data.type !== 'REMINDER_ACTION') return;
+      const reminderId = String(data.reminderId || '');
+      if (data.action === 'done' && reminderId) {
+        markReminderDoneGlobal(reminderId);
+      } else if (data.action === 'snooze30' && reminderId) {
+        snoozeReminder30MinGlobal(reminderId);
+      } else if (data.action === 'open') {
+        setSelectedHealthModuleId('health-reminders');
+        navigate('poultry-health-module');
+      }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+
+    // Sync language & drain any Done/Snooze actions clicked while app was closed, then evaluate
+    void (async () => {
+      await drainPendingSwActions();
+      await syncRemindersToIndexedDB(undefined, undefined, activeLang);
+      evaluateDueReminders(activeLang);
+    })();
+    const intervalId = window.setInterval(() => {
+      evaluateDueReminders(activeLang);
+    }, 15_000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void (async () => {
+          await drainPendingSwActions();
+          evaluateDueReminders(activeLang);
+        })();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      unsubscribe();
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [store.settings.language]);
 
   const [approvedFarms, setApprovedFarms] = useState<OwnerListing[]>(() =>
     getCachedApprovedListings()
@@ -582,6 +689,60 @@ export default function App() {
     const unsub = subscribeVerifiedSellers(setVerifiedSellersMap);
     return () => unsub();
   }, []);
+
+  useEffect(() => {
+    if (!farmerSignedIn || !cloudUser) {
+      setUnreadChatsCount(0);
+      return;
+    }
+    const unsub = subscribeMyListingChats(cloudUser.uid, (_, unread) => {
+      setUnreadChatsCount(unread);
+    });
+    return () => unsub();
+  }, [farmerSignedIn, cloudUser]);
+
+  const handleOpenListingChat = async (ad: MarketAd) => {
+    if (!farmerSignedIn || !cloudUser) {
+      handleCloudSignIn();
+      return;
+    }
+    if (!ad.ownerUid) {
+      setVoiceToast(
+        te
+          ? 'ఈ ప్రకటన ఆన్‌లైన్ విక్రేత ఖాతాకు అనుసంధానం కాలేదు.'
+          : 'This listing is not linked to an online seller account.'
+      );
+      window.setTimeout(() => setVoiceToast(''), 3000);
+      return;
+    }
+    if (ad.ownerUid === cloudUser.uid) {
+      setVoiceToast(
+        te ? 'మీ స్వంత ప్రకటనతో మీరు చాట్ చేయలేరు.' : 'You cannot chat on your own listing.'
+      );
+      window.setTimeout(() => setVoiceToast(''), 3000);
+      return;
+    }
+    if (ad.status === 'sold') {
+      setVoiceToast(te ? 'ఈ వస్తువు అమ్ముడైంది.' : 'This item is sold out.');
+      window.setTimeout(() => setVoiceToast(''), 3000);
+      return;
+    }
+    try {
+      const thread = await getOrCreateListingChat({
+        ad,
+        buyerUid: cloudUser.uid,
+        buyerName: storeRef.current.farmerProfile?.name || cloudUser.displayName || 'Buyer',
+        sellerVerified: Boolean(verifiedSellersMap[ad.ownerUid]),
+      });
+      setActiveChatThread(thread);
+      setActiveChatId(thread.id);
+      setChatBackScreen('ad-detail');
+      navigate('listing-chat');
+    } catch {
+      setVoiceToast(te ? 'చాట్ తెరవడం విఫలమైంది.' : 'Could not open chat. Please retry.');
+      window.setTimeout(() => setVoiceToast(''), 3000);
+    }
+  };
 
   const handleCloudSignIn = () => {
     setAuthStage('login');
@@ -1464,6 +1625,9 @@ export default function App() {
         setVoiceToast(te ? 'లైవ్ అప్‌డేట్ కాలేదు.' : 'Live status update failed.');
         window.setTimeout(() => setVoiceToast(''), 2500);
       });
+      if (nextStatus === 'sold') {
+        void broadcastAdSoldOutToChats(cloudUser.uid, adId).catch(() => {});
+      }
     }
   };
 
@@ -1944,6 +2108,8 @@ export default function App() {
     screen === 'farm-care' ||
     screen === 'poultry-health' ||
     screen === 'poultry-health-module' ||
+    screen === 'reminder-settings' ||
+    screen === 'farm-guide' ||
     screen === 'admin-approval';
   const isBatchActive =
     screen === 'batches' ||
@@ -1963,6 +2129,8 @@ export default function App() {
     screen === 'ad-detail' ||
     screen === 'my-ads' ||
     screen === 'my-deal-receipts' ||
+    screen === 'my-chats' ||
+    screen === 'listing-chat' ||
     screen === 'ad-post' ||
     screen === 'owner-sell' ||
     screen === 'admin-approval';
@@ -2640,6 +2808,8 @@ export default function App() {
               marketRates={marketRates}
               sellerRatings={sellerRatings}
               verifiedSellersMap={verifiedSellersMap}
+              unreadChatsCount={unreadChatsCount}
+              onOpenMyChats={() => navigate('my-chats')}
               onSubmitMarketRate={handleSubmitMarketRate}
             />
           )}
@@ -2658,6 +2828,9 @@ export default function App() {
                 activeAd.ownerUid ? verifiedSellersMap[activeAd.ownerUid] || null : null
               }
               onOpenLogin={handleCloudSignIn}
+              onOpenChat={(ad) => {
+                void handleOpenListingChat(ad);
+              }}
               onRateSeller={handleRateSeller}
               onToggleSave={() => handleToggleSaveAd(activeAd.id)}
               onToggleSold={handleToggleAdSold}
@@ -2699,6 +2872,37 @@ export default function App() {
               onBack={() => navigate('settings')}
               onOpenLogin={handleCloudSignIn}
               onAdMarkedSold={handleMarkAdSoldOnce}
+            />
+          )}
+
+          {screen === 'my-chats' && (
+            <MyChatsScreen
+              uid={cloudUser?.uid}
+              language={language}
+              onBack={() => navigate('market')}
+              onOpenLogin={handleCloudSignIn}
+              onOpenChat={(thread) => {
+                setActiveChatThread(thread);
+                setActiveChatId(thread.id);
+                setChatBackScreen('my-chats');
+                navigate('listing-chat');
+              }}
+            />
+          )}
+
+          {screen === 'listing-chat' && cloudUser && activeChatId && (
+            <ListingChatScreen
+              chatId={activeChatId}
+              initialThread={activeChatThread}
+              adForReceipt={
+                activeChatThread
+                  ? marketAds.find((a) => a.id === activeChatThread.adId) || null
+                  : null
+              }
+              currentUid={cloudUser.uid}
+              farmerProfile={store.farmerProfile}
+              language={language}
+              onBack={() => navigate(chatBackScreen)}
             />
           )}
 
@@ -2782,6 +2986,31 @@ export default function App() {
                 navigate('poultry-health-module');
               }}
               onOpenScanner={() => navigate('ai-doctor')}
+              onOpenReminderSettings={() => {
+                setReminderSettingsBackScreen('poultry-health-module');
+                navigate('reminder-settings');
+              }}
+            />
+          )}
+
+          {screen === 'reminder-settings' && (
+            <ReminderSettingsScreen
+              language={language}
+              onBack={() => navigate(reminderSettingsBackScreen)}
+            />
+          )}
+
+          {screen === 'farm-guide' && (
+            <FarmCompleteGuideScreen
+              language={language}
+              onBack={() => navigate('home')}
+              onOpenReminders={() => {
+                setSelectedHealthModuleId('health-reminders');
+                navigate('poultry-health-module');
+              }}
+              onOpenHealth={() => navigate('poultry-health')}
+              onOpenRecords={() => navigate('batches')}
+              onOpenMarket={() => navigate('market')}
             />
           )}
 
@@ -2810,6 +3039,9 @@ export default function App() {
                 }
                 if (nextScreen === 'my-partner-profile') {
                   setMyPartnerBackScreen('settings');
+                }
+                if (nextScreen === 'reminder-settings') {
+                  setReminderSettingsBackScreen('settings');
                 }
                 navigate(nextScreen);
               }}
@@ -2984,6 +3216,61 @@ export default function App() {
                   <span>{te ? 'లాగ్ అవుట్' : 'Logout'}</span>
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Active Voice/Text Reminder Alert Banner */}
+        {activeReminderAlert && (
+          <div className="fixed left-1/2 top-3 z-50 w-[calc(100%-24px)] max-w-[406px] -translate-x-1/2 rounded-[20px] border-2 border-[#F97316] bg-white p-3.5 shadow-[0_10px_28px_rgba(11,77,46,0.24)]">
+            <div className="flex items-start gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FFF7ED] text-[#F97316]">
+                <Volume2 className="h-5 w-5" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-[10.5px] font-extrabold text-[#C2410C]">
+                  {activeReminderAlert.quietHoursActive
+                    ? te
+                      ? 'నిశ్శబ్ద సమయం - టెక్స్ట్ రిమైండర్'
+                      : 'Quiet Hours - Text Reminder'
+                    : te
+                      ? 'కోడిమిత్ర వాయిస్ రిమైండర్'
+                      : 'KodiMitra Reminder'}
+                </p>
+                <p className="truncate text-[14.5px] font-extrabold text-[#0B4D2E]">
+                  {te
+                    ? activeReminderAlert.reminder.titleTe ||
+                      getTypeVoiceLabel(activeReminderAlert.reminder.type, true)
+                    : activeReminderAlert.reminder.titleEn ||
+                      getTypeVoiceLabel(activeReminderAlert.reminder.type, false)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissActiveAlertBanner}
+                aria-label={te ? 'మూసివేయి' : 'Dismiss'}
+                className="rounded-lg bg-[#FFFDF0] px-2 py-1 text-[11px] font-extrabold text-[#4B5C50]"
+              >
+                {te ? 'మూయి' : 'Close'}
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => snoozeReminder30MinGlobal(activeReminderAlert.reminder.id)}
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-[#F97316]/45 bg-[#FFF7ED] text-xs font-extrabold text-[#C2410C] active:scale-[0.98]"
+              >
+                <Clock className="h-4 w-4" />
+                <span>{te ? '30 నిమి. వాయిదా' : 'Snooze 30 min'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => markReminderDoneGlobal(activeReminderAlert.reminder.id)}
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#0B4D2E] text-xs font-extrabold text-white active:scale-[0.98]"
+              >
+                <CheckCircle2 className="h-4 w-4" />
+                <span>{te ? 'పూర్తి' : 'Done'}</span>
+              </button>
             </div>
           </div>
         )}

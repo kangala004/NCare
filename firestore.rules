@@ -130,7 +130,7 @@ service cloud.firestore {
           'phBatch', 'phVaccinations', 'healthRemindersLegacy', 'healthReminders',
           'healthRemindersSeeded', 'healthAlerts', 'dosageCalculations',
           'treatmentRecordsLegacy', 'treatmentRecords',
-          'vetBookings', 'vetRegistration', 'safetyChecklist',
+          'vetBookings', 'vetRegistration', 'safetyChecklist', 'reminderSettings',
           'updatedAt'
         ])
         && (!('healthDashboardRecords' in data) || (data.healthDashboardRecords is list && data.healthDashboardRecords.size() <= 300))
@@ -149,6 +149,7 @@ service cloud.firestore {
         && (!('vetBookings' in data) || (data.vetBookings is list && data.vetBookings.size() <= 200))
         && (!('vetRegistration' in data) || data.vetRegistration is map)
         && (!('safetyChecklist' in data) || data.safetyChecklist is map)
+        && (!('reminderSettings' in data) || data.reminderSettings is map)
         && data.updatedAt is timestamp;
     }
 
@@ -255,6 +256,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'ownerUid', 'titleTe', 'titleEn', 'category', 'breed', 'pandemType', 'badge',
           'price', 'priceUnit', 'age', 'weight', 'quantity',
+          'gender', 'eggType', 'ageInDays', 'minOrder',
           'village', 'mandal', 'distanceKm', 'gpsLat', 'gpsLng',
           'descriptionTe', 'descriptionEn', 'healthStatus', 'photos',
           'ownerName', 'ownerPhone', 'ownerVillage',
@@ -287,6 +289,10 @@ service cloud.firestore {
         && data.quantity is number
         && data.quantity >= 1
         && data.quantity <= 10000
+        && (!('gender' in data) || data.gender in ['Male', 'Female', 'Mixed'])
+        && (!('eggType' in data) || data.eggType in ['Table Eggs', 'Hatching Eggs'])
+        && (!('ageInDays' in data) || (data.ageInDays is number && data.ageInDays >= 0 && data.ageInDays <= 3650))
+        && (!('minOrder' in data) || (data.minOrder is number && data.minOrder >= 1 && data.minOrder <= 10000))
         && data.village is string
         && data.village.size() >= 1
         && data.village.size() <= 80
@@ -870,6 +876,7 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly([
             'titleTe', 'titleEn', 'category', 'breed', 'pandemType', 'badge',
             'price', 'priceUnit', 'age', 'weight', 'quantity',
+            'gender', 'eggType', 'ageInDays', 'minOrder',
             'village', 'mandal', 'distanceKm', 'gpsLat', 'gpsLng',
             'descriptionTe', 'descriptionEn', 'healthStatus', 'photos',
             'ownerName', 'ownerPhone', 'ownerVillage',
@@ -1622,6 +1629,164 @@ service cloud.firestore {
         && incoming().keys().hasOnly(['lastNumber', 'updatedAt'])
         && incoming().lastNumber == existing().lastNumber + 1
         && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Per-Ad Listing Chat (buyer & seller only; Admin can read reported chats; no hard-delete)
+    match /listingChats/{chatId} {
+      allow get: if isValidId(chatId) && (
+        isAdmin()
+        || (
+          isVerifiedOrPhoneUser()
+          && (existing().buyerUid == request.auth.uid || existing().sellerUid == request.auth.uid)
+        )
+      );
+
+      allow list: if isAdmin() || (
+        isVerifiedOrPhoneUser()
+        && (existing().buyerUid == request.auth.uid || existing().sellerUid == request.auth.uid)
+      );
+
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(chatId)
+        && incoming().keys().hasAll([
+          'id', 'adId', 'adTitleEn', 'adTitleTe', 'adPhoto', 'adPrice', 'adStatus',
+          'buyerUid', 'buyerName', 'sellerUid', 'sellerName', 'sellerVerified',
+          'lastMessageText', 'lastMessageAtMs', 'lastSenderUid',
+          'unreadByBuyer', 'unreadBySeller', 'blockedByUids', 'hiddenForUids',
+          'reported', 'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'adId', 'adTitleEn', 'adTitleTe', 'adPhoto', 'adPrice', 'adStatus',
+          'buyerUid', 'buyerName', 'sellerUid', 'sellerName', 'sellerVerified',
+          'lastMessageText', 'lastMessageAtMs', 'lastSenderUid',
+          'unreadByBuyer', 'unreadBySeller', 'blockedByUids', 'hiddenForUids',
+          'reported', 'createdAt', 'updatedAt'
+        ])
+        && incoming().id == chatId
+        && incoming().buyerUid == request.auth.uid
+        && incoming().buyerUid != incoming().sellerUid
+        && incoming().adStatus == 'active'
+        && incoming().adPhoto is string && incoming().adPhoto.size() <= 260000
+        && incoming().blockedByUids is list && incoming().blockedByUids.size() == 0
+        && incoming().hiddenForUids is list && incoming().hiddenForUids.size() == 0
+        && incoming().reported == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(chatId) && (
+        (
+          isVerifiedOrPhoneUser()
+          && (existing().buyerUid == request.auth.uid || existing().sellerUid == request.auth.uid)
+          && incoming().buyerUid == existing().buyerUid
+          && incoming().sellerUid == existing().sellerUid
+          && incoming().adId == existing().adId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'adStatus', 'lastMessageText', 'lastMessageAtMs', 'lastSenderUid',
+            'unreadByBuyer', 'unreadBySeller', 'blockedByUids', 'hiddenForUids',
+            'reported', 'updatedAt'
+          ])
+        )
+        || (
+          isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['reported', 'adStatus', 'updatedAt'])
+          && incoming().updatedAt == request.time
+        )
+      );
+
+      allow delete: if false;
+
+      match /messages/{msgId} {
+        allow get: if isValidId(chatId) && isValidId(msgId) && (
+          isAdmin()
+          || (
+            isVerifiedOrPhoneUser()
+            && (
+              get(/databases/$(database)/documents/listingChats/$(chatId)).data.buyerUid == request.auth.uid
+              || get(/databases/$(database)/documents/listingChats/$(chatId)).data.sellerUid == request.auth.uid
+            )
+          )
+        );
+        allow list: if isValidId(chatId) && (
+          isAdmin()
+          || (
+            isVerifiedOrPhoneUser()
+            && (
+              get(/databases/$(database)/documents/listingChats/$(chatId)).data.buyerUid == request.auth.uid
+              || get(/databases/$(database)/documents/listingChats/$(chatId)).data.sellerUid == request.auth.uid
+            )
+          )
+        );
+
+        allow create: if isVerifiedOrPhoneUser()
+          && isValidId(chatId)
+          && isValidId(msgId)
+          && incoming().keys().hasAll([
+            'id', 'senderUid', 'msgType', 'text', 'hiddenForUids', 'createdAtMs', 'createdAt'
+          ])
+          && incoming().keys().hasOnly([
+            'id', 'senderUid', 'msgType', 'text', 'mediaDataUrl',
+            'audioDurationSec', 'hiddenForUids', 'createdAtMs', 'createdAt'
+          ])
+          && incoming().id == msgId
+          && incoming().senderUid == request.auth.uid
+          && incoming().msgType in ['text', 'photo', 'voice', 'system']
+          && incoming().text is string && incoming().text.size() <= 1000
+          && (!('mediaDataUrl' in incoming()) || (incoming().mediaDataUrl is string && incoming().mediaDataUrl.size() <= 360000))
+          && (!('audioDurationSec' in incoming()) || (incoming().audioDurationSec is int && incoming().audioDurationSec >= 0 && incoming().audioDurationSec <= 65))
+          && incoming().hiddenForUids is list && incoming().hiddenForUids.size() == 0
+          && incoming().createdAt == request.time
+          && (
+            get(/databases/$(database)/documents/listingChats/$(chatId)).data.buyerUid == request.auth.uid
+            || get(/databases/$(database)/documents/listingChats/$(chatId)).data.sellerUid == request.auth.uid
+          )
+          && (
+            incoming().msgType == 'system'
+            || (
+              get(/databases/$(database)/documents/listingChats/$(chatId)).data.adStatus == 'active'
+              && get(/databases/$(database)/documents/listingChats/$(chatId)).data.blockedByUids.size() == 0
+            )
+          );
+
+        // Soft-delete for self ONLY (opposite user never loses messages!)
+        allow update: if isVerifiedOrPhoneUser()
+          && isValidId(chatId)
+          && isValidId(msgId)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['hiddenForUids'])
+          && incoming().hiddenForUids is list
+          && request.auth.uid in incoming().hiddenForUids
+          && (
+            get(/databases/$(database)/documents/listingChats/$(chatId)).data.buyerUid == request.auth.uid
+            || get(/databases/$(database)/documents/listingChats/$(chatId)).data.sellerUid == request.auth.uid
+          );
+
+        allow delete: if false;
+      }
+    }
+
+    // Admin-only readable chat reports
+    match /listingChatReports/{reportId} {
+      allow get, list: if isAdmin();
+      allow create: if isVerifiedOrPhoneUser()
+        && isValidId(reportId)
+        && incoming().keys().hasAll([
+          'id', 'chatId', 'adId', 'reportedByUid', 'reportedUserUid',
+          'reportedUserName', 'reason', 'status', 'createdAtDate', 'createdAtMs', 'createdAt'
+        ])
+        && incoming().keys().hasOnly([
+          'id', 'chatId', 'adId', 'reportedByUid', 'reportedUserUid',
+          'reportedUserName', 'reason', 'status', 'createdAtDate', 'createdAtMs', 'createdAt'
+        ])
+        && incoming().id == reportId
+        && incoming().reportedByUid == request.auth.uid
+        && incoming().reason is string && incoming().reason.size() >= 3 && incoming().reason.size() <= 300
+        && incoming().status == 'open'
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+        && incoming().status in ['open', 'reviewed'];
       allow delete: if false;
     }
   }

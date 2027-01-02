@@ -11,13 +11,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  getMarketGroup,
   MARKET_AGE_OPTIONS,
   MARKET_BADGES,
   MARKET_BREED_OPTIONS,
-  MARKET_CATEGORIES,
   MARKET_WEIGHT_OPTIONS,
   PANDEM_KODI_VALUE,
   PANDEM_TYPE_OPTIONS,
+  type MarketGroup,
 } from '../../data/marketAdsData';
 import type {
   FarmerProfile,
@@ -39,10 +40,13 @@ interface AdPostScreenProps {
   onSaveAd: (ad: MarketAd) => void;
 }
 
-const POST_CATEGORIES = MARKET_CATEGORIES.filter(
-  (c): c is { id: MarketAdCategory; te: string; en: string; emoji: string } =>
-    c.id !== 'all'
-);
+const DEFAULT_CATEGORY_TITLES: Record<MarketAdCategory, { te: string; en: string }> = {
+  'nattu-kodi': { te: 'నాటు కోడి', en: 'Naatu Kodi' },
+  punju: { te: 'పుంజు', en: 'Rooster' },
+  pillalu: { te: 'కోడిపిల్లలు', en: 'Chicks' },
+  gudlu: { te: 'గుడ్లు', en: 'Eggs' },
+  breeding: { te: 'బ్రీడింగ్', en: 'Breeding' },
+};
 
 async function fileToResizedDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -92,6 +96,19 @@ export function AdPostScreen({
   const [healthStatus, setHealthStatus] = useState(editingAd?.healthStatus || '');
   const [category, setCategory] = useState<MarketAdCategory>(
     editingAd?.category || 'nattu-kodi'
+  );
+  const marketGroup: MarketGroup = getMarketGroup(category);
+  const [gender, setGender] = useState<'Male' | 'Female' | 'Mixed'>(
+    editingAd?.gender || 'Mixed'
+  );
+  const [eggType, setEggType] = useState<'Table Eggs' | 'Hatching Eggs'>(
+    editingAd?.eggType || 'Table Eggs'
+  );
+  const [ageInDays, setAgeInDays] = useState(
+    editingAd?.ageInDays ? String(editingAd.ageInDays) : '7'
+  );
+  const [minOrder, setMinOrder] = useState(
+    editingAd?.minOrder ? String(editingAd.minOrder) : '1'
   );
   const [breed, setBreed] = useState<string>(
     editingAd?.breed || MARKET_BREED_OPTIONS[0].value
@@ -199,7 +216,7 @@ export function AdPostScreen({
       return;
     }
 
-    const catMeta = POST_CATEGORIES.find((c) => c.id === category);
+    const catMeta = DEFAULT_CATEGORY_TITLES[category];
     const finalTitleTe = titleTe.trim() || `${catMeta?.te || 'నాటు కోడి'} (${badge})`;
     const finalTitleEn = titleEn.trim() || `${badge} ${catMeta?.en || 'Nattu Kodi'}`;
 
@@ -208,18 +225,32 @@ export function AdPostScreen({
       ? pandemType || PANDEM_TYPE_OPTIONS[0].value
       : undefined;
 
+    const safeAgeDays = Math.max(1, Math.round(Number(ageInDays) || 1));
+    const safeMinOrder = Math.max(1, Math.round(Number(minOrder) || 1));
+    const finalAge =
+      marketGroup === 'eggs'
+        ? te ? 'తాజా గుడ్లు' : 'Fresh Eggs'
+        : marketGroup === 'chicks'
+          ? te ? `${safeAgeDays} రోజులు` : `${safeAgeDays} Days`
+          : age;
+    const finalWeight = marketGroup === 'eggs' ? eggType : weight;
+
     const ad: MarketAd = {
       id: editingAd?.id || `ad-${Date.now()}`,
       titleTe: finalTitleTe,
       titleEn: finalTitleEn,
       category,
-      breed,
-      pandemType: selectedPandemType,
+      breed: marketGroup === 'eggs' ? undefined : breed,
+      pandemType: marketGroup === 'eggs' ? undefined : selectedPandemType,
+      gender: marketGroup === 'birds' ? gender : undefined,
+      eggType: marketGroup === 'eggs' ? eggType : undefined,
+      ageInDays: marketGroup === 'chicks' ? safeAgeDays : undefined,
+      minOrder: marketGroup === 'eggs' || marketGroup === 'chicks' ? safeMinOrder : undefined,
       badge,
       price: Math.round(numericPrice),
-      priceUnit,
-      age,
-      weight,
+      priceUnit: marketGroup === 'eggs' || marketGroup === 'chicks' ? 'piece' : priceUnit,
+      age: finalAge,
+      weight: finalWeight,
       quantity: Math.max(1, quantity),
       village: village.trim(),
       mandal: mandal.trim(),
@@ -331,7 +362,7 @@ export function AdPostScreen({
                 </button>
                 {idx === 0 && (
                   <span className="absolute bottom-0 inset-x-0 bg-[#14532D]/85 text-center text-[8.5px] font-extrabold text-white">
-                    Cover
+                    {te ? 'ప్రధాన' : 'Cover'}
                   </span>
                 )}
               </div>
@@ -360,61 +391,95 @@ export function AdPostScreen({
         {/* 2. Category Chips & Type Badge */}
         <section className="ncare-card space-y-3 p-4">
           <div>
-            <p className="mb-1.5 text-[13.5px] font-extrabold text-[#14532D]">
-              {te ? 'వర్గం' : 'Category'}
+            <p className="mb-1.5 text-[13.5px] font-extrabold text-[#0B4D2E]">
+              {te ? 'ప్రధాన వర్గం *' : 'Category *'}
             </p>
-            <div className="grid grid-cols-2 gap-2">
-              {POST_CATEGORIES.map((cat) => {
-                const active = category === cat.id;
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { grp: 'birds' as const, defaultCat: 'nattu-kodi' as MarketAdCategory, te: 'పక్షులు', en: 'Birds' },
+                { grp: 'eggs' as const, defaultCat: 'gudlu' as MarketAdCategory, te: 'గుడ్లు', en: 'Eggs' },
+                { grp: 'chicks' as const, defaultCat: 'pillalu' as MarketAdCategory, te: 'పిల్లలు', en: 'Chicks' },
+              ].map((item) => {
+                const active = marketGroup === item.grp;
                 return (
                   <button
-                    key={cat.id}
+                    key={item.grp}
                     type="button"
-                    onClick={() => setCategory(cat.id)}
-                    className={`flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-2 text-xs font-extrabold ${
+                    onClick={() => {
+                      setCategory(item.defaultCat);
+                      if (item.grp === 'eggs' || item.grp === 'chicks') {
+                        setPriceUnit('piece');
+                      }
+                    }}
+                    className={`flex min-h-[44px] items-center justify-center rounded-xl border px-2 text-xs font-extrabold ${
                       active
-                        ? 'border-[#14532D] bg-[#14532D] text-white shadow-xs'
-                        : 'border-[#EAE0C8] bg-[#FFFDF7] text-[#1A1F1C]'
+                        ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white shadow-xs'
+                        : 'border-[#EAE0C8] bg-[#FFFDF7] text-[#0B4D2E]'
                     }`}
                   >
-                    <span>{cat.emoji}</span>
-                    <span>{te ? cat.te : cat.en}</span>
+                    {te ? item.te : item.en}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          <div>
-            <label
-              htmlFor="ad-breed-select"
-              className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]"
-            >
-              {te ? 'జాతి' : 'Breed'}
-            </label>
-            <select
-              id="ad-breed-select"
-              value={breed}
-              onChange={(e) => {
-                const nextBreed = e.target.value;
-                setBreed(nextBreed);
-                if (nextBreed === PANDEM_KODI_VALUE) {
-                  setPandemType((prev) => prev || PANDEM_TYPE_OPTIONS[0].value);
-                } else {
-                  setPandemType('');
-                }
-              }}
-              className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#14532D] focus:border-[#14532D] focus:outline-none"
-            >
-              {MARKET_BREED_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {te ? opt.te : opt.en}
-                </option>
-              ))}
-            </select>
-          </div>
+          {marketGroup === 'eggs' ? (
+            <div>
+              <p className="mb-1.5 text-[12.5px] font-extrabold text-[#0B4D2E]">
+                {te ? 'గుడ్డు రకం' : 'Egg Type'}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {(['Table Eggs', 'Hatching Eggs'] as const).map((et) => (
+                  <button
+                    key={et}
+                    type="button"
+                    onClick={() => setEggType(et)}
+                    className={`min-h-[42px] rounded-xl border text-xs font-extrabold ${
+                      eggType === et
+                        ? 'border-[#F97316] bg-[#F97316] text-white'
+                        : 'border-[#EAE0C8] bg-[#FFFDF7] text-[#0B4D2E]'
+                    }`}
+                  >
+                    {et === 'Table Eggs'
+                      ? te ? 'వంట గుడ్లు' : 'Table Eggs'
+                      : te ? 'పొదిగించే గుడ్లు' : 'Hatching Eggs'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div>
+              <label
+                htmlFor="ad-breed-select"
+                className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]"
+              >
+                {te ? 'జాతి' : 'Breed'}
+              </label>
+              <select
+                id="ad-breed-select"
+                value={breed}
+                onChange={(e) => {
+                  const nextBreed = e.target.value;
+                  setBreed(nextBreed);
+                  if (nextBreed === PANDEM_KODI_VALUE) {
+                    setPandemType((prev) => prev || PANDEM_TYPE_OPTIONS[0].value);
+                  } else {
+                    setPandemType('');
+                  }
+                }}
+                className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#14532D] focus:border-[#14532D] focus:outline-none"
+              >
+                {MARKET_BREED_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {te ? opt.te : opt.en}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-          {breed === PANDEM_KODI_VALUE && (
+          {marketGroup !== 'eggs' && breed === PANDEM_KODI_VALUE && (
             <div className="rounded-xl border border-[#FF7A00]/40 bg-[#FFF8E1] p-2.5">
               <label
                 htmlFor="ad-pandem-type-select"
@@ -494,42 +559,122 @@ export function AdPostScreen({
             </>
           )}
 
-          {/* Age & Weight Dropdowns */}
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label className="mb-1 block text-[12px] font-extrabold text-[#14532D]">
-                {te ? 'వయసు' : 'Age'}
-              </label>
-              <select
-                value={age}
-                onChange={(e) => setAge(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-2.5 text-sm font-bold text-[#14532D]"
-              >
-                {MARKET_AGE_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Category-specific fields: Birds / Eggs / Chicks */}
+          {marketGroup === 'birds' && (
+            <>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="mb-1 block text-[12px] font-extrabold text-[#14532D]">
+                    {te ? 'వయసు' : 'Age'}
+                  </label>
+                  <select
+                    value={age}
+                    onChange={(e) => setAge(e.target.value)}
+                    className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-2.5 text-sm font-bold text-[#14532D]"
+                  >
+                    {MARKET_AGE_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-            <div>
-              <label className="mb-1 block text-[12px] font-extrabold text-[#14532D]">
-                {te ? 'బరువు' : 'Weight'}
-              </label>
-              <select
-                value={weight}
-                onChange={(e) => setWeight(e.target.value)}
-                className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-2.5 text-sm font-bold text-[#14532D]"
-              >
-                {MARKET_WEIGHT_OPTIONS.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
+                <div>
+                  <label className="mb-1 block text-[12px] font-extrabold text-[#14532D]">
+                    {te ? 'బరువు' : 'Weight'}
+                  </label>
+                  <select
+                    value={weight}
+                    onChange={(e) => setWeight(e.target.value)}
+                    className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-2.5 text-sm font-bold text-[#14532D]"
+                  >
+                    {MARKET_WEIGHT_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <p className="mb-1.5 text-[12px] font-extrabold text-[#0B4D2E]">
+                  {te ? 'లింగం' : 'Gender'}
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Male', 'Female', 'Mixed'] as const).map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      onClick={() => setGender(g)}
+                      className={`min-h-[40px] rounded-xl border text-xs font-extrabold ${
+                        gender === g
+                          ? 'border-[#0B4D2E] bg-[#0B4D2E] text-white'
+                          : 'border-[#EAE0C8] bg-[#FFFDF7] text-[#0B4D2E]'
+                      }`}
+                    >
+                      {g === 'Male'
+                        ? te ? 'పుంజు' : 'Male'
+                        : g === 'Female'
+                          ? te ? 'పెట్ట' : 'Female'
+                          : te ? 'మిశ్రమం' : 'Mixed'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {marketGroup === 'chicks' && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="mb-1 block text-[12px] font-extrabold text-[#0B4D2E]">
+                  {te ? 'వయసు (రోజులలో)' : 'Age in Days'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={180}
+                  inputMode="numeric"
+                  value={ageInDays}
+                  onChange={(e) => setAgeInDays(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#0B4D2E]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-[12px] font-extrabold text-[#0B4D2E]">
+                  {te ? 'కనీస ఆర్డర్' : 'Minimum Order'}
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  inputMode="numeric"
+                  value={minOrder}
+                  onChange={(e) => setMinOrder(e.target.value)}
+                  className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#0B4D2E]"
+                />
+              </div>
             </div>
-          </div>
+          )}
+
+          {marketGroup === 'eggs' && (
+            <div>
+              <label className="mb-1 block text-[12px] font-extrabold text-[#0B4D2E]">
+                {te ? 'కనీస ఆర్డర్ (గుడ్లు)' : 'Minimum Order (eggs)'}
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={9999}
+                inputMode="numeric"
+                value={minOrder}
+                onChange={(e) => setMinOrder(e.target.value)}
+                className="min-h-[44px] w-full rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 text-sm font-bold text-[#0B4D2E]"
+              />
+            </div>
+          )}
 
           {/* Quantity Stepper */}
           <div className="flex items-center justify-between rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3 py-2">
@@ -564,10 +709,14 @@ export function AdPostScreen({
             </div>
           </div>
 
-          {/* Price ₹ with Per Piece / Per Kg toggle */}
+          {/* Price ₹ */}
           <div>
             <label className="mb-1 block text-[12.5px] font-extrabold text-[#14532D]">
-              {te ? 'ధర (₹)' : 'Price (₹)'}
+              {marketGroup === 'eggs'
+                ? te ? 'ఒక్క గుడ్డు ధర (₹)' : 'Price per Egg (₹)'
+                : marketGroup === 'chicks'
+                  ? te ? 'ఒక్క పిల్ల ధర (₹)' : 'Price per Chick (₹)'
+                  : te ? 'ఒక్క పక్షి ధర (₹)' : 'Price per Bird (₹)'}
             </label>
             <div className="flex items-center gap-2">
               <div className="flex min-h-[46px] flex-1 items-center rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] px-3">
@@ -582,30 +731,32 @@ export function AdPostScreen({
                 />
               </div>
 
-              <div className="grid grid-cols-2 rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] p-1">
-                <button
-                  type="button"
-                  onClick={() => setPriceUnit('piece')}
-                  className={`rounded-lg px-2.5 py-2 text-[11px] font-extrabold ${
-                    priceUnit === 'piece'
-                      ? 'bg-[#FF7A00] text-white'
-                      : 'text-[#4B5C50]'
-                  }`}
-                >
-                  {te ? 'ఒక్కోటి' : 'Per Piece'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPriceUnit('kg')}
-                  className={`rounded-lg px-2.5 py-2 text-[11px] font-extrabold ${
-                    priceUnit === 'kg'
-                      ? 'bg-[#FF7A00] text-white'
-                      : 'text-[#4B5C50]'
-                  }`}
-                >
-                  {te ? 'కిలోకు' : 'Per Kg'}
-                </button>
-              </div>
+              {marketGroup === 'birds' && (
+                <div className="grid grid-cols-2 rounded-xl border border-[#EAE0C8] bg-[#FFFDF7] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setPriceUnit('piece')}
+                    className={`rounded-lg px-2.5 py-2 text-[11px] font-extrabold ${
+                      priceUnit === 'piece'
+                        ? 'bg-[#FF7A00] text-white'
+                        : 'text-[#4B5C50]'
+                    }`}
+                  >
+                    {te ? 'ఒక్కోటి' : 'Per Bird'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPriceUnit('kg')}
+                    className={`rounded-lg px-2.5 py-2 text-[11px] font-extrabold ${
+                      priceUnit === 'kg'
+                        ? 'bg-[#FF7A00] text-white'
+                        : 'text-[#4B5C50]'
+                    }`}
+                  >
+                    {te ? 'కిలోకు' : 'Per Kg'}
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         </section>

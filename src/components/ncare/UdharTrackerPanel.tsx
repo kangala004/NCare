@@ -161,7 +161,7 @@ export function UdharTrackerPanel({
           `• *బాకీ మొత్తం: ₹${remaining.toLocaleString('en-IN')}*`,
           ``,
           `దయచేసి వీలైనప్పుడు చెల్లించగలరు. ధన్యవాదాలు!`,
-          `_KodiMitra · నాటుకోడి కేర్_`,
+          `_KodiMitra · కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు_`,
         ].join('\n')
       : [
           `Namaskaram ${record.customerName} garu 🙏`,
@@ -175,7 +175,7 @@ export function UdharTrackerPanel({
           `• *Balance Due: ₹${remaining.toLocaleString('en-IN')}*`,
           ``,
           `Please settle when convenient. Thank you!`,
-          `_KodiMitra · Nattu Kodi Care_`,
+          `_KodiMitra · Poultry, Goat & Sheep Farm Companion_`,
         ].join('\n');
 
     const base = record.phone ? `https://wa.me/91${record.phone}` : 'https://wa.me/';

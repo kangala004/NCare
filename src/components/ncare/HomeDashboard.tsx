@@ -307,8 +307,8 @@ export function HomeDashboard({
             {store.farmerProfile?.village
               ? store.farmerProfile.village
               : te
-                ? 'మీ నాటుకోళ్ల ఫామ్'
-                : 'Your native poultry farm'}
+                ? 'కోళ్లు, మేకలు, గొర్రెల ఫారం మిత్రుడు'
+                : 'Poultry, Goat & Sheep Farm Companion'}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
@@ -984,6 +984,30 @@ export function HomeDashboard({
 
       {/* Poultry Health & Veterinary Care Banner Card */}
       <PoultryHealthBanner language={language} onOpen={() => onNavigate('poultry-health')} />
+
+      {/* Farm Complete Guide Card */}
+      <button
+        type="button"
+        onClick={() => onNavigate('farm-guide')}
+        className="ncare-card flex w-full items-center justify-between gap-2.5 border-[#0B4D2E]/20 bg-white p-3 text-left transition-colors hover:border-[#F97316]"
+      >
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0B4D2E] text-xl text-white shadow-xs">
+            <span aria-hidden="true">📘</span>
+          </div>
+          <div className="min-w-0">
+            <p className="text-[14px] font-extrabold text-[#0B4D2E]">
+              {te ? 'ఫారం పూర్తి గైడ్' : 'Farm Complete Guide'}
+            </p>
+            <p className="text-[11px] font-semibold text-[#4B5C50]">
+              {te
+                ? 'ఫారం డిజైన్, ఖర్చు, లాభం, అమ్మకం'
+                : 'Farm design, cost, profit, selling'}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-4.5 w-4.5 shrink-0 text-[#F97316]" />
+      </button>
 
       {/* Monthly Profit Strip */}
       <button
